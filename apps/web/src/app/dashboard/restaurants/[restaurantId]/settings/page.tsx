@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { Card } from '@menu-it/ui';
+import { Card, CardContent, CardHeader, CardTitle, Grid } from '@menu-it/ui';
+import { PageContainer } from '@/components/shell';
 
 const SECTIONS = [
   {
@@ -47,27 +48,39 @@ export default function RestaurantSettingsOverviewPage({
   params: { restaurantId: string };
 }) {
   return (
-    <main className="mx-auto max-w-5xl space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Restaurant Configuration</h1>
-        <p className="text-sm text-neutral-500">
-          Centralized identity, branding, hours, service modes, and public profile settings for{' '}
-          <code>{params.restaurantId}</code>.
-        </p>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <PageContainer
+      title="Restaurant Configuration"
+      description={`Centralized identity, branding, hours, service modes, and public profile settings for ${params.restaurantId}.`}
+      breadcrumbs={[
+        { label: 'Organizations', href: '/dashboard/organizations' },
+        { label: 'Restaurant Settings' },
+      ]}
+    >
+      <Grid minColumnWidth="260px" gap="md">
         {SECTIONS.map((s) => (
           <Link
             key={s.href}
             href={`/dashboard/restaurants/${params.restaurantId}/settings/${s.href}`}
           >
-            <Card className="h-full p-4 transition hover:border-neutral-400">
-              <h2 className="font-medium">{s.title}</h2>
-              <p className="mt-1 text-sm text-neutral-500">{s.desc}</p>
+            <Card>
+              <CardHeader>
+                <CardTitle>{s.title}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p
+                  style={{
+                    margin: 0,
+                    color: 'var(--muted-foreground)',
+                    fontSize: 'var(--text-sm)',
+                  }}
+                >
+                  {s.desc}
+                </p>
+              </CardContent>
             </Card>
           </Link>
         ))}
-      </div>
-    </main>
+      </Grid>
+    </PageContainer>
   );
 }

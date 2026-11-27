@@ -1,10 +1,10 @@
 import type { APIErrorDetail, APIResponse, ErrorCode } from '@menu-it/shared-types';
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:8000/api/v1';
+import { apiConfig } from '@/config/api.config';
 
 export interface APIRequestOptions extends RequestInit {
   idempotencyKey?: string;
   token?: string;
+  timeoutMs?: number;
 }
 
 export class APIClientError extends Error {
@@ -24,7 +24,7 @@ export async function apiRequest<T>(
   path: string,
   options?: APIRequestOptions,
 ): Promise<APIResponse<T>> {
-  const { idempotencyKey, token, headers: customHeaders, ...restInit } = options ?? {};
+  const { idempotencyKey, token, timeoutMs, headers: customHeaders, ...restInit } = options ?? {};
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -43,13 +43,34 @@ export async function apiRequest<T>(
     headers['Content-Type'] = 'application/json';
   }
 
-  const url = path.startsWith('http') ? path : `${API_BASE_URL}${path}`;
+  const url = path.startsWith('http') ? path : `${apiConfig.baseUrl}${path}`;
+  const controller = new AbortController();
+  const effectiveTimeout = timeoutMs ?? apiConfig.timeoutMs;
+  const timeoutId =
+    effectiveTimeout > 0 ? setTimeout(() => controller.abort(), effectiveTimeout) : null;
 
-  const response = await fetch(url, {
-    ...restInit,
-    headers,
-    cache: 'no-store',
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...restInit,
+      headers,
+      cache: 'no-store',
+      signal: restInit.signal ?? controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new APIClientError('Request timed out.', 408, 'REQUEST_TIMEOUT');
+    }
+    throw new APIClientError(
+      err instanceof Error ? err.message : 'Network request failed.',
+      0,
+      'NETWORK_ERROR',
+    );
+  } finally {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+    }
+  }
 
   const responseRequestId = response.headers.get('X-Request-ID');
 

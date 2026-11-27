@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from 'next';
 import '@menu-it/design-tokens/index.css';
 import './globals.css';
 import { ThemeProvider } from '@menu-it/theme-engine';
+import { THEME_INIT_SCRIPT, themeConfig } from '@/config/theme.config';
+import { ToastProvider } from '@/providers/ToastProvider';
 
 export const metadata: Metadata = {
   title: {
@@ -31,9 +33,12 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body>
-        <ThemeProvider defaultMode="system">
-          <main>{children}</main>
+        <ThemeProvider defaultMode={themeConfig.defaultMode}>
+          <ToastProvider>{children}</ToastProvider>
         </ThemeProvider>
       </body>
     </html>

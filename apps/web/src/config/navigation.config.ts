@@ -1,0 +1,96 @@
+export interface NavigationItem {
+  id: string;
+  label: string;
+  href: string;
+  group: string;
+  description?: string;
+  requiredPermissions?: string[];
+  children?: NavigationItem[];
+}
+
+export const navigationItems: NavigationItem[] = [
+  {
+    id: 'organizations',
+    label: 'Organizations',
+    href: '/dashboard/organizations',
+    group: 'Overview',
+    description: 'Manage hospitality organizations and members',
+  },
+  {
+    id: 'onboarding',
+    label: 'New Organization',
+    href: '/onboarding/organization',
+    group: 'Overview',
+    description: 'Provision a new hospitality organization',
+  },
+  {
+    id: 'menus',
+    label: 'Menus',
+    href: '/menus',
+    group: 'Menu Management',
+  },
+  {
+    id: 'products',
+    label: 'Products',
+    href: '/products',
+    group: 'Menu Management',
+  },
+  {
+    id: 'orders',
+    label: 'Orders',
+    href: '/orders',
+    group: 'Operations',
+  },
+  {
+    id: 'tables',
+    label: 'Tables',
+    href: '/tables',
+    group: 'Operations',
+  },
+  {
+    id: 'customers',
+    label: 'Customers',
+    href: '/customers',
+    group: 'Engagement',
+  },
+  {
+    id: 'analytics',
+    label: 'Analytics',
+    href: '/analytics',
+    group: 'Insights',
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    href: '/settings',
+    group: 'System',
+  },
+];
+
+/**
+ * Filter navigation items for UI display only.
+ * Server-side authorization must always enforce actual route & API access.
+ */
+export function filterNavigationItems(
+  items: NavigationItem[],
+  grantedPermissions?: ReadonlySet<string> | string[],
+): NavigationItem[] {
+  if (!grantedPermissions) {
+    return items.filter((item) => !item.requiredPermissions?.length);
+  }
+  const permissionSet =
+    grantedPermissions instanceof Set ? grantedPermissions : new Set(grantedPermissions);
+
+  return items.filter(
+    (item) =>
+      !item.requiredPermissions?.length ||
+      item.requiredPermissions.every((perm) => permissionSet.has(perm)),
+  );
+}
+
+export function isRouteActive(pathname: string, href: string): boolean {
+  if (href === '/') {
+    return pathname === '/';
+  }
+  return pathname === href || pathname.startsWith(`${href}/`);
+}

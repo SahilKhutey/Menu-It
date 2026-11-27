@@ -1,23 +1,23 @@
 import Link from 'next/link';
-import { Badge, Card, CardHeader, CardTitle, CardContent, Container } from '@menu-it/ui';
+import { Badge, Card, CardContent, CardHeader, CardTitle, Container } from '@menu-it/ui';
+import { PublicLayout } from '@/components/layout';
 
 export default function HomePage() {
   return (
-    <div className="app-shell">
-      <header className="app-header">
-        <Link href="/" className="brand">
-          Menu-It
-        </Link>
-        <nav className="desktop-navigation" aria-label="Main navigation">
-          <Link href="/">Home</Link>
-          <Link href="/restaurants">Restaurants</Link>
-          <Link href="/about">About</Link>
-        </nav>
-        <Link href="/login" className="header-action">
-          Sign in
-        </Link>
-      </header>
-
+    <PublicLayout
+      headerSlot={
+        <>
+          <nav className="desktop-navigation" aria-label="Main navigation">
+            <Link href="/">Home</Link>
+            <Link href="/restaurants">Restaurants</Link>
+            <Link href="/about">About</Link>
+          </nav>
+          <Link href="/login" className="header-action">
+            Sign in
+          </Link>
+        </>
+      }
+    >
       <section className="hero">
         <div className="hero-content">
           <Badge variant="primary" style={{ marginBottom: '16px' }}>
@@ -66,7 +66,7 @@ export default function HomePage() {
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Accessible & Responsive</CardTitle>
+              <CardTitle>Accessible &amp; Responsive</CardTitle>
             </CardHeader>
             <CardContent>
               WCAG 2.2 AA compliant typography, high-contrast tokens, and fluid layouts for all
@@ -75,11 +75,6 @@ export default function HomePage() {
           </Card>
         </div>
       </Container>
-
-      <footer className="app-footer">
-        <span>Menu-It</span>
-        <span>© {new Date().getFullYear()} Menu-It</span>
-      </footer>
-    </div>
+    </PublicLayout>
   );
 }
