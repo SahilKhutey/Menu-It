@@ -118,8 +118,16 @@ async def platform_health_check(request: Request) -> PlatformHealthResponse:
         except Exception:
             storage_status = "unhealthy"
 
-    # 3. Notification Check
+    # 3. Notification & Jobs Check (verified against DB tables, never hardcoded)
     notif_status = "operational"
+    jobs_status = "operational"
+    try:
+        async with AsyncSessionFactory() as session:
+            await session.execute(text("SELECT 1 FROM notifications LIMIT 1"))
+            await session.execute(text("SELECT 1 FROM background_jobs LIMIT 1"))
+    except Exception:
+        notif_status = "degraded"
+        jobs_status = "degraded"
 
     # 4. Redis & Cache Check
     redis_status = "operational"
@@ -132,7 +140,12 @@ async def platform_health_check(request: Request) -> PlatformHealthResponse:
     overall_status = "healthy"
     if db_status != "healthy":
         overall_status = "unhealthy"
-    elif storage_status != "healthy" or redis_status != "operational":
+    elif (
+        storage_status != "healthy"
+        or redis_status != "operational"
+        or notif_status != "operational"
+        or jobs_status != "operational"
+    ):
         overall_status = "degraded"
 
     return PlatformHealthResponse(
@@ -144,7 +157,7 @@ async def platform_health_check(request: Request) -> PlatformHealthResponse:
             storage=storage_status,
             notifications=notif_status,
             redis=redis_status,
-            jobs="operational",
+            jobs=jobs_status,
         ),
     )
 

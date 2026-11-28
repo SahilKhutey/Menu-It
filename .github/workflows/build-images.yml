@@ -1,4 +1,4 @@
-name: Build & Verify Container Artifacts
+name: Build & Publish Container Artifacts
 
 on:
   push:
@@ -8,6 +8,10 @@ on:
     tags:
       - "v*"
       - "fcd-*"
+  pull_request:
+    branches:
+      - main
+      - develop
   workflow_dispatch:
 
 permissions:
@@ -16,7 +20,7 @@ permissions:
 
 jobs:
   build-containers:
-    name: Build Reproducible Docker Images
+    name: Build & Push Reproducible Docker Images
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -25,33 +29,47 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Determine Git Commit Digest
-        id: vars
-        run: echo "sha_short=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build Menu-It API Image
+      - name: Determine Image Tags
+        id: vars
+        run: |
+          echo "sha_full=${GITHUB_SHA}" >> $GITHUB_OUTPUT
+          echo "sha_short=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+          echo "owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
+
+      - name: Build & Push Menu-It API Image
         uses: docker/build-push-action@v5
         with:
           context: apps/api
           file: apps/api/Dockerfile
-          push: false
-          tags: menu-it-api:${{ steps.vars.outputs.sha_short }}
-          load: true
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-api:${{ steps.vars.outputs.sha_full }}
+            ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-api:${{ steps.vars.outputs.sha_short }}
 
-      - name: Build Menu-It Web Image
+      - name: Build & Push Menu-It Web Image
         uses: docker/build-push-action@v5
         with:
           context: .
           file: apps/web/Dockerfile
-          push: false
-          tags: menu-it-web:${{ steps.vars.outputs.sha_short }}
-          load: true
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-web:${{ steps.vars.outputs.sha_full }}
+            ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-web:${{ steps.vars.outputs.sha_short }}
 
-      - name: Build Menu-It Admin Image
+      - name: Build & Push Menu-It Admin Image
         uses: docker/build-push-action@v5
         with:
           context: .
           file: apps/admin/Dockerfile
-          push: false
-          tags: menu-it-admin:${{ steps.vars.outputs.sha_short }}
-          load: true
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-admin:${{ steps.vars.outputs.sha_full }}
+            ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-admin:${{ steps.vars.outputs.sha_short }}

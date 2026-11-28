@@ -1,27 +1,44 @@
-# ModularMenu — Local Development Compose (ARC-11 §4.1, §7.1)
+# Menu-It — Local Development Compose (Authoritative apps/* Runtime)
 services:
-  frontend:
+  web:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: apps/web/Dockerfile
     ports:
       - '3000:3000'
     environment:
       NODE_ENV: development
       NEXT_TELEMETRY_DISABLED: '1'
-      NEXT_PUBLIC_API_URL: http://backend:8000
+      NEXT_PUBLIC_API_URL: http://api:8000/api/v1
     depends_on:
-      backend:
+      api:
         condition: service_healthy
     restart: unless-stopped
 
-  backend:
+  admin:
     build:
-      context: ./backend
+      context: .
+      dockerfile: apps/admin/Dockerfile
+    ports:
+      - '3001:3001'
+    environment:
+      NODE_ENV: development
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_API_URL: http://api:8000/api/v1
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  api:
+    build:
+      context: apps/api
       dockerfile: Dockerfile
     command:
       - uvicorn
-      - app.main:app
+      - menu_it.main:app
+      - --app-dir
+      - src
       - --host
       - 0.0.0.0
       - --port
@@ -35,15 +52,15 @@ services:
     environment:
       APP_ENV: development
       APP_DEBUG: 'true'
-      DATABASE_URL: postgresql+asyncpg://modularmenu:devpassword123@postgres:5432/modularmenu
+      DATABASE_URL: postgresql+asyncpg://menu_it:${POSTGRES_PASSWORD:-devpassword123}@postgres:5432/menu_it
       SECRET_KEY: dev-jwt-super-secret-key-32-chars-long
       FRONTEND_URL: http://localhost:3000
       BACKEND_URL: http://localhost:8000
       STORAGE_BACKEND: local
       LOCAL_STORAGE_PATH: /app/storage
     volumes:
-      - ./backend:/app
-      - modularmenu_media:/app/storage
+      - ./apps/api/src:/app/src
+      - menu_it_media:/app/storage
     depends_on:
       postgres:
         condition: service_healthy
@@ -56,29 +73,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
-
-  worker:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    command: ['python', '-m', 'app.worker']
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      APP_ENV: development
-      APP_DEBUG: 'true'
-      DATABASE_URL: postgresql+asyncpg://modularmenu:devpassword123@postgres:5432/modularmenu
-      SECRET_KEY: dev-jwt-super-secret-key-32-chars-long
-      STORAGE_BACKEND: local
-      LOCAL_STORAGE_PATH: /app/storage
-      WORKER_POLL_INTERVAL_SECONDS: '2'
-    volumes:
-      - modularmenu_media:/app/storage
-    depends_on:
-      backend:
-        condition: service_healthy
     restart: unless-stopped
 
   postgres:
@@ -116,5 +110,4 @@ services:
 
 volumes:
   menu_it_postgres_data:
-  postgres_data:
-  modularmenu_media:
+  menu_it_media:

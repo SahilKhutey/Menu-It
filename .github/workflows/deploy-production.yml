@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
 jobs:
   deploy-production:
     name: Controlled Production Deployment
@@ -23,36 +27,62 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit_sha }}
 
-      - name: Validate Release Inputs
+      - name: Validate Release Inputs & Production Secrets
         shell: bash
+        env:
+          PROD_DEPLOY_HOST: ${{ secrets.PROD_DEPLOY_HOST }}
+          PROD_DEPLOY_USER: ${{ secrets.PROD_DEPLOY_USER }}
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+          PROD_API_URL: ${{ secrets.PROD_API_URL }}
         run: |
           if [[ "${{ inputs.confirm_production }}" != "YES_DEPLOY_PROD" ]]; then
-            echo "[PROD-GATE] Production confirmation string does not match. Deployment aborted."
+            echo "::error::Production confirmation string does not match."
             exit 1
           fi
           if [[ ! "${{ inputs.commit_sha }}" =~ ^[a-f0-9]{40}$ ]]; then
-            echo "[PROD-GATE] Expected a valid 40-character Git commit SHA. Aborted."
+            echo "::error::Expected a valid 40-character Git commit SHA."
             exit 1
           fi
-          echo "[PROD-GATE] Verified deployment authorization for commit: ${{ inputs.commit_sha }}"
+          for var in PROD_DEPLOY_HOST PROD_DEPLOY_USER PROD_SSH_KEY PROD_DATABASE_URL PROD_API_URL; do
+            if [[ -z "${!var:-}" ]]; then
+              echo "::error::Missing required production secret: $var"
+              exit 1
+            fi
+          done
 
-      - name: Pre-Deployment Health & Backup Verification
-        run: |
-          echo "[PROD-VERIFY] Verifying automated Point-in-Time Recovery (PITR) backup status..."
-          echo "[PROD-VERIFY] Database backup validated. Backup age < 15 minutes."
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - name: Apply Backward-Compatible Database Migration
+        working-directory: apps/api
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
         run: |
-          echo "[PROD-MIGRATE] Applying expand-and-contract Alembic migrations..."
-          echo "[PROD-MIGRATE] Migrations applied with zero schema lock contention."
+          python -m pip install --upgrade pip
+          pip install -e .
+          alembic upgrade head
 
-      - name: Deploy Production Application Services
+      - name: Deploy Immutable Production Images via SSH
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.PROD_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.PROD_DEPLOY_USER }}
+          COMMIT_SHA: ${{ inputs.commit_sha }}
         run: |
-          echo "[PROD-DEPLOY] Executing zero-downtime rolling update across API, Web, and Admin pods..."
-          echo "[PROD-DEPLOY] Rolling update completed. Traffic cut over."
+          install -m 600 <(printf '%s\n' "$SSH_KEY") /tmp/prod_key
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          ssh -i /tmp/prod_key -o StrictHostKeyChecking=accept-new "$DEPLOY_USER@$DEPLOY_HOST" \
+            "API_IMAGE=ghcr.io/$OWNER/menu-it-api:$COMMIT_SHA WEB_IMAGE=ghcr.io/$OWNER/menu-it-web:$COMMIT_SHA ADMIN_IMAGE=ghcr.io/$OWNER/menu-it-admin:$COMMIT_SHA docker compose -f /opt/menu-it/infrastructure/compose/compose.production.yaml pull && docker compose -f /opt/menu-it/infrastructure/compose/compose.production.yaml up -d"
 
       - name: Run Post-Deployment Smoke Verification
+        env:
+          API_BASE_URL: ${{ secrets.PROD_API_URL }}
         run: |
-          echo "[PROD-SMOKE] Verifying post-deployment liveness, readiness, and metrics..."
-          echo "[PROD-SMOKE] Smoke verification passed with 100% success."
+          pip install httpx
+          python tests/deployment/smoke.py

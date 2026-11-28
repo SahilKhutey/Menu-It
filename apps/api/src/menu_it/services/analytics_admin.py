@@ -84,14 +84,20 @@ def validate_webhook_target_url(url: str) -> str:
             code="INVALID_WEBHOOK_URL",
         )
     host = parsed.hostname.lower()
-    if host in {"localhost", "127.0.0.1", "::1", "0.0.0.0"} or host.endswith(".local"):
+    if host in {"localhost", "127.0.0.1", "::1"} or host.endswith(".local"):
         raise AnalyticsAdminError(
             "Private or loopback webhook destinations are prohibited.",
             code="SSRF_BLOCKED",
         )
     try:
         ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
             raise AnalyticsAdminError(
                 "Private IP webhook destinations are prohibited.",
                 code="SSRF_BLOCKED",

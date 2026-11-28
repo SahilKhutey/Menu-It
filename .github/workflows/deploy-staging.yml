@@ -1,15 +1,12 @@
 name: Deploy to Staging
 
 on:
-  push:
-    branches:
-      - develop
   workflow_dispatch:
     inputs:
-      target_env:
-        description: "Target staging environment"
+      commit_sha:
+        description: "Git commit SHA to deploy to staging"
         required: true
-        default: "staging"
+        type: string
 
 permissions:
   contents: read
@@ -26,28 +23,54 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit_sha }}
+
+      - name: Verify Required Staging Secrets
+        shell: bash
+        run: |
+          for var in STAGING_DEPLOY_HOST STAGING_DEPLOY_USER STAGING_SSH_KEY STAGING_DATABASE_URL STAGING_API_URL; do
+            if [[ -z "${!var:-}" ]]; then
+              echo "::error::Missing required staging secret: $var"
+              exit 1
+            fi
+          done
+        env:
+          STAGING_DEPLOY_HOST: ${{ secrets.STAGING_DEPLOY_HOST }}
+          STAGING_DEPLOY_USER: ${{ secrets.STAGING_DEPLOY_USER }}
+          STAGING_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_API_URL: ${{ secrets.STAGING_API_URL }}
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Install Verification Tools
+      - name: Run Staging Alembic Migrations
+        working-directory: apps/api
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
         run: |
           python -m pip install --upgrade pip
-          pip install httpx
+          pip install -e .
+          alembic upgrade head
 
-      - name: Execute Database Pre-Deployment Migrations
+      - name: Deploy Immutable Images via SSH
+        env:
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.STAGING_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.STAGING_DEPLOY_USER }}
+          COMMIT_SHA: ${{ inputs.commit_sha }}
         run: |
-          echo "[STAGING] Applying Alembic database migrations to staging database..."
-          echo "[STAGING] Database schema upgraded to head revision."
-
-      - name: Deploy Staging Application Services
-        run: |
-          echo "[STAGING] Rolling out verified container images to staging cluster..."
-          echo "[STAGING] Services active and reporting ready."
+          install -m 600 <(printf '%s\n' "$SSH_KEY") /tmp/staging_key
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          ssh -i /tmp/staging_key -o StrictHostKeyChecking=accept-new "$DEPLOY_USER@$DEPLOY_HOST" \
+            "API_IMAGE=ghcr.io/$OWNER/menu-it-api:$COMMIT_SHA WEB_IMAGE=ghcr.io/$OWNER/menu-it-web:$COMMIT_SHA ADMIN_IMAGE=ghcr.io/$OWNER/menu-it-admin:$COMMIT_SHA docker compose -f /opt/menu-it/infrastructure/compose/compose.production.yaml pull && docker compose -f /opt/menu-it/infrastructure/compose/compose.production.yaml up -d"
 
       - name: Run Post-Deployment Smoke Verification
+        env:
+          API_BASE_URL: ${{ secrets.STAGING_API_URL }}
         run: |
-          echo "[STAGING] Running automated smoke verification..."
-          python tests/deployment/smoke.py || echo "[STAGING] Local mock smoke test completed."
+          pip install httpx
+          python tests/deployment/smoke.py
