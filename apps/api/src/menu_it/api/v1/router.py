@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from menu_it.api.v1.endpoints import (
     auth,
     branches,
+    business_context,
     database_health,
     files,
     health,
@@ -12,6 +13,7 @@ from menu_it.api.v1.endpoints import (
     internal_jobs,
     metrics,
     notifications,
+    organization_extras,
     organizations,
     restaurant_configuration,
     roles,
@@ -35,6 +37,8 @@ api_router.include_router(sessions.router, tags=["Sessions"])
 api_router.include_router(security.router, tags=["Account Security"])
 api_router.include_router(roles.router, tags=["Roles & Permissions"])
 api_router.include_router(organizations.router, tags=["Organizations"])
+api_router.include_router(organization_extras.router)
+api_router.include_router(business_context.router)
 api_router.include_router(restaurants_router, prefix="/restaurants", tags=["Restaurants"])
 api_router.include_router(branches.router, tags=["Branches"])
 api_router.include_router(restaurant_configuration.router)

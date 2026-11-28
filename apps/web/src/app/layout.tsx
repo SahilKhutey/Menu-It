@@ -4,6 +4,7 @@ import './globals.css';
 import { ThemeProvider } from '@menu-it/theme-engine';
 import { THEME_INIT_SCRIPT, themeConfig } from '@/config/theme.config';
 import { AuthProvider } from '@/providers/AuthProvider';
+import { OrganizationContextProvider } from '@/providers/OrganizationContextProvider';
 import { ToastProvider } from '@/providers/ToastProvider';
 
 export const metadata: Metadata = {
@@ -40,7 +41,9 @@ export default function RootLayout({
       <body>
         <ThemeProvider defaultMode={themeConfig.defaultMode}>
           <AuthProvider>
-            <ToastProvider>{children}</ToastProvider>
+            <OrganizationContextProvider>
+              <ToastProvider>{children}</ToastProvider>
+            </OrganizationContextProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>

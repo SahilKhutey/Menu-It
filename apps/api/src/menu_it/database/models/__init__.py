@@ -25,6 +25,10 @@ from menu_it.database.models.organization_membership import (
     OrganizationMembership,
     OrganizationRole,
 )
+from menu_it.database.models.organization_profile import (
+    OrganizationProfile,
+    OrganizationVerificationStatus,
+)
 from menu_it.database.models.platform import (
     PlatformMembership,
     PlatformMembershipStatus,
@@ -100,9 +104,11 @@ __all__ = [
     "OrganizationAuditEvent",
     "OrganizationInvitation",
     "OrganizationMembership",
+    "OrganizationProfile",
     "OrganizationRole",
     "OrganizationSettings",
     "OrganizationStatus",
+    "OrganizationVerificationStatus",
     "PasswordResetToken",
     "PermissionRecord",
     "PlatformMembership",
