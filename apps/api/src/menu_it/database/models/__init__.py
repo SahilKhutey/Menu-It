@@ -9,6 +9,20 @@ from menu_it.database.models.dead_letter_job import DeadLetterJobModel
 from menu_it.database.models.event_outbox import EventOutboxModel
 from menu_it.database.models.file import FileModel
 from menu_it.database.models.idempotency import IdempotencyRecord
+from menu_it.database.models.menu import (
+    Menu,
+    MenuCategory,
+    MenuImportJob,
+    MenuProduct,
+    MenuProductMedia,
+    MenuScheduleException,
+    MenuSchedulePeriod,
+    MenuVersion,
+    ProductAddonGroup,
+    ProductAddonOption,
+    ProductVariantGroup,
+    ProductVariantOption,
+)
 from menu_it.database.models.notification import (
     NotificationDeliveryModel,
     NotificationModel,
@@ -97,7 +111,19 @@ __all__ = [
     "EventOutboxModel",
     "FileModel",
     "IdempotencyRecord",
+    "Menu",
+    "MenuCategory",
+    "MenuImportJob",
+    "MenuProduct",
+    "MenuProductMedia",
+    "MenuScheduleException",
+    "MenuSchedulePeriod",
+    "MenuVersion",
     "MembershipStatus",
+    "ProductAddonGroup",
+    "ProductAddonOption",
+    "ProductVariantGroup",
+    "ProductVariantOption",
     "NotificationDeliveryModel",
     "NotificationModel",
     "Organization",

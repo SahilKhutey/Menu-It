@@ -15,6 +15,26 @@ interface PublicRestaurantSnapshot {
   };
 }
 
+interface PublicMenuSnapshot {
+  version_id: string;
+  version_number: number;
+  snapshot: {
+    name: string;
+    categories?: Array<{
+      id: string;
+      name: string;
+      products?: Array<{
+        id: string;
+        name: string;
+        short_description?: string | null;
+        base_price_minor: number;
+        currency_code: string;
+        available: boolean;
+      }>;
+    }>;
+  };
+}
+
 async function fetchPublicRestaurant(slug: string): Promise<PublicRestaurantSnapshot | null> {
   try {
     const res = await fetch(`${apiConfig.baseUrl}/public/restaurants/${encodeURIComponent(slug)}`, {
@@ -28,12 +48,29 @@ async function fetchPublicRestaurant(slug: string): Promise<PublicRestaurantSnap
   }
 }
 
+async function fetchPublicMenus(slug: string): Promise<PublicMenuSnapshot[]> {
+  try {
+    const res = await fetch(
+      `${apiConfig.baseUrl}/public/restaurants/${encodeURIComponent(slug)}/menus`,
+      { cache: 'no-store' },
+    );
+    if (!res.ok) return [];
+    const json = await res.json();
+    return (json?.data as PublicMenuSnapshot[]) ?? [];
+  } catch {
+    return [];
+  }
+}
+
 export default async function PublicRestaurantStorefrontPage({
   params,
 }: {
   params: { slug: string };
 }) {
-  const snapshot = await fetchPublicRestaurant(params.slug);
+  const [snapshot, menus] = await Promise.all([
+    fetchPublicRestaurant(params.slug),
+    fetchPublicMenus(params.slug),
+  ]);
 
   if (!snapshot) {
     return (
@@ -74,6 +111,38 @@ export default async function PublicRestaurantStorefrontPage({
           {snapshot.description && (
             <p style={{ maxWidth: '640px', opacity: 0.85 }}>{snapshot.description}</p>
           )}
+
+          {menus.map((m) => (
+            <section key={m.version_id} style={{ marginTop: '32px' }}>
+              <h2>{m.snapshot.name}</h2>
+              {(m.snapshot.categories ?? []).map((cat) => (
+                <div key={cat.id} style={{ marginTop: '16px' }}>
+                  <h3>{cat.name}</h3>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gap: '12px',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                    }}
+                  >
+                    {(cat.products ?? []).map((prod) => (
+                      <Card key={prod.id}>
+                        <CardHeader>
+                          <CardTitle>{prod.name}</CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                          {prod.short_description && <p>{prod.short_description}</p>}
+                          <strong>
+                            {prod.currency_code} {(prod.base_price_minor / 100).toFixed(2)}
+                          </strong>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </section>
+          ))}
         </Container>
       </div>
     </PublicLayout>
