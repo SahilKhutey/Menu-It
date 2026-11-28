@@ -54,6 +54,22 @@ _ALL_ORDER_OPS_PERMISSIONS: set[Permission] = {
     Permission.ORDER_HISTORY_READ,
 }
 
+_ALL_PAYMENT_OPS_PERMISSIONS: set[Permission] = {
+    Permission.PAYMENT_READ,
+    Permission.PAYMENT_CREATE,
+    Permission.PAYMENT_VERIFY,
+    Permission.PAYMENT_CASH_COLLECT,
+    Permission.PAYMENT_CASH_READ,
+    Permission.PAYMENT_CASH_RECONCILE,
+    Permission.REFUND_READ,
+    Permission.REFUND_REQUEST,
+    Permission.REFUND_APPROVE,
+    Permission.INVOICE_READ,
+    Permission.INVOICE_CREATE,
+    Permission.FINANCE_READ,
+    Permission.FINANCE_RECONCILE,
+}
+
 ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
     OrganizationRole.OWNER: {
         Permission.ORGANIZATION_READ,
@@ -86,6 +102,7 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.ANALYTICS_READ,
         *_ALL_TABLE_OPS_PERMISSIONS,
         *_ALL_ORDER_OPS_PERMISSIONS,
+        *_ALL_PAYMENT_OPS_PERMISSIONS,
     },
     OrganizationRole.ADMIN: {
         Permission.ORGANIZATION_READ,
@@ -116,6 +133,7 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.ANALYTICS_READ,
         *_ALL_TABLE_OPS_PERMISSIONS,
         *_ALL_ORDER_OPS_PERMISSIONS,
+        *_ALL_PAYMENT_OPS_PERMISSIONS,
     },
     OrganizationRole.MANAGER: {
         Permission.ORGANIZATION_READ,
@@ -137,6 +155,16 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.ANALYTICS_READ,
         *_ALL_TABLE_OPS_PERMISSIONS,
         *_ALL_ORDER_OPS_PERMISSIONS,
+        Permission.PAYMENT_READ,
+        Permission.PAYMENT_CREATE,
+        Permission.PAYMENT_VERIFY,
+        Permission.PAYMENT_CASH_COLLECT,
+        Permission.PAYMENT_CASH_READ,
+        Permission.REFUND_READ,
+        Permission.REFUND_REQUEST,
+        Permission.INVOICE_READ,
+        Permission.INVOICE_CREATE,
+        Permission.FINANCE_READ,
     },
     OrganizationRole.STAFF: {
         Permission.ORGANIZATION_READ,

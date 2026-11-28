@@ -54,6 +54,18 @@ export const navigationItems: NavigationItem[] = [
     group: 'Operations',
   },
   {
+    id: 'finance',
+    label: 'Payments & Finance',
+    href: '/finance',
+    group: 'Operations',
+  },
+  {
+    id: 'billing',
+    label: 'SaaS Billing',
+    href: '/billing',
+    group: 'Operations',
+  },
+  {
     id: 'tables',
     label: 'Tables',
     href: '/tables',

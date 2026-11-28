@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from menu_it.api.v1.endpoints import (
     auth,
+    billing,
     branches,
     business_context,
     database_health,
@@ -17,6 +18,7 @@ from menu_it.api.v1.endpoints import (
     ordering,
     organization_extras,
     organizations,
+    payments,
     publishing,
     restaurant_configuration,
     restaurant_studio,
@@ -52,3 +54,5 @@ api_router.include_router(menus.router)
 api_router.include_router(publishing.router)
 api_router.include_router(table_operations.router)
 api_router.include_router(ordering.router)
+api_router.include_router(payments.router)
+api_router.include_router(billing.router)

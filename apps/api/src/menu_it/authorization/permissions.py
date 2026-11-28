@@ -56,6 +56,21 @@ class Permission(enum.StrEnum):
     BILLING_READ = "billing:read"
     BILLING_MANAGE = "billing:manage"
 
+    # Payment & Financial Operations resources (Phase 09)
+    PAYMENT_READ = "payment:read"
+    PAYMENT_CREATE = "payment:create"
+    PAYMENT_VERIFY = "payment:verify"
+    PAYMENT_CASH_COLLECT = "payment:cash_collect"
+    PAYMENT_CASH_READ = "payment:cash_read"
+    PAYMENT_CASH_RECONCILE = "payment:cash_reconcile"
+    REFUND_READ = "refund:read"
+    REFUND_REQUEST = "refund:request"
+    REFUND_APPROVE = "refund:approve"
+    INVOICE_READ = "invoice:read"
+    INVOICE_CREATE = "invoice:create"
+    FINANCE_READ = "finance:read"
+    FINANCE_RECONCILE = "finance:reconcile"
+
     # Analytics resources
     ANALYTICS_READ = "analytics:read"
 

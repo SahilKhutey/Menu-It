@@ -259,6 +259,17 @@ class Settings(BaseSettings):
         validation_alias="OUTBOX_POLL_INTERVAL",
     )
 
+    # Payments & Billing configuration (Phase 09)
+    payments_enabled: bool = Field(default=True, validation_alias="PAYMENTS_ENABLED")
+    payment_provider: Literal["razorpay", "cash"] = Field(
+        default="razorpay",
+        validation_alias="PAYMENT_PROVIDER",
+    )
+    payment_webhook_secret: str = Field(
+        default="dev_menu_it_webhook_secret_change_in_prod",
+        validation_alias="PAYMENT_WEBHOOK_SECRET",
+    )
+
     # Validators
     @field_validator("default_currency", mode="before")
     @classmethod
