@@ -16,6 +16,7 @@ from menu_it.api.v1.endpoints import (
     organization_extras,
     organizations,
     restaurant_configuration,
+    restaurant_studio,
     roles,
     security,
     sessions,
@@ -42,3 +43,4 @@ api_router.include_router(business_context.router)
 api_router.include_router(restaurants_router, prefix="/restaurants", tags=["Restaurants"])
 api_router.include_router(branches.router, tags=["Branches"])
 api_router.include_router(restaurant_configuration.router)
+api_router.include_router(restaurant_studio.router)

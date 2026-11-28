@@ -1,0 +1,138 @@
+'use client';
+
+import { useEffect, useState, type FormEvent } from 'react';
+import {
+  Alert,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Input,
+  Select,
+  Stack,
+} from '@menu-it/ui';
+import { PageContainer } from '@/components/shell';
+import { useToast } from '@/providers/ToastProvider';
+import { restaurantConfigApi, type LocalizationDTO } from '@/services/restaurant-config-api';
+
+const DEFAULT_LOCALIZATION: LocalizationDTO = {
+  default_language: 'en',
+  supported_languages: ['en'],
+  locale: 'en-IN',
+  currency: 'INR',
+  timezone: 'Asia/Kolkata',
+  direction: 'ltr',
+};
+
+export default function LocalizationSettingsPage({ params }: { params: { restaurantId: string } }) {
+  const { notify } = useToast();
+  const [config, setConfig] = useState<LocalizationDTO>(DEFAULT_LOCALIZATION);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    restaurantConfigApi
+      .getLocalization(params.restaurantId)
+      .then((res) => {
+        if (res.data) setConfig(res.data);
+      })
+      .catch(() => {});
+  }, [params.restaurantId]);
+
+  const handleSave = async (e: FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await restaurantConfigApi.updateLocalization(params.restaurantId, config);
+      notify({ title: 'Localization settings saved', variant: 'success' });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save localization settings.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <PageContainer
+      title="Localization & Regional Settings"
+      description="Configure display language, locale, currency, and operating timezone."
+      breadcrumbs={[
+        { label: 'Settings', href: `/dashboard/restaurants/${params.restaurantId}/settings` },
+        { label: 'Localization' },
+      ]}
+    >
+      <Stack gap="md">
+        {error && <Alert variant="destructive">{error}</Alert>}
+        <Card>
+          <CardHeader>
+            <CardTitle>Regional Preferences</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSave}>
+              <Stack gap="md">
+                <Input
+                  label="Default language"
+                  value={config.default_language}
+                  onChange={(e) =>
+                    setConfig((prev) => ({ ...prev, default_language: e.target.value }))
+                  }
+                />
+                <Select
+                  label="Locale"
+                  value={config.locale}
+                  onChange={(e) => setConfig((prev) => ({ ...prev, locale: e.target.value }))}
+                  options={[
+                    { value: 'en-IN', label: 'English (India)' },
+                    { value: 'hi-IN', label: 'Hindi (India)' },
+                    { value: 'en-US', label: 'English (US)' },
+                    { value: 'en-GB', label: 'English (UK)' },
+                    { value: 'ar-AE', label: 'Arabic (UAE)' },
+                  ]}
+                />
+                <Select
+                  label="Currency"
+                  value={config.currency}
+                  onChange={(e) => setConfig((prev) => ({ ...prev, currency: e.target.value }))}
+                  options={[
+                    { value: 'INR', label: 'INR (₹)' },
+                    { value: 'USD', label: 'USD ($)' },
+                    { value: 'EUR', label: 'EUR (€)' },
+                    { value: 'GBP', label: 'GBP (£)' },
+                    { value: 'AED', label: 'AED (د.إ)' },
+                  ]}
+                />
+                <Input
+                  label="IANA Timezone"
+                  value={config.timezone}
+                  onChange={(e) => setConfig((prev) => ({ ...prev, timezone: e.target.value }))}
+                />
+                <Select
+                  label="Text direction"
+                  value={config.direction}
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      direction: e.target.value as LocalizationDTO['direction'],
+                    }))
+                  }
+                  options={[
+                    { value: 'ltr', label: 'Left-to-Right (LTR)' },
+                    { value: 'rtl', label: 'Right-to-Left (RTL)' },
+                  ]}
+                />
+                <div>
+                  <Button type="submit" loading={saving}>
+                    Save localization
+                  </Button>
+                </div>
+              </Stack>
+            </form>
+          </CardContent>
+        </Card>
+      </Stack>
+    </PageContainer>
+  );
+}

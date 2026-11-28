@@ -8,6 +8,49 @@ import type {
 } from '@menu-it/shared-types';
 import { apiRequest } from './api-client';
 
+export interface MenuAppearanceDTO {
+  layout: 'grid' | 'list' | 'editorial' | 'category_tabs' | 'compact' | 'featured';
+  columns_mobile: number;
+  columns_tablet: number;
+  columns_desktop: number;
+  show_item_images: boolean;
+  show_item_descriptions: boolean;
+  show_prices: boolean;
+  show_dietary_labels: boolean;
+  show_category_images: boolean;
+  image_ratio: '1:1' | '4:3' | '16:9';
+  card_style: 'flat' | 'rounded' | 'elevated';
+  price_alignment: 'left' | 'right';
+  category_navigation: 'sticky' | 'tabs' | 'none';
+}
+
+export interface LocalizationDTO {
+  default_language: string;
+  supported_languages: string[];
+  locale: string;
+  currency: string;
+  timezone: string;
+  direction: 'ltr' | 'rtl';
+}
+
+export interface DraftPreviewDTO {
+  preview_id: string;
+  restaurant_id: string;
+  status: string;
+  expires_at: string;
+  draft: {
+    profile: { public_name: string; description: string | null };
+    branding: {
+      primary_color: string;
+      background_color: string;
+      text_color: string;
+      font_family: string;
+    };
+    menu_appearance: MenuAppearanceDTO;
+    localization: LocalizationDTO;
+  };
+}
+
 export const restaurantConfigApi = {
   getProfile: (restaurantId: string) =>
     apiRequest<RestaurantProfileConfigDTO>(`/api/v1/restaurants/${restaurantId}/profile`),
@@ -100,4 +143,45 @@ export const restaurantConfigApi = {
     apiRequest<RestaurantPublicationDTO>(`/api/v1/restaurants/${restaurantId}/unpublish`, {
       method: 'POST',
     }),
+
+  getMenuAppearance: (restaurantId: string) =>
+    apiRequest<MenuAppearanceDTO>(`/api/v1/restaurants/${restaurantId}/menu-appearance`),
+
+  updateMenuAppearance: (restaurantId: string, payload: MenuAppearanceDTO) =>
+    apiRequest<MenuAppearanceDTO>(`/api/v1/restaurants/${restaurantId}/menu-appearance`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  getLocalization: (restaurantId: string) =>
+    apiRequest<LocalizationDTO>(`/api/v1/restaurants/${restaurantId}/localization`),
+
+  updateLocalization: (restaurantId: string, payload: LocalizationDTO) =>
+    apiRequest<LocalizationDTO>(`/api/v1/restaurants/${restaurantId}/localization`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  validateBranding: (restaurantId: string) =>
+    apiRequest<{
+      valid: boolean;
+      contrast: { ratio: number; passes_aa_normal: boolean; passes_aa_large: boolean };
+      font_supported: boolean;
+    }>(`/api/v1/restaurants/${restaurantId}/branding/validate`, {
+      method: 'POST',
+    }),
+
+  resetBranding: (restaurantId: string) =>
+    apiRequest<{ reset: boolean; revision: number }>(
+      `/api/v1/restaurants/${restaurantId}/branding/reset`,
+      { method: 'POST' },
+    ),
+
+  createPreview: (restaurantId: string) =>
+    apiRequest<DraftPreviewDTO>(`/api/v1/restaurants/${restaurantId}/preview`, {
+      method: 'POST',
+    }),
+
+  getPublicProfile: (slug: string) =>
+    apiRequest<Record<string, unknown>>(`/api/v1/public/restaurants/${slug}`),
 };

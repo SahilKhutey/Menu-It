@@ -16,6 +16,16 @@ const SECTIONS = [
     desc: 'Logo, cover image, colors, typography, and theme preview',
   },
   {
+    href: 'menu-appearance',
+    title: 'Menu Appearance',
+    desc: 'Layout templates, menu cards, images, and live preview',
+  },
+  {
+    href: 'localization',
+    title: 'Localization',
+    desc: 'Language, locale, currency, timezone, and text direction',
+  },
+  {
     href: 'hours',
     title: 'Business Hours',
     desc: 'Weekly shifts, overnight hours, and holiday exceptions',
