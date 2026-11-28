@@ -70,6 +70,21 @@ _ALL_PAYMENT_OPS_PERMISSIONS: set[Permission] = {
     Permission.FINANCE_RECONCILE,
 }
 
+_ALL_KITCHEN_OPS_PERMISSIONS: set[Permission] = {
+    Permission.KITCHEN_DASHBOARD_READ,
+    Permission.KITCHEN_TICKET_READ,
+    Permission.KITCHEN_TICKET_ACKNOWLEDGE,
+    Permission.KITCHEN_TICKET_PREPARE,
+    Permission.KITCHEN_TICKET_HOLD,
+    Permission.KITCHEN_TICKET_CANCEL,
+    Permission.KITCHEN_PRIORITY_MANAGE,
+    Permission.KITCHEN_STATION_MANAGE,
+    Permission.KITCHEN_STAFF_ASSIGN,
+    Permission.KITCHEN_FULFILLMENT_SERVE,
+    Permission.KITCHEN_FULFILLMENT_DISPATCH,
+    Permission.KITCHEN_HISTORY_READ,
+}
+
 ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
     OrganizationRole.OWNER: {
         Permission.ORGANIZATION_READ,
@@ -103,6 +118,7 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         *_ALL_TABLE_OPS_PERMISSIONS,
         *_ALL_ORDER_OPS_PERMISSIONS,
         *_ALL_PAYMENT_OPS_PERMISSIONS,
+        *_ALL_KITCHEN_OPS_PERMISSIONS,
     },
     OrganizationRole.ADMIN: {
         Permission.ORGANIZATION_READ,
@@ -134,6 +150,7 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         *_ALL_TABLE_OPS_PERMISSIONS,
         *_ALL_ORDER_OPS_PERMISSIONS,
         *_ALL_PAYMENT_OPS_PERMISSIONS,
+        *_ALL_KITCHEN_OPS_PERMISSIONS,
     },
     OrganizationRole.MANAGER: {
         Permission.ORGANIZATION_READ,
@@ -165,6 +182,7 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.INVOICE_READ,
         Permission.INVOICE_CREATE,
         Permission.FINANCE_READ,
+        *_ALL_KITCHEN_OPS_PERMISSIONS,
     },
     OrganizationRole.STAFF: {
         Permission.ORGANIZATION_READ,
@@ -183,6 +201,12 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.ORDER_SERVE,
         Permission.ORDER_DISPATCH,
         Permission.ORDER_COMPLETE,
+        Permission.KITCHEN_DASHBOARD_READ,
+        Permission.KITCHEN_TICKET_READ,
+        Permission.KITCHEN_TICKET_ACKNOWLEDGE,
+        Permission.KITCHEN_TICKET_PREPARE,
+        Permission.KITCHEN_TICKET_HOLD,
+        Permission.KITCHEN_FULFILLMENT_SERVE,
     },
     OrganizationRole.VIEWER: {
         Permission.ORGANIZATION_READ,

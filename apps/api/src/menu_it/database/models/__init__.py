@@ -9,6 +9,17 @@ from menu_it.database.models.dead_letter_job import DeadLetterJobModel
 from menu_it.database.models.event_outbox import EventOutboxModel
 from menu_it.database.models.file import FileModel
 from menu_it.database.models.idempotency import IdempotencyRecord
+from menu_it.database.models.kitchen import (
+    KitchenConfiguration,
+    KitchenEventInbox,
+    KitchenFulfillmentRecord,
+    KitchenStaffAssignment,
+    KitchenStation,
+    KitchenStationRoute,
+    KitchenStatusHistory,
+    KitchenTicket,
+    KitchenTicketItem,
+)
 from menu_it.database.models.menu import (
     Menu,
     MenuCategory,
@@ -170,6 +181,15 @@ __all__ = [
     "FileModel",
     "IdempotencyRecord",
     "Invoice",
+    "KitchenConfiguration",
+    "KitchenEventInbox",
+    "KitchenFulfillmentRecord",
+    "KitchenStaffAssignment",
+    "KitchenStation",
+    "KitchenStationRoute",
+    "KitchenStatusHistory",
+    "KitchenTicket",
+    "KitchenTicketItem",
     "LedgerAccount",
     "LedgerEntry",
     "LedgerTransaction",

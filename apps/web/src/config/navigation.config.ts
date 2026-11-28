@@ -54,6 +54,18 @@ export const navigationItems: NavigationItem[] = [
     group: 'Operations',
   },
   {
+    id: 'kitchen-display',
+    label: 'Kitchen Display',
+    href: '/kitchen',
+    group: 'Operations',
+  },
+  {
+    id: 'kitchen-stations',
+    label: 'Kitchen Stations',
+    href: '/kitchen/stations',
+    group: 'Operations',
+  },
+  {
     id: 'finance',
     label: 'Payments & Finance',
     href: '/finance',

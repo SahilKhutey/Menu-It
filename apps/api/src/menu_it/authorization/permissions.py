@@ -71,6 +71,20 @@ class Permission(enum.StrEnum):
     FINANCE_READ = "finance:read"
     FINANCE_RECONCILE = "finance:reconcile"
 
+    # Kitchen & Order Fulfillment resources (Phase 10)
+    KITCHEN_DASHBOARD_READ = "kitchen:dashboard_read"
+    KITCHEN_TICKET_READ = "kitchen:ticket_read"
+    KITCHEN_TICKET_ACKNOWLEDGE = "kitchen:ticket_acknowledge"
+    KITCHEN_TICKET_PREPARE = "kitchen:ticket_prepare"
+    KITCHEN_TICKET_HOLD = "kitchen:ticket_hold"
+    KITCHEN_TICKET_CANCEL = "kitchen:ticket_cancel"
+    KITCHEN_PRIORITY_MANAGE = "kitchen:priority_manage"
+    KITCHEN_STATION_MANAGE = "kitchen:station_manage"
+    KITCHEN_STAFF_ASSIGN = "kitchen:staff_assign"
+    KITCHEN_FULFILLMENT_SERVE = "kitchen:fulfillment_serve"
+    KITCHEN_FULFILLMENT_DISPATCH = "kitchen:fulfillment_dispatch"
+    KITCHEN_HISTORY_READ = "kitchen:history_read"
+
     # Analytics resources
     ANALYTICS_READ = "analytics:read"
 

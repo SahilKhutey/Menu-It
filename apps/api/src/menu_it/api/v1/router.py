@@ -12,6 +12,7 @@ from menu_it.api.v1.endpoints import (
     health,
     identity,
     internal_jobs,
+    kitchen,
     menus,
     metrics,
     notifications,
@@ -56,3 +57,4 @@ api_router.include_router(table_operations.router)
 api_router.include_router(ordering.router)
 api_router.include_router(payments.router)
 api_router.include_router(billing.router)
+api_router.include_router(kitchen.router)
