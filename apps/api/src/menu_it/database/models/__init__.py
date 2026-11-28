@@ -33,6 +33,20 @@ from menu_it.database.models.organization import (
     Tenant,
     TenantStatus,
 )
+from menu_it.database.models.ordering import (
+    CartItem,
+    CartItemCustomization,
+    CustomerCart,
+    Order,
+    OrderDeliveryAddress,
+    OrderFulfillmentDetail,
+    OrderIdempotencyRecord,
+    OrderItem,
+    OrderItemCustomization,
+    OrderModification,
+    OrderPriceBreakdown,
+    OrderStatusHistory,
+)
 from menu_it.database.models.organization_invitation import OrganizationInvitation
 from menu_it.database.models.organization_membership import (
     MembershipStatus,
@@ -117,6 +131,9 @@ from menu_it.database.models.verification import EmailVerificationToken
 
 __all__ = [
     "BackgroundJobModel",
+    "CartItem",
+    "CartItemCustomization",
+    "CustomerCart",
     "Branch",
     "BranchAssignment",
     "BranchConfiguration",
@@ -148,6 +165,15 @@ __all__ = [
     "ProductVariantOption",
     "NotificationDeliveryModel",
     "NotificationModel",
+    "Order",
+    "OrderDeliveryAddress",
+    "OrderFulfillmentDetail",
+    "OrderIdempotencyRecord",
+    "OrderItem",
+    "OrderItemCustomization",
+    "OrderModification",
+    "OrderPriceBreakdown",
+    "OrderStatusHistory",
     "Organization",
     "OrganizationAuditEvent",
     "OrganizationInvitation",

@@ -36,6 +36,15 @@ class Permission(enum.StrEnum):
     ORDER_CREATE = "order:create"
     ORDER_UPDATE = "order:update"
     ORDER_CANCEL = "order:cancel"
+    ORDER_ACCEPT = "order:accept"
+    ORDER_REJECT = "order:reject"
+    ORDER_PREPARE = "order:prepare"
+    ORDER_READY = "order:ready"
+    ORDER_SERVE = "order:serve"
+    ORDER_DISPATCH = "order:dispatch"
+    ORDER_COMPLETE = "order:complete"
+    ORDER_MODIFY = "order:modify"
+    ORDER_HISTORY_READ = "order:history_read"
 
     # Staff resources
     STAFF_READ = "staff:read"

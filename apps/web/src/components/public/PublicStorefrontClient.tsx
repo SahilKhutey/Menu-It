@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Badge, Card, CardContent, CardHeader, CardTitle, Container } from '@menu-it/ui';
 import { apiConfig } from '@/config/api.config';
+import { orderingApi, type CartSummaryDTO } from '@/services/ordering-api';
 
 export interface PublicProductVariantOption {
   id: string;
@@ -159,6 +160,15 @@ export function PublicStorefrontClient({
   const [availableOnly, setAvailableOnly] = useState(false);
   const [dietaryFilter, setDietaryFilter] = useState<string>('ALL');
   const [selectedProduct, setSelectedProduct] = useState<PublicProduct | null>(null);
+  const [cart, setCart] = useState<CartSummaryDTO | null>(null);
+  const [guestToken, setGuestToken] = useState<string | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [customerName, setCustomerName] = useState('');
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [cartMessage, setCartMessage] = useState<string | null>(null);
+
+  const activeBranchId =
+    storefront.active_branch?.id || storefront.branches?.[0]?.id || null;
 
   const activeMenu = menus[selectedMenuIdx] ?? menus[0] ?? null;
   const templateId = storefront.appearance?.template_id || 'modern';
@@ -607,7 +617,9 @@ export function PublicStorefrontClient({
                             fontSize: 13,
                           }}
                         >
-                          <span>{opt.name}</span>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                        <span>{opt.name}</span>
+                      </div>
                           <span>
                             {opt.price_adjustment_minor >= 0 ? '+' : ''}
                             {formatMoney(
@@ -637,7 +649,9 @@ export function PublicStorefrontClient({
                             fontSize: 13,
                           }}
                         >
-                          <span>{opt.name}</span>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                        <span>{opt.name}</span>
+                      </div>
                           <span>
                             +
                             {formatMoney(
@@ -651,6 +665,208 @@ export function PublicStorefrontClient({
                     </div>
                   </div>
                 ))}
+                {activeBranchId && selectedProduct.available && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        let cid = cart?.id;
+                        let tok = guestToken;
+                        if (!cid) {
+                          const created = await orderingApi.createCart(activeBranchId);
+                          cid = created.data.cart_id;
+                          tok = created.data.guest_token;
+                          setGuestToken(tok);
+                        }
+                        const added = await orderingApi.addCartItem(cid, tok, {
+                          product_id: selectedProduct.id,
+                          quantity: 1,
+                        });
+                        setCart(added.data.cart);
+                        setSelectedProduct(null);
+                        setCartOpen(true);
+                      } catch (err) {
+                        setCartMessage(
+                          err instanceof Error ? err.message : 'Unable to add item to cart.',
+                        );
+                      }
+                    }}
+                    style={{
+                      padding: '10px 16px',
+                      borderRadius: 10,
+                      border: 'none',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      background: 'var(--brand-primary, #f97316)',
+                      color: '#fff',
+                    }}
+                  >
+                    Add to Order
+                  </button>
+                )}
+                {cartMessage && (
+                  <div style={{ fontSize: 13, color: '#dc2626' }}>{cartMessage}</div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {cart && cart.items.length > 0 && (
+          <div
+            style={{
+              position: 'fixed',
+              bottom: 20,
+              right: 20,
+              zIndex: 45,
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setCartOpen((prev) => !prev)}
+              style={{
+                padding: '12px 18px',
+                borderRadius: 999,
+                border: 'none',
+                fontWeight: 700,
+                cursor: 'pointer',
+                background: 'var(--brand-primary, #f97316)',
+                color: '#fff',
+                boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
+              }}
+            >
+              Cart ({cart.items.reduce((acc, i) => acc + i.quantity, 0)}) ·{' '}
+              {formatMoney(cart.totals.grand_total_minor, cart.currency_code, locale)}
+            </button>
+          </div>
+        )}
+
+        {cartOpen && cart && (
+          <div
+            role="dialog"
+            aria-label="Your Order Cart"
+            onClick={() => setCartOpen(false)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(0,0,0,0.45)',
+              display: 'flex',
+              justifyContent: 'flex-end',
+              zIndex: 55,
+            }}
+          >
+            <Card
+              style={{ width: '100%', maxWidth: 420, height: '100%', overflowY: 'auto', borderRadius: 0 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <CardHeader>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <CardTitle>Your Order</CardTitle>
+                  <button
+                    type="button"
+                    onClick={() => setCartOpen(false)}
+                    style={{
+                      border: '1px solid var(--border)',
+                      borderRadius: 8,
+                      padding: '4px 10px',
+                      background: 'transparent',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Close
+                  </button>
+                </div>
+              </CardHeader>
+              <CardContent style={{ display: 'grid', gap: 12 }}>
+                {cart.items.map((item) => (
+                  <div
+                    key={item.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      paddingBottom: 8,
+                      borderBottom: '1px solid var(--border)',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 600 }}>
+                        {item.quantity} × {item.product_name}
+                      </div>
+                      <div style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>
+                        {formatMoney(item.line_total_minor, cart.currency_code, locale)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const updated = await orderingApi.removeCartItem(
+                          cart.id,
+                          item.id,
+                          guestToken,
+                        );
+                        setCart(updated.data);
+                      }}
+                      style={{
+                        border: '1px solid var(--border)',
+                        borderRadius: 6,
+                        padding: '4px 8px',
+                        background: 'transparent',
+                        cursor: 'pointer',
+                        fontSize: 12,
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+                <div style={{ fontWeight: 700, fontSize: 16 }}>
+                  Total: {formatMoney(cart.totals.grand_total_minor, cart.currency_code, locale)}
+                </div>
+                <input
+                  type="text"
+                  placeholder="Your name for takeaway pickup"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    border: '1px solid var(--border)',
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={checkoutBusy || cart.items.length === 0}
+                  onClick={async () => {
+                    setCheckoutBusy(true);
+                    try {
+                      const idemKey = crypto.randomUUID();
+                      const res = await orderingApi.submitCheckout(idemKey, guestToken, {
+                        cart_id: cart.id,
+                        order_type: 'TAKEAWAY',
+                        customer_name: customerName.trim() || 'Guest',
+                      });
+                      window.location.href = `/orders/${res.data.order_id}?token=${encodeURIComponent(res.data.tracking_token)}`;
+                    } catch (err) {
+                      setCartMessage(
+                        err instanceof Error ? err.message : 'Checkout submission failed.',
+                      );
+                    } finally {
+                      setCheckoutBusy(false);
+                    }
+                  }}
+                  style={{
+                    padding: '12px 16px',
+                    borderRadius: 10,
+                    border: 'none',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    background: 'var(--brand-primary, #f97316)',
+                    color: '#fff',
+                  }}
+                >
+                  {checkoutBusy ? 'Submitting...' : 'Place Takeaway Order'}
+                </button>
               </CardContent>
             </Card>
           </div>

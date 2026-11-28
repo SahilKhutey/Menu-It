@@ -42,6 +42,18 @@ _STAFF_TABLE_OPS_PERMISSIONS: set[Permission] = {
     Permission.SESSION_TRANSFER,
 }
 
+_ALL_ORDER_OPS_PERMISSIONS: set[Permission] = {
+    Permission.ORDER_ACCEPT,
+    Permission.ORDER_REJECT,
+    Permission.ORDER_PREPARE,
+    Permission.ORDER_READY,
+    Permission.ORDER_SERVE,
+    Permission.ORDER_DISPATCH,
+    Permission.ORDER_COMPLETE,
+    Permission.ORDER_MODIFY,
+    Permission.ORDER_HISTORY_READ,
+}
+
 ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
     OrganizationRole.OWNER: {
         Permission.ORGANIZATION_READ,
@@ -73,6 +85,7 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.BILLING_MANAGE,
         Permission.ANALYTICS_READ,
         *_ALL_TABLE_OPS_PERMISSIONS,
+        *_ALL_ORDER_OPS_PERMISSIONS,
     },
     OrganizationRole.ADMIN: {
         Permission.ORGANIZATION_READ,
@@ -102,6 +115,7 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.BILLING_MANAGE,
         Permission.ANALYTICS_READ,
         *_ALL_TABLE_OPS_PERMISSIONS,
+        *_ALL_ORDER_OPS_PERMISSIONS,
     },
     OrganizationRole.MANAGER: {
         Permission.ORGANIZATION_READ,
@@ -122,6 +136,7 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.STAFF_READ,
         Permission.ANALYTICS_READ,
         *_ALL_TABLE_OPS_PERMISSIONS,
+        *_ALL_ORDER_OPS_PERMISSIONS,
     },
     OrganizationRole.STAFF: {
         Permission.ORGANIZATION_READ,
@@ -134,6 +149,12 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.ORDER_CREATE,
         Permission.ORDER_UPDATE,
         *_STAFF_TABLE_OPS_PERMISSIONS,
+        Permission.ORDER_ACCEPT,
+        Permission.ORDER_PREPARE,
+        Permission.ORDER_READY,
+        Permission.ORDER_SERVE,
+        Permission.ORDER_DISPATCH,
+        Permission.ORDER_COMPLETE,
     },
     OrganizationRole.VIEWER: {
         Permission.ORGANIZATION_READ,

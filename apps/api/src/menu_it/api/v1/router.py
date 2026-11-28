@@ -14,6 +14,7 @@ from menu_it.api.v1.endpoints import (
     menus,
     metrics,
     notifications,
+    ordering,
     organization_extras,
     organizations,
     publishing,
@@ -50,3 +51,4 @@ api_router.include_router(restaurant_studio.router)
 api_router.include_router(menus.router)
 api_router.include_router(publishing.router)
 api_router.include_router(table_operations.router)
+api_router.include_router(ordering.router)
