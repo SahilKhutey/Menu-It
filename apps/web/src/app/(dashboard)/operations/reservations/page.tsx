@@ -43,11 +43,7 @@ export default function ReservationsPage() {
     if (!accessToken || !activeOrganization || !branchId) return;
     setError(null);
     try {
-      const res = await tableOpsApi.listReservations(
-        accessToken,
-        activeOrganization.id,
-        branchId,
-      );
+      const res = await tableOpsApi.listReservations(accessToken, activeOrganization.id, branchId);
       setReservations(res.data ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load reservations.');
@@ -87,7 +83,15 @@ export default function ReservationsPage() {
       description="Create bookings, confirm arrivals, check in guests, and manage seating."
     >
       <Stack gap="lg">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-end',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
           {availableBranches.length > 0 && (
             <div style={{ minWidth: 260 }}>
               <Select
@@ -149,7 +153,15 @@ export default function ReservationsPage() {
             {reservations.map((r) => (
               <Card key={r.id}>
                 <CardContent style={{ padding: 16 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 12,
+                      flexWrap: 'wrap',
+                    }}
+                  >
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <strong>{r.guest_name}</strong>

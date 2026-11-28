@@ -115,7 +115,15 @@ export default function QRCodesStudioPage() {
       description="Generate, preview, and download scannable SVG QR codes for restaurants and tables."
     >
       <Stack gap="lg">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 12,
+          }}
+        >
           {availableRestaurants.length > 0 && (
             <div style={{ minWidth: 260 }}>
               <Select
@@ -180,7 +188,9 @@ export default function QRCodesStudioPage() {
         {previewSvg && (
           <Card>
             <CardHeader>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+              >
                 <CardTitle>QR Preview — {previewLabel}</CardTitle>
                 <Button onClick={handleDownloadSvg}>Download SVG</Button>
               </div>
@@ -204,14 +214,24 @@ export default function QRCodesStudioPage() {
             {qrCodes.map((qr) => (
               <Card key={qr.id}>
                 <CardContent style={{ padding: 16 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 12,
+                      flexWrap: 'wrap',
+                    }}
+                  >
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <strong>{qr.label}</strong>
                         <Badge variant={qr.is_active ? 'success' : 'outline'}>
                           {qr.is_active ? 'Active' : 'Paused'}
                         </Badge>
-                        {qr.table_number && <Badge variant="outline">Table {qr.table_number}</Badge>}
+                        {qr.table_number && (
+                          <Badge variant="outline">Table {qr.table_number}</Badge>
+                        )}
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 4 }}>
                         <code>{qr.target_url}</code> · {qr.scan_count} scans

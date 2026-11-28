@@ -157,7 +157,8 @@ export const orderingApi = {
     accessToken: string,
     organizationId: string,
     orderId: string,
-    action: 'accept' | 'reject' | 'prepare' | 'ready' | 'serve' | 'dispatch' | 'complete' | 'cancel',
+    action:
+      'accept' | 'reject' | 'prepare' | 'ready' | 'serve' | 'dispatch' | 'complete' | 'cancel',
     expectedVersion: number,
     reason?: string,
   ) {

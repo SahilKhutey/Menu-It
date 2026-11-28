@@ -173,12 +173,15 @@ export const publishingApi = {
     restaurantId: string,
     qrId: string,
   ): Promise<string> {
-    const res = await fetch(`${apiConfig.baseUrl}/restaurants/${restaurantId}/qr-codes/${qrId}/svg`, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'X-Organization-Id': organizationId,
+    const res = await fetch(
+      `${apiConfig.baseUrl}/restaurants/${restaurantId}/qr-codes/${qrId}/svg`,
+      {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'X-Organization-Id': organizationId,
+        },
       },
-    });
+    );
     if (!res.ok) throw new Error('Unable to load QR SVG');
     return res.text();
   },
@@ -240,7 +243,12 @@ export const publishingApi = {
     );
   },
 
-  getAnalyticsSummary(accessToken: string, organizationId: string, restaurantId: string, days = 30) {
+  getAnalyticsSummary(
+    accessToken: string,
+    organizationId: string,
+    restaurantId: string,
+    days = 30,
+  ) {
     return requestJson<AnalyticsSummaryDTO>(
       `/restaurants/${restaurantId}/analytics/summary?days=${days}`,
       accessToken,

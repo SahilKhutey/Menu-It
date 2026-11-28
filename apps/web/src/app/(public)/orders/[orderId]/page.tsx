@@ -3,7 +3,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Container, Stack } from '@menu-it/ui';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Container,
+  Stack,
+} from '@menu-it/ui';
 import { PublicLayout } from '@/components/layout';
 import { orderingApi, type OrderTrackingDTO } from '@/services/ordering-api';
 
@@ -51,7 +61,15 @@ export default function OrderTrackingPage() {
           {tracking && (
             <Card>
               <CardHeader>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                  }}
+                >
                   <CardTitle>Order {tracking.order_number}</CardTitle>
                   <Badge variant={tracking.order_status === 'COMPLETED' ? 'success' : 'outline'}>
                     {tracking.order_status}

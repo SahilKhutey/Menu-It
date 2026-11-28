@@ -17,11 +17,7 @@ import { PageContainer } from '@/components/shell';
 import { useActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/providers/ToastProvider';
-import {
-  tableOpsApi,
-  type DiningTableDTO,
-  type FloorDTO,
-} from '@/services/table-ops-api';
+import { tableOpsApi, type DiningTableDTO, type FloorDTO } from '@/services/table-ops-api';
 
 export default function FloorEditorPage() {
   const { accessToken } = useAuth();
@@ -121,7 +117,15 @@ export default function FloorEditorPage() {
       description="Configure branch floors, sections, and visual table coordinates."
     >
       <Stack gap="lg">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-end',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
           {availableBranches.length > 0 && (
             <div style={{ minWidth: 260 }}>
               <Select
@@ -147,7 +151,10 @@ export default function FloorEditorPage() {
             <CardTitle>Create Floor</CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleCreateFloor} style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <form
+              onSubmit={handleCreateFloor}
+              style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}
+            >
               <Input
                 label="Floor Name"
                 placeholder="Ground Floor"
@@ -187,7 +194,10 @@ export default function FloorEditorPage() {
                 <CardTitle>Add Table to Floor</CardTitle>
               </CardHeader>
               <CardContent>
-                <form onSubmit={handleCreateTable} style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                <form
+                  onSubmit={handleCreateTable}
+                  style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}
+                >
                   <Input
                     label="Table Code"
                     placeholder="T-01"

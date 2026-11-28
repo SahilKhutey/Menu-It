@@ -19,7 +19,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     });
     if (!res.ok) return baseEntries;
     const json = await res.json();
-    const items = (json?.data as Array<{ public_slug: string; published_at?: string | null }>) ?? [];
+    const items =
+      (json?.data as Array<{ public_slug: string; published_at?: string | null }>) ?? [];
     for (const item of items) {
       baseEntries.push({
         url: `${siteUrl}/restaurants/${encodeURIComponent(item.public_slug)}`,

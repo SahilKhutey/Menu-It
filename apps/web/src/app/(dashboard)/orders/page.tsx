@@ -21,7 +21,11 @@ import { orderingApi, type OrderDTO } from '@/services/ordering-api';
 
 const NEXT_ACTIONS: Record<
   string,
-  Array<{ action: 'accept' | 'reject' | 'prepare' | 'ready' | 'serve' | 'dispatch' | 'complete' | 'cancel'; label: string }>
+  Array<{
+    action:
+      'accept' | 'reject' | 'prepare' | 'ready' | 'serve' | 'dispatch' | 'complete' | 'cancel';
+    label: string;
+  }>
 > = {
   SUBMITTED: [
     { action: 'accept', label: 'Accept' },
@@ -130,7 +134,15 @@ export default function RestaurantOrdersBoardPage() {
             {filtered.map((order) => (
               <Card key={order.id}>
                 <CardHeader>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 12,
+                      flexWrap: 'wrap',
+                    }}
+                  >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <CardTitle style={{ fontSize: '1.05rem' }}>{order.order_number}</CardTitle>
                       <Badge variant="outline">{order.order_type}</Badge>
@@ -144,7 +156,15 @@ export default function RestaurantOrdersBoardPage() {
                   </div>
                 </CardHeader>
                 <CardContent>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 12,
+                      flexWrap: 'wrap',
+                    }}
+                  >
                     <div style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>
                       {order.customer_name || 'Guest'} · Submitted{' '}
                       {new Date(order.submitted_at).toLocaleTimeString()}
@@ -154,7 +174,11 @@ export default function RestaurantOrdersBoardPage() {
                       {(NEXT_ACTIONS[order.order_status] ?? []).map((act) => (
                         <Button
                           key={act.action}
-                          variant={act.action === 'reject' || act.action === 'cancel' ? 'outline' : 'primary'}
+                          variant={
+                            act.action === 'reject' || act.action === 'cancel'
+                              ? 'outline'
+                              : 'primary'
+                          }
                           onClick={async () => {
                             if (!accessToken || !activeOrganization) return;
                             try {

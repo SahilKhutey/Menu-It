@@ -1,12 +1,7 @@
 import { apiConfig } from '@/config/api.config';
 
 export type TableOperationalStatus =
-  | 'AVAILABLE'
-  | 'OCCUPIED'
-  | 'RESERVED'
-  | 'HELD'
-  | 'CLEANING'
-  | 'OUT_OF_SERVICE';
+  'AVAILABLE' | 'OCCUPIED' | 'RESERVED' | 'HELD' | 'CLEANING' | 'OUT_OF_SERVICE';
 
 export interface FloorDTO {
   id: string;
@@ -263,7 +258,10 @@ export const tableOpsApi = {
       organizationId,
       {
         method: 'POST',
-        body: JSON.stringify({ destination_table_ids: destinationTableIds, reason: reason ?? null }),
+        body: JSON.stringify({
+          destination_table_ids: destinationTableIds,
+          reason: reason ?? null,
+        }),
       },
     );
   },

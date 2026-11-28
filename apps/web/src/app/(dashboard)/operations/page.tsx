@@ -100,7 +100,15 @@ export default function LiveOperationsPage() {
       description="Monitor real-time table availability, seat walk-in guests, manage active dining sessions, and assign table QR codes."
     >
       <Stack gap="lg">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-end',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
           {availableBranches.length > 0 && (
             <div style={{ minWidth: 260 }}>
               <Select
@@ -149,18 +157,31 @@ export default function LiveOperationsPage() {
             }
           />
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+              gap: 12,
+            }}
+          >
             {tables.map((t) => (
               <Card
                 key={t.id}
                 style={{
                   cursor: 'pointer',
-                  borderColor: selectedTable?.id === t.id ? 'var(--brand-primary, #f97316)' : undefined,
+                  borderColor:
+                    selectedTable?.id === t.id ? 'var(--brand-primary, #f97316)' : undefined,
                 }}
                 onClick={() => setSelectedTable(t)}
               >
                 <CardHeader>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
                     <CardTitle style={{ fontSize: '1rem' }}>{t.table_code}</CardTitle>
                     <Badge variant={STATUS_BADGE[t.operational_status]}>
                       {t.operational_status}
@@ -180,7 +201,9 @@ export default function LiveOperationsPage() {
         {selectedTable && (
           <Card>
             <CardHeader>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+              >
                 <CardTitle>
                   Table {selectedTable.table_code} ({selectedTable.display_name})
                 </CardTitle>
@@ -252,7 +275,10 @@ export default function LiveOperationsPage() {
                 </div>
 
                 {selectedTable.operational_status === 'AVAILABLE' && (
-                  <form onSubmit={handleSeatWalkIn} style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <form
+                    onSubmit={handleSeatWalkIn}
+                    style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}
+                  >
                     <Input
                       label="Party Size"
                       type="number"

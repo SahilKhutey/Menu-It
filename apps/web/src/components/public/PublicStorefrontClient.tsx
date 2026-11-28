@@ -167,8 +167,7 @@ export function PublicStorefrontClient({
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [cartMessage, setCartMessage] = useState<string | null>(null);
 
-  const activeBranchId =
-    storefront.active_branch?.id || storefront.branches?.[0]?.id || null;
+  const activeBranchId = storefront.active_branch?.id || storefront.branches?.[0]?.id || null;
 
   const activeMenu = menus[selectedMenuIdx] ?? menus[0] ?? null;
   const templateId = storefront.appearance?.template_id || 'modern';
@@ -277,8 +276,12 @@ export function PublicStorefrontClient({
                 </p>
               )}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-                {storefront.cuisine_type && <Badge variant="outline">{storefront.cuisine_type}</Badge>}
-                {storefront.price_range && <Badge variant="outline">{storefront.price_range}</Badge>}
+                {storefront.cuisine_type && (
+                  <Badge variant="outline">{storefront.cuisine_type}</Badge>
+                )}
+                {storefront.price_range && (
+                  <Badge variant="outline">{storefront.price_range}</Badge>
+                )}
                 {(storefront.enabled_services ?? []).map((svc) => (
                   <Badge key={svc} variant="outline">
                     {svc.replace('_', ' ')}
@@ -291,7 +294,12 @@ export function PublicStorefrontClient({
               <div>
                 <label
                   htmlFor="branch-select"
-                  style={{ display: 'block', fontSize: 12, color: 'var(--muted-foreground)', marginBottom: 4 }}
+                  style={{
+                    display: 'block',
+                    fontSize: 12,
+                    color: 'var(--muted-foreground)',
+                    marginBottom: 4,
+                  }}
                 >
                   Location
                 </label>
@@ -618,8 +626,8 @@ export function PublicStorefrontClient({
                           }}
                         >
                           <div style={{ display: 'flex', gap: 6 }}>
-                        <span>{opt.name}</span>
-                      </div>
+                            <span>{opt.name}</span>
+                          </div>
                           <span>
                             {opt.price_adjustment_minor >= 0 ? '+' : ''}
                             {formatMoney(
@@ -650,8 +658,8 @@ export function PublicStorefrontClient({
                           }}
                         >
                           <div style={{ display: 'flex', gap: 6 }}>
-                        <span>{opt.name}</span>
-                      </div>
+                            <span>{opt.name}</span>
+                          </div>
                           <span>
                             +
                             {formatMoney(
@@ -704,9 +712,7 @@ export function PublicStorefrontClient({
                     Add to Order
                   </button>
                 )}
-                {cartMessage && (
-                  <div style={{ fontSize: 13, color: '#dc2626' }}>{cartMessage}</div>
-                )}
+                {cartMessage && <div style={{ fontSize: 13, color: '#dc2626' }}>{cartMessage}</div>}
               </CardContent>
             </Card>
           </div>
@@ -756,11 +762,19 @@ export function PublicStorefrontClient({
             }}
           >
             <Card
-              style={{ width: '100%', maxWidth: 420, height: '100%', overflowY: 'auto', borderRadius: 0 }}
+              style={{
+                width: '100%',
+                maxWidth: 420,
+                height: '100%',
+                overflowY: 'auto',
+                borderRadius: 0,
+              }}
               onClick={(e) => e.stopPropagation()}
             >
               <CardHeader>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                >
                   <CardTitle>Your Order</CardTitle>
                   <button
                     type="button"

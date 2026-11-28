@@ -138,10 +138,20 @@ export default function PublishingControlCenterPage() {
           <>
             <Card>
               <CardHeader>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                  }}
+                >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <CardTitle>Public Storefront Status</CardTitle>
-                    <Badge variant={overview.publication_status === 'published' ? 'success' : 'outline'}>
+                    <Badge
+                      variant={overview.publication_status === 'published' ? 'success' : 'outline'}
+                    >
                       {overview.publication_status.toUpperCase()}
                     </Badge>
                   </div>
@@ -150,10 +160,14 @@ export default function PublishingControlCenterPage() {
                       <Button variant="outline">Open Public Menu</Button>
                     </Link>
                     <Link href="/publishing/qr-codes">
-                      <Button variant="outline">Manage QR Codes ({overview.active_qr_codes})</Button>
+                      <Button variant="outline">
+                        Manage QR Codes ({overview.active_qr_codes})
+                      </Button>
                     </Link>
                     <Button onClick={handlePublishToggle} disabled={loading}>
-                      {overview.publication_status === 'published' ? 'Unpublish' : 'Publish Storefront'}
+                      {overview.publication_status === 'published'
+                        ? 'Unpublish'
+                        : 'Publish Storefront'}
                     </Button>
                   </div>
                 </div>
@@ -167,7 +181,8 @@ export default function PublishingControlCenterPage() {
                     <strong>Short QR Entry:</strong> <code>{overview.short_url}</code>
                   </div>
                   <div style={{ fontSize: 14 }}>
-                    <strong>Published Menus:</strong> {overview.published_menus} / {overview.total_menus}
+                    <strong>Published Menus:</strong> {overview.published_menus} /{' '}
+                    {overview.total_menus}
                   </div>
                 </Stack>
               </CardContent>
@@ -182,7 +197,12 @@ export default function PublishingControlCenterPage() {
                   {overview.readiness_checks.map((chk) => (
                     <div
                       key={chk.key}
-                      style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0' }}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '6px 0',
+                      }}
                     >
                       <span>{chk.label}</span>
                       <Badge variant={chk.passed ? 'success' : 'outline'}>
@@ -202,7 +222,13 @@ export default function PublishingControlCenterPage() {
               <CardTitle>Engagement Summary (Last {analytics.days} Days)</CardTitle>
             </CardHeader>
             <CardContent>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                  gap: 12,
+                }}
+              >
                 {Object.entries(analytics.totals).map(([key, total]) => (
                   <div
                     key={key}
@@ -212,7 +238,13 @@ export default function PublishingControlCenterPage() {
                       border: '1px solid var(--border)',
                     }}
                   >
-                    <div style={{ fontSize: 12, color: 'var(--muted-foreground)', textTransform: 'uppercase' }}>
+                    <div
+                      style={{
+                        fontSize: 12,
+                        color: 'var(--muted-foreground)',
+                        textTransform: 'uppercase',
+                      }}
+                    >
                       {key.replace('_', ' ')}
                     </div>
                     <div style={{ fontSize: 24, fontWeight: 700, marginTop: 4 }}>{total}</div>
@@ -229,7 +261,10 @@ export default function PublishingControlCenterPage() {
           </CardHeader>
           <CardContent>
             <Stack gap="md">
-              <form onSubmit={handleAddDomain} style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <form
+                onSubmit={handleAddDomain}
+                style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}
+              >
                 <div style={{ flex: '1 1 260px' }}>
                   <Input
                     label="Custom Domain"
@@ -266,7 +301,8 @@ export default function PublishingControlCenterPage() {
                       <div>
                         <div style={{ fontWeight: 600 }}>{dom.domain}</div>
                         <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
-                          TXT <code>_menu-it-verify.{dom.domain}</code> = <code>{dom.verification_token}</code>
+                          TXT <code>_menu-it-verify.{dom.domain}</code> ={' '}
+                          <code>{dom.verification_token}</code>
                         </div>
                       </div>
                       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
