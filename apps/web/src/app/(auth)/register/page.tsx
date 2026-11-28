@@ -1,28 +1,150 @@
+'use client';
+
+import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { Button, Input, Stack } from '@menu-it/ui';
+import { Alert, Button, Input, Progress, Stack } from '@menu-it/ui';
+import { useAuth } from '@/hooks/useAuth';
+
+function evaluatePasswordStrength(password: string): { score: number; label: string } {
+  let score = 0;
+  if (password.length >= 12) score += 25;
+  if (/[A-Z]/.test(password)) score += 25;
+  if (/[a-z]/.test(password) && /[0-9]/.test(password)) score += 25;
+  if (/[^A-Za-z0-9]/.test(password)) score += 25;
+  const label = score >= 75 ? 'Strong' : score >= 50 ? 'Fair' : 'Weak';
+  return { score, label };
+}
 
 export default function RegisterPage() {
+  const { register } = useAuth();
+  const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const strength = evaluatePasswordStrength(password);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (submitting) return;
+    setError(null);
+
+    if (displayName.trim().length < 2) {
+      setError('Full name must be at least 2 characters.');
+      return;
+    }
+    if (password.length < 12) {
+      setError('Password must be at least 12 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await register({
+        display_name: displayName.trim(),
+        email: email.trim(),
+        password,
+      });
+      setSuccess(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create account.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (success) {
+    return (
+      <Stack gap="md">
+        <h1 style={{ margin: 0, fontSize: 'var(--text-2xl)' }}>Check your email</h1>
+        <Alert variant="success" title="Account created">
+          We sent a verification link to <strong>{email}</strong>. Verify your email before signing
+          in.
+        </Alert>
+        <Link href="/verify-email" className="primary-button">
+          Verify email
+        </Link>
+      </Stack>
+    );
+  }
+
   return (
-    <Stack gap="md">
-      <div>
-        <h1 style={{ margin: '0 0 6px', fontSize: 'var(--text-2xl)' }}>Create account</h1>
-        <p style={{ margin: 0, color: 'var(--muted-foreground)', fontSize: 'var(--text-sm)' }}>
-          Register your Menu-It identity.
+    <form onSubmit={handleSubmit} noValidate>
+      <Stack gap="md">
+        <div>
+          <h1 style={{ margin: '0 0 6px', fontSize: 'var(--text-2xl)' }}>Create account</h1>
+          <p style={{ margin: 0, color: 'var(--muted-foreground)', fontSize: 'var(--text-sm)' }}>
+            Register your Menu-It identity.
+          </p>
+        </div>
+
+        {error && <Alert variant="destructive">{error}</Alert>}
+
+        <Input
+          label="Full name"
+          type="text"
+          name="display_name"
+          autoComplete="name"
+          value={displayName}
+          onChange={(e) => setDisplayName(e.target.value)}
+          required
+        />
+        <Input
+          label="Email"
+          type="email"
+          name="email"
+          autoComplete="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+        />
+        <Input
+          label="Password"
+          type="password"
+          name="password"
+          autoComplete="new-password"
+          hint="Minimum 12 characters"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+        />
+        {password.length > 0 && (
+          <div>
+            <Progress value={strength.score} max={100} label="Password strength" />
+            <p
+              style={{
+                margin: '4px 0 0',
+                fontSize: 'var(--text-xs)',
+                color: 'var(--muted-foreground)',
+              }}
+            >
+              Strength: {strength.label}
+            </p>
+          </div>
+        )}
+        <Input
+          label="Confirm password"
+          type="password"
+          name="confirm_password"
+          autoComplete="new-password"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          required
+        />
+        <Button type="submit" loading={submitting}>
+          Create account
+        </Button>
+        <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--muted-foreground)' }}>
+          Already have an account? <Link href="/login">Sign in</Link>
         </p>
-      </div>
-      <Input label="Full name" type="text" name="display_name" autoComplete="name" required />
-      <Input label="Email" type="email" name="email" autoComplete="email" required />
-      <Input
-        label="Password"
-        type="password"
-        name="password"
-        autoComplete="new-password"
-        required
-      />
-      <Button type="submit">Create account</Button>
-      <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--muted-foreground)' }}>
-        Already have an account? <Link href="/login">Sign in</Link>
-      </p>
-    </Stack>
+      </Stack>
+    </form>
   );
 }

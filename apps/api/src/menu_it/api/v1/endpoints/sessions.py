@@ -83,3 +83,60 @@ async def revoke_user_session(
         data={"message": f"Session '{session_id}' has been revoked."},
         meta=_meta(x_request_id),
     )
+
+
+@router.get(
+    "/current",
+    response_model=APIResponse[SessionResponse],
+    summary="Get Current Active Session",
+)
+async def get_current_session(
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_current_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
+) -> APIResponse[SessionResponse]:
+    """Return metadata for the caller's current authenticated session."""
+    if not principal.session_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No active session associated with this token.",
+        )
+
+    session_svc = SessionService(session)
+    current = await session_svc.validate_session(principal.session_id)
+    if not current or current.user_id != principal.user_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Current session not found or inactive.",
+        )
+
+    return APIResponse(
+        success=True,
+        data=SessionResponse.model_validate(current),
+        meta=_meta(x_request_id),
+    )
+
+
+@router.post(
+    "/revoke-all",
+    response_model=APIResponse[dict[str, int]],
+    summary="Revoke Other Active Sessions",
+)
+async def revoke_other_sessions(
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_current_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
+) -> APIResponse[dict[str, int]]:
+    """Revoke all active sessions for the user except the current session."""
+    session_svc = SessionService(session)
+    count = await session_svc.revoke_all_user_sessions(
+        principal.user_id,
+        except_session_id=principal.session_id,
+    )
+    await session.commit()
+
+    return APIResponse(
+        success=True,
+        data={"revoked_sessions": count},
+        meta=_meta(x_request_id),
+    )

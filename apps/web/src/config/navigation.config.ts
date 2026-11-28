@@ -54,6 +54,12 @@ export const navigationItems: NavigationItem[] = [
     group: 'Engagement',
   },
   {
+    id: 'staff',
+    label: 'Staff & Invitations',
+    href: '/staff',
+    group: 'Engagement',
+  },
+  {
     id: 'analytics',
     label: 'Analytics',
     href: '/analytics',
@@ -63,6 +69,18 @@ export const navigationItems: NavigationItem[] = [
     id: 'settings',
     label: 'Settings',
     href: '/settings',
+    group: 'System',
+  },
+  {
+    id: 'profile',
+    label: 'Profile & Security',
+    href: '/settings/profile',
+    group: 'System',
+  },
+  {
+    id: 'roles',
+    label: 'Roles & Permissions',
+    href: '/settings/roles',
     group: 'System',
   },
 ];

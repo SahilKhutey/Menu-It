@@ -50,16 +50,18 @@ describe('P01-02 Navigation System', () => {
     const items: NavigationItem[] = [
       ...navigationItems,
       {
-        id: 'roles',
-        label: 'Roles',
-        href: '/settings/roles',
+        id: 'admin-roles-test',
+        label: 'Admin Roles',
+        href: '/settings/admin-roles',
         group: 'System',
         requiredPermissions: ['staff:invite'],
       },
     ];
 
-    expect(filterNavigationItems(items, []).some((i) => i.id === 'roles')).toBe(false);
-    expect(filterNavigationItems(items, ['staff:invite']).some((i) => i.id === 'roles')).toBe(true);
+    expect(filterNavigationItems(items, []).some((i) => i.id === 'admin-roles-test')).toBe(false);
+    expect(
+      filterNavigationItems(items, ['staff:invite']).some((i) => i.id === 'admin-roles-test'),
+    ).toBe(true);
   });
 
   it('opens mobile drawer and closes on Escape key', async () => {

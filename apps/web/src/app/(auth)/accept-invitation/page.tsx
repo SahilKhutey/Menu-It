@@ -1,0 +1,75 @@
+'use client';
+
+import { Suspense, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { Alert, Button, Input, Stack } from '@menu-it/ui';
+import { useAuth } from '@/hooks/useAuth';
+import { acceptInvitation } from '@/services/org-api';
+
+function AcceptInvitationForm() {
+  const searchParams = useSearchParams();
+  const { accessToken } = useAuth();
+  const [token, setToken] = useState(searchParams.get('token') ?? '');
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!accessToken || submitting || !token.trim()) return;
+    setError(null);
+    setMessage(null);
+    setSubmitting(true);
+    try {
+      await acceptInvitation(token.trim(), accessToken);
+      setMessage('Invitation accepted! You now have access to the organization.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to accept invitation.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} noValidate>
+      <Stack gap="md">
+        <div>
+          <h1 style={{ margin: '0 0 6px', fontSize: 'var(--text-2xl)' }}>Accept invitation</h1>
+          <p style={{ margin: 0, color: 'var(--muted-foreground)', fontSize: 'var(--text-sm)' }}>
+            Join an organization on Menu-It.
+          </p>
+        </div>
+
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login">sign in</Link> first to accept an organization invitation.
+          </Alert>
+        )}
+        {error && <Alert variant="destructive">{error}</Alert>}
+        {message && <Alert variant="success">{message}</Alert>}
+
+        <Input
+          label="Invitation token"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+          required
+        />
+        <Button type="submit" loading={submitting} disabled={!accessToken}>
+          Accept invitation
+        </Button>
+        <Link href="/dashboard/organizations" style={{ fontSize: 'var(--text-sm)' }}>
+          Go to organizations
+        </Link>
+      </Stack>
+    </form>
+  );
+}
+
+export default function AcceptInvitationPage() {
+  return (
+    <Suspense fallback={<p>Loading invitation...</p>}>
+      <AcceptInvitationForm />
+    </Suspense>
+  );
+}

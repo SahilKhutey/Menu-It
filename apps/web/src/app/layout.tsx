@@ -3,6 +3,7 @@ import '@menu-it/design-tokens/index.css';
 import './globals.css';
 import { ThemeProvider } from '@menu-it/theme-engine';
 import { THEME_INIT_SCRIPT, themeConfig } from '@/config/theme.config';
+import { AuthProvider } from '@/providers/AuthProvider';
 import { ToastProvider } from '@/providers/ToastProvider';
 
 export const metadata: Metadata = {
@@ -38,7 +39,9 @@ export default function RootLayout({
       </head>
       <body>
         <ThemeProvider defaultMode={themeConfig.defaultMode}>
-          <ToastProvider>{children}</ToastProvider>
+          <AuthProvider>
+            <ToastProvider>{children}</ToastProvider>
+          </AuthProvider>
         </ThemeProvider>
       </body>
     </html>

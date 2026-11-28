@@ -38,6 +38,7 @@ from menu_it.authentication.schemas import (
 )
 from menu_it.authentication.service import AuthenticationService
 from menu_it.core.config import get_settings
+from menu_it.database.models.user import User
 from menu_it.database.session import get_db_session
 from menu_it.identity.exceptions import UserAlreadyExistsError
 from menu_it.identity.schemas import UserResponse
@@ -433,5 +434,34 @@ async def change_password(
     return APIResponse(
         success=True,
         data={"message": "Password changed successfully."},
+        meta=_meta(x_request_id),
+    )
+
+
+@router.get(
+    "/email/status",
+    response_model=APIResponse[dict[str, object]],
+    summary="Get Email Verification Status",
+)
+async def get_email_verification_status(
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_current_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
+) -> APIResponse[dict[str, object]]:
+    """Return email verification status for the currently authenticated user."""
+    user = await session.get(User, principal.user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User account not found.",
+        )
+
+    return APIResponse(
+        success=True,
+        data={
+            "email": user.email,
+            "email_verified": user.email_verified,
+            "status": str(user.status),
+        },
         meta=_meta(x_request_id),
     )

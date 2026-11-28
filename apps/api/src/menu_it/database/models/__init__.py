@@ -31,6 +31,14 @@ from menu_it.database.models.platform import (
     PlatformRole,
 )
 from menu_it.database.models.processed_event import ProcessedEventModel
+from menu_it.database.models.rbac import (
+    PermissionRecord,
+    Role,
+    RolePermission,
+    RoleScope,
+    UserRoleAssignment,
+)
+from menu_it.database.models.user_profile import UserProfile
 from menu_it.database.models.recovery import PasswordResetToken
 from menu_it.database.models.restaurant import (
     Restaurant,
@@ -96,11 +104,15 @@ __all__ = [
     "OrganizationSettings",
     "OrganizationStatus",
     "PasswordResetToken",
+    "PermissionRecord",
     "PlatformMembership",
     "PlatformMembershipStatus",
     "PlatformRole",
     "ProcessedEventModel",
     "RefreshTokenRecord",
+    "Role",
+    "RolePermission",
+    "RoleScope",
     "Restaurant",
     "RestaurantBranding",
     "RestaurantConfigurationRevision",
@@ -122,6 +134,8 @@ __all__ = [
     "TenantStatus",
     "User",
     "UserCredential",
+    "UserProfile",
+    "UserRoleAssignment",
     "UserSession",
     "UserStatus",
     "normalize_email",

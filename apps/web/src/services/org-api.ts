@@ -107,3 +107,11 @@ export async function createOrgInvitation(
     },
   );
 }
+
+export async function acceptInvitation(invitationToken: string, authToken?: string) {
+  return apiRequest<OrganizationMemberDTO>('/organizations/invitations/accept', {
+    method: 'POST',
+    body: JSON.stringify({ token: invitationToken }),
+    token: authToken,
+  });
+}
