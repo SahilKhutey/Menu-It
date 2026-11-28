@@ -1,4 +1,4 @@
-"""Pure domain rules for Phase 05 Menu Management System (pricing, variants, cycles, schedules, CSV)."""
+"""Pure domain rules for Phase 05 Menu Management (pricing, variants, schedules, CSV)."""
 
 import csv
 import io
@@ -48,7 +48,11 @@ def calculate_item_price_minor(
 
     rate = Decimal(tax_rate_bps) / Decimal(10_000)
     if price_display_mode == "tax_inclusive":
-        pre_tax = int((Decimal(subtotal_minor) / (Decimal(1) + rate)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+        pre_tax = int(
+            (Decimal(subtotal_minor) / (Decimal(1) + rate)).quantize(
+                Decimal("1"), rounding=ROUND_HALF_UP
+            )
+        )
         tax_minor = subtotal_minor - pre_tax
         return {
             "subtotal_minor": pre_tax,
@@ -185,9 +189,7 @@ def resolve_product_availability(
         return False
     if stock_mode.lower() == "tracked" and (stock_quantity is None or stock_quantity <= 0):
         return False
-    if not schedule_active:
-        return False
-    return True
+    return schedule_active
 
 
 def sanitize_csv_cell(value: object) -> str:

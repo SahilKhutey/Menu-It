@@ -41,7 +41,7 @@ SUPPORTED_TIMEZONES: tuple[str, ...] = (
 )
 
 
-class MenuLayoutTemplate(str, enum.Enum):
+class MenuLayoutTemplate(enum.StrEnum):
     GRID = "grid"
     LIST = "list"
     EDITORIAL = "editorial"
@@ -50,7 +50,7 @@ class MenuLayoutTemplate(str, enum.Enum):
     FEATURED = "featured"
 
 
-class TextDirection(str, enum.Enum):
+class TextDirection(enum.StrEnum):
     LTR = "ltr"
     RTL = "rtl"
 

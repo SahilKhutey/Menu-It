@@ -1,4 +1,4 @@
-"""Phase 04 Restaurant Studio endpoints: menu appearance, localization, branding validation, and live preview."""
+"""Phase 04 Restaurant Studio: menu appearance, localization, branding, and live preview."""
 
 import contextlib
 from datetime import UTC, datetime, timedelta

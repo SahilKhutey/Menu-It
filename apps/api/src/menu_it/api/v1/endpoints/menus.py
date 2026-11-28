@@ -14,14 +14,10 @@ from menu_it.api.dependencies.tenant import TenantContext, get_tenant_context_fr
 from menu_it.authorization.permissions import Permission
 from menu_it.authorization.policies import ORGANIZATION_ROLE_PERMISSIONS
 from menu_it.database.models.menu import (
-    MenuImportJob,
-    MenuProduct,
     MenuVersion,
-    ProductAddonGroup,
-    ProductVariantGroup,
 )
 from menu_it.database.session import get_db_session
-from menu_it.domain.menu_management.rules import MenuDomainError, calculate_item_price_minor
+from menu_it.domain.menu_management.rules import MenuDomainError
 from menu_it.schemas.common import APIResponse, ResponseMetadata
 from menu_it.services.menu_management import (
     MenuConflictError,
@@ -55,7 +51,9 @@ def _handle_menu_error(exc: Exception) -> None:
     if isinstance(exc, MenuConflictError):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     if isinstance(exc, MenuDomainError):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
     raise exc
 
 
@@ -235,7 +233,9 @@ async def create_menu(
         await session.rollback()
         _handle_menu_error(exc)
         raise
-    return APIResponse(success=True, data=MenuResponse.model_validate(menu), meta=_meta(x_request_id))
+    return APIResponse(
+        success=True, data=MenuResponse.model_validate(menu), meta=_meta(x_request_id)
+    )
 
 
 @router.post("/menus/{menu_id}/activate", response_model=APIResponse[MenuResponse])
@@ -257,7 +257,9 @@ async def activate_menu(
         await session.rollback()
         _handle_menu_error(exc)
         raise
-    return APIResponse(success=True, data=MenuResponse.model_validate(menu), meta=_meta(x_request_id))
+    return APIResponse(
+        success=True, data=MenuResponse.model_validate(menu), meta=_meta(x_request_id)
+    )
 
 
 @router.post("/menus/{menu_id}/archive", response_model=APIResponse[MenuResponse])
@@ -279,7 +281,9 @@ async def archive_menu(
         await session.rollback()
         _handle_menu_error(exc)
         raise
-    return APIResponse(success=True, data=MenuResponse.model_validate(menu), meta=_meta(x_request_id))
+    return APIResponse(
+        success=True, data=MenuResponse.model_validate(menu), meta=_meta(x_request_id)
+    )
 
 
 @router.get("/menus/{menu_id}/categories", response_model=APIResponse[list[CategoryResponse]])
@@ -327,7 +331,9 @@ async def create_category(
         await session.rollback()
         _handle_menu_error(exc)
         raise
-    return APIResponse(success=True, data=CategoryResponse.model_validate(cat), meta=_meta(x_request_id))
+    return APIResponse(
+        success=True, data=CategoryResponse.model_validate(cat), meta=_meta(x_request_id)
+    )
 
 
 @router.get("/categories/{category_id}/products", response_model=APIResponse[list[ProductResponse]])
@@ -375,7 +381,9 @@ async def create_product(
         await session.rollback()
         _handle_menu_error(exc)
         raise
-    return APIResponse(success=True, data=ProductResponse.model_validate(prod), meta=_meta(x_request_id))
+    return APIResponse(
+        success=True, data=ProductResponse.model_validate(prod), meta=_meta(x_request_id)
+    )
 
 
 @router.patch("/products/{product_id}/availability", response_model=APIResponse[ProductResponse])
@@ -402,7 +410,9 @@ async def update_product_availability(
         await session.rollback()
         _handle_menu_error(exc)
         raise
-    return APIResponse(success=True, data=ProductResponse.model_validate(prod), meta=_meta(x_request_id))
+    return APIResponse(
+        success=True, data=ProductResponse.model_validate(prod), meta=_meta(x_request_id)
+    )
 
 
 @router.put("/products/{product_id}/dietary", response_model=APIResponse[ProductResponse])
@@ -427,7 +437,9 @@ async def update_product_dietary(
         await session.rollback()
         _handle_menu_error(exc)
         raise
-    return APIResponse(success=True, data=ProductResponse.model_validate(prod), meta=_meta(x_request_id))
+    return APIResponse(
+        success=True, data=ProductResponse.model_validate(prod), meta=_meta(x_request_id)
+    )
 
 
 @router.post("/products/{product_id}/variant-groups", response_model=APIResponse[dict[str, Any]])
@@ -505,7 +517,9 @@ async def duplicate_menu(
         await session.rollback()
         _handle_menu_error(exc)
         raise
-    return APIResponse(success=True, data=MenuResponse.model_validate(cloned), meta=_meta(x_request_id))
+    return APIResponse(
+        success=True, data=MenuResponse.model_validate(cloned), meta=_meta(x_request_id)
+    )
 
 
 @router.post("/menus/{menu_id}/publish", response_model=APIResponse[dict[str, Any]])
@@ -577,7 +591,9 @@ async def list_menu_versions(
     _require_perm(tenant, Permission.MENU_READ)
     res = await session.execute(
         select(MenuVersion)
-        .where(MenuVersion.organization_id == tenant.organization_id, MenuVersion.menu_id == menu_id)
+        .where(
+            MenuVersion.organization_id == tenant.organization_id, MenuVersion.menu_id == menu_id
+        )
         .order_by(desc(MenuVersion.version_number))
     )
     versions = [

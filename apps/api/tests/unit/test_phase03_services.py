@@ -1,4 +1,4 @@
-"""Unit tests for Phase 03 business configuration resolver and entitlement limits (P03-08, P03-11)."""
+"""Unit tests for Phase 03 business configuration resolver and entitlement limits."""
 
 from menu_it.services.business_context_service import resolve_effective_setting
 from menu_it.services.entitlement_service import PlanLimits

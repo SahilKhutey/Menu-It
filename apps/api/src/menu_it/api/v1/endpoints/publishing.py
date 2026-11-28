@@ -391,9 +391,7 @@ async def get_publishing_analytics_summary(
     _require_permission(tenant, Permission.RESTAURANT_READ)
     svc = PublishingService(session)
     try:
-        summary = await svc.get_analytics_summary(
-            tenant.organization_id, restaurant_id, days=days
-        )
+        summary = await svc.get_analytics_summary(tenant.organization_id, restaurant_id, days=days)
     except EntityNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     return success_response(data=summary, request_id=get_request_id(request))

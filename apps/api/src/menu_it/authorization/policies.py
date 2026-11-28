@@ -85,6 +85,19 @@ _ALL_KITCHEN_OPS_PERMISSIONS: set[Permission] = {
     Permission.KITCHEN_HISTORY_READ,
 }
 
+_ALL_PHASE11_12_PERMISSIONS: set[Permission] = {
+    Permission.CUSTOMERS_READ,
+    Permission.CUSTOMERS_MANAGE,
+    Permission.REVIEWS_MODERATE,
+    Permission.LOYALTY_MANAGE,
+    Permission.PROMOTIONS_MANAGE,
+    Permission.SUPPORT_MANAGE,
+    Permission.ANALYTICS_EXPORT,
+    Permission.INTEGRATIONS_MANAGE,
+    Permission.WEBHOOKS_MANAGE,
+    Permission.AUDIT_READ,
+}
+
 ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
     OrganizationRole.OWNER: {
         Permission.ORGANIZATION_READ,
@@ -119,6 +132,7 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         *_ALL_ORDER_OPS_PERMISSIONS,
         *_ALL_PAYMENT_OPS_PERMISSIONS,
         *_ALL_KITCHEN_OPS_PERMISSIONS,
+        *_ALL_PHASE11_12_PERMISSIONS,
     },
     OrganizationRole.ADMIN: {
         Permission.ORGANIZATION_READ,
@@ -151,6 +165,7 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         *_ALL_ORDER_OPS_PERMISSIONS,
         *_ALL_PAYMENT_OPS_PERMISSIONS,
         *_ALL_KITCHEN_OPS_PERMISSIONS,
+        *_ALL_PHASE11_12_PERMISSIONS,
     },
     OrganizationRole.MANAGER: {
         Permission.ORGANIZATION_READ,

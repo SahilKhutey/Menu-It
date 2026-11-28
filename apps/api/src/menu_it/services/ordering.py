@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -731,10 +731,12 @@ class CheckoutService(_OrderingBase):
         )
         self.session.add(
             EventOutboxModel(
+                event_id=uuid4(),
                 event_type="order.submitted",
-                aggregate_type="order",
-                aggregate_id=str(order.id),
+                schema_version=1,
                 organization_id=cart.organization_id,
+                actor_user_id=customer_id,
+                correlation_id=str(order.id),
                 payload={
                     "order_id": str(order.id),
                     "order_number": order.order_number,
@@ -742,6 +744,7 @@ class CheckoutService(_OrderingBase):
                     "grand_total_minor": order.grand_total_minor,
                     "currency_code": order.currency_code,
                 },
+                occurred_at=now,
             )
         )
         await self.session.flush()

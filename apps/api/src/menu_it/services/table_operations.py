@@ -197,9 +197,7 @@ class FloorService(_TableOpsBase):
         await self.session.flush()
         return floor
 
-    async def list_sections(
-        self, organization_id: UUID, floor_id: UUID
-    ) -> list[RestaurantSection]:
+    async def list_sections(self, organization_id: UUID, floor_id: UUID) -> list[RestaurantSection]:
         res = await self.session.execute(
             select(RestaurantSection)
             .where(
@@ -290,9 +288,7 @@ class TableStatusService(_TableOpsBase):
                 )
 
         try:
-            prev_enum, next_enum = validate_table_transition(
-                table.operational_status, new_status
-            )
+            prev_enum, next_enum = validate_table_transition(table.operational_status, new_status)
         except TableTransitionError as exc:
             raise BusinessRuleViolationError(str(exc)) from exc
 

@@ -114,3 +114,17 @@ class Permission(enum.StrEnum):
     PLATFORM_MANAGE_USERS = "platform:manage_users"
     PLATFORM_MANAGE_SUPPORT_ACCESS = "platform:manage_support_access"
     PLATFORM_VIEW_AUDIT_LOGS = "platform:view_audit_logs"
+
+    # Phase 11: Customer Experience & Engagement
+    CUSTOMERS_READ = "customers:read"
+    CUSTOMERS_MANAGE = "customers:manage"
+    REVIEWS_MODERATE = "reviews:moderate"
+    LOYALTY_MANAGE = "loyalty:manage"
+    PROMOTIONS_MANAGE = "promotions:manage"
+    SUPPORT_MANAGE = "support:manage"
+
+    # Phase 12: Analytics, Administration & Integrations
+    ANALYTICS_EXPORT = "analytics:export"
+    INTEGRATIONS_MANAGE = "integrations:manage"
+    WEBHOOKS_MANAGE = "webhooks:manage"
+    AUDIT_READ = "audit:read"

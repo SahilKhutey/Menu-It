@@ -280,9 +280,7 @@ class PublishingService:
 
         total_menus = int(menu_total_res.scalar_one() or 0)
         published_menus = int(menu_pub_res.scalar_one() or 0)
-        is_profile_published = (
-            pub is not None and pub.status == PublicationStatus.PUBLISHED.value
-        )
+        is_profile_published = pub is not None and pub.status == PublicationStatus.PUBLISHED.value
 
         checks = [
             {
@@ -764,7 +762,5 @@ class PublishingService:
         return {
             "days": days,
             "totals": totals,
-            "daily": [
-                {"date": d_key, **counts} for d_key, counts in sorted(daily_map.items())
-            ],
+            "daily": [{"date": d_key, **counts} for d_key, counts in sorted(daily_map.items())],
         }

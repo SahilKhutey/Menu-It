@@ -307,9 +307,7 @@ async def list_floors(
         rows = await FloorService(session).list_floors(tenant.organization_id, branch_id)
     except Exception as exc:
         _handle_error(exc)
-    return success_response(
-        data=[_ser_floor(r) for r in rows], request_id=get_request_id(request)
-    )
+    return success_response(data=[_ser_floor(r) for r in rows], request_id=get_request_id(request))
 
 
 @router.post(
@@ -430,9 +428,7 @@ async def list_tables(
         )
     except Exception as exc:
         _handle_error(exc)
-    return success_response(
-        data=[_ser_table(r) for r in rows], request_id=get_request_id(request)
-    )
+    return success_response(data=[_ser_table(r) for r in rows], request_id=get_request_id(request))
 
 
 @router.post(
@@ -535,9 +531,7 @@ async def assign_table_qr(
         tbl = await session.get(DiningTable, table_id)
         if tbl is None or tbl.organization_id != tenant.organization_id:
             raise EntityNotFoundError("Dining table not found.")
-        await _require_branch_permission(
-            session, tenant, tbl.branch_id, Permission.TABLE_QR_MANAGE
-        )
+        await _require_branch_permission(session, tenant, tbl.branch_id, Permission.TABLE_QR_MANAGE)
         data = await TableQRAssignmentService(session).assign_qr_to_table(
             organization_id=tenant.organization_id,
             table_id=table_id,
@@ -564,9 +558,7 @@ async def revoke_table_qr(
         tbl = await session.get(DiningTable, table_id)
         if tbl is None or tbl.organization_id != tenant.organization_id:
             raise EntityNotFoundError("Dining table not found.")
-        await _require_branch_permission(
-            session, tenant, tbl.branch_id, Permission.TABLE_QR_MANAGE
-        )
+        await _require_branch_permission(session, tenant, tbl.branch_id, Permission.TABLE_QR_MANAGE)
         await TableQRAssignmentService(session).revoke_table_qr(
             organization_id=tenant.organization_id,
             table_id=table_id,

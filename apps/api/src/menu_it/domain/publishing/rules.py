@@ -43,9 +43,7 @@ class AnalyticsEventType(StrEnum):
 
 SUPPORTED_PUBLIC_TEMPLATES: tuple[str, ...] = tuple(t.value for t in PublicTemplateId)
 
-_DOMAIN_RE = re.compile(
-    r"^(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"
-)
+_DOMAIN_RE = re.compile(r"^(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 _TABLE_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 

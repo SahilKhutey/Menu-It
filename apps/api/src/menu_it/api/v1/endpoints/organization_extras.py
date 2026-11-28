@@ -91,9 +91,7 @@ async def _get_or_create_profile(
     organization_id: UUID,
 ) -> OrganizationProfile:
     res = await session.execute(
-        select(OrganizationProfile).where(
-            OrganizationProfile.organization_id == organization_id
-        )
+        select(OrganizationProfile).where(OrganizationProfile.organization_id == organization_id)
     )
     profile = res.scalar_one_or_none()
     if profile is None:

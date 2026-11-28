@@ -3,10 +3,12 @@
 from fastapi import APIRouter
 
 from menu_it.api.v1.endpoints import (
+    analytics_admin,
     auth,
     billing,
     branches,
     business_context,
+    customer_experience,
     database_health,
     files,
     health,
@@ -58,3 +60,5 @@ api_router.include_router(ordering.router)
 api_router.include_router(payments.router)
 api_router.include_router(billing.router)
 api_router.include_router(kitchen.router)
+api_router.include_router(customer_experience.router, tags=["Customer Experience"])
+api_router.include_router(analytics_admin.router, tags=["Analytics, Admin & Integrations"])

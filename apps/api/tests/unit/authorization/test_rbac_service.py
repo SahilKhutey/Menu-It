@@ -13,7 +13,12 @@ from menu_it.authorization.rbac_service import (
     RBACService,
     SystemRoleProtectedError,
 )
-from menu_it.database.models.organization import Organization, OrganizationStatus, Tenant, TenantStatus
+from menu_it.database.models.organization import (
+    Organization,
+    OrganizationStatus,
+    Tenant,
+    TenantStatus,
+)
 from menu_it.database.models.organization_membership import (
     MembershipStatus,
     OrganizationMembership,
@@ -24,7 +29,9 @@ from menu_it.database.models.user import User, UserStatus
 
 
 async def test_rbac_custom_role_and_permission_evaluation(db_session: AsyncSession) -> None:
-    tenant = Tenant(id=uuid.uuid4(), name="Test Tenant", slug="test-tenant", status=TenantStatus.ACTIVE)
+    tenant = Tenant(
+        id=uuid.uuid4(), name="Test Tenant", slug="test-tenant", status=TenantStatus.ACTIVE
+    )
     org_a = Organization(
         id=uuid.uuid4(),
         tenant_id=tenant.id,

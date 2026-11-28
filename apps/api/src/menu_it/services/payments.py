@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -237,11 +237,14 @@ class PaymentService:
         )
         self.session.add(
             EventOutboxModel(
+                event_id=uuid4(),
                 event_type="payment.created",
-                aggregate_type="payment_intent",
-                aggregate_id=str(intent.id),
+                schema_version=1,
                 organization_id=order.organization_id,
+                actor_user_id=customer_id,
+                correlation_id=str(intent.id),
                 payload={"payment_id": str(intent.id), "order_id": str(order.id)},
+                occurred_at=datetime.now(UTC),
             )
         )
         await self.session.flush()

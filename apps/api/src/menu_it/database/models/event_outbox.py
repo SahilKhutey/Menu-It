@@ -1,7 +1,8 @@
 """SQLAlchemy model for transactional event outbox (FCD-10 WP-05)."""
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -90,3 +91,19 @@ class EventOutboxModel(UUIDPrimaryKeyMixin, Base):
         nullable=False,
         server_default=func.now(),
     )
+
+    def __init__(self, **kwargs: Any) -> None:
+        """Accept legacy aggregate_type/aggregate_id kwargs and populate required outbox fields."""
+        agg_type = kwargs.pop("aggregate_type", None)
+        agg_id = kwargs.pop("aggregate_id", None)
+        payload = dict(kwargs.get("payload") or {})
+        if agg_type is not None:
+            payload.setdefault("aggregate_type", agg_type)
+        if agg_id is not None:
+            payload.setdefault("aggregate_id", str(agg_id))
+        kwargs["payload"] = payload
+        kwargs.setdefault("event_id", uuid.uuid4())
+        kwargs.setdefault("schema_version", 1)
+        kwargs.setdefault("correlation_id", str(agg_id) if agg_id else str(uuid.uuid4()))
+        kwargs.setdefault("occurred_at", datetime.now(UTC))
+        super().__init__(**kwargs)

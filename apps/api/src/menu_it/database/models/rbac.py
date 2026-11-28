@@ -17,7 +17,7 @@ from menu_it.database.base import Base
 from menu_it.database.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 
 
-class RoleScope(str, enum.Enum):
+class RoleScope(enum.StrEnum):
     """Authorization scope for a configurable role or assignment."""
 
     PLATFORM = "platform"
@@ -96,9 +96,7 @@ class UserRoleAssignment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Scoped assignment of a role to a user."""
 
     __tablename__ = "user_roles"
-    __table_args__ = (
-        Index("ix_user_roles_user_scope", "user_id", "scope_type"),
-    )
+    __table_args__ = (Index("ix_user_roles_user_scope", "user_id", "scope_type"),)
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),

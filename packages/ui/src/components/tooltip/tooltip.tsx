@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useId, useState, type ReactNode } from 'react';
 import './tooltip.css';
 

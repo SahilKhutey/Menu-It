@@ -10,7 +10,7 @@ from menu_it.database.base import Base
 from menu_it.database.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 
 
-class OrganizationVerificationStatus(str, enum.Enum):
+class OrganizationVerificationStatus(enum.StrEnum):
     """Verification lifecycle status of an organization's legal profile."""
 
     UNVERIFIED = "unverified"

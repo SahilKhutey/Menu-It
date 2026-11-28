@@ -147,3 +147,13 @@ async def platform_health_check(request: Request) -> PlatformHealthResponse:
             jobs="operational",
         ),
     )
+
+
+@router.get(
+    "/health/dependencies",
+    response_model=PlatformHealthResponse,
+    summary="Dependency Health Probe",
+)
+async def dependencies_health_check(request: Request) -> PlatformHealthResponse:
+    """Expose sanitized dependency health status without internal hostnames or secrets."""
+    return await platform_health_check(request)

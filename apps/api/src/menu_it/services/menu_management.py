@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import desc, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from menu_it.database.models.event_outbox import EventOutboxModel
@@ -17,9 +17,6 @@ from menu_it.database.models.menu import (
     MenuCategory,
     MenuImportJob,
     MenuProduct,
-    MenuProductMedia,
-    MenuScheduleException,
-    MenuSchedulePeriod,
     MenuVersion,
     ProductAddonGroup,
     ProductAddonOption,
@@ -29,7 +26,6 @@ from menu_it.database.models.menu import (
 from menu_it.database.models.restaurant import Restaurant, RestaurantStatus
 from menu_it.domain.menu_management.rules import (
     MenuDomainError,
-    calculate_item_price_minor,
     detect_category_cycle,
     parse_menu_csv,
     resolve_product_availability,
@@ -309,9 +305,12 @@ class MenuManagementService:
         self, *, organization_id: UUID, product_id: UUID, updates: dict[str, Any]
     ) -> MenuProduct:
         prod = await self._get_product(organization_id, product_id)
-        if "base_price_minor" in updates and updates["base_price_minor"] is not None:
-            if updates["base_price_minor"] < 0:
-                raise MenuDomainError("Base price cannot be negative.")
+        if (
+            "base_price_minor" in updates
+            and updates["base_price_minor"] is not None
+            and updates["base_price_minor"] < 0
+        ):
+            raise MenuDomainError("Base price cannot be negative.")
         for key, value in updates.items():
             if value is not None and hasattr(prod, key):
                 setattr(prod, key, value)
@@ -637,7 +636,9 @@ class MenuManagementService:
         await self.session.flush()
         return new_version
 
-    async def get_public_menus_by_restaurant_slug(self, restaurant_slug: str) -> list[dict[str, Any]]:
+    async def get_public_menus_by_restaurant_slug(
+        self, restaurant_slug: str
+    ) -> list[dict[str, Any]]:
         rest_res = await self.session.execute(
             select(Restaurant).where(
                 Restaurant.slug == restaurant_slug.strip().lower(),
@@ -700,7 +701,9 @@ class MenuManagementService:
         cats = await self.list_categories(organization_id, menu_id)
         output = io.StringIO()
         writer = csv.writer(output)
-        writer.writerow(["category_name", "product_name", "description", "price", "currency", "sku", "status"])
+        writer.writerow(
+            ["category_name", "product_name", "description", "price", "currency", "sku", "status"]
+        )
         for c in cats:
             prods = await self.list_products(organization_id, c.id)
             for p in prods:

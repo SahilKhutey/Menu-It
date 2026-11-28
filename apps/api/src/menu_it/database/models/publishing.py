@@ -70,9 +70,7 @@ class RestaurantCustomDomain(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     restaurant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     domain: Mapped[str] = mapped_column(String(253), nullable=False, index=True)
     verification_token: Mapped[str] = mapped_column(String(120), nullable=False)
-    status: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="pending_verification"
-    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending_verification")
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)

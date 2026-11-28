@@ -114,9 +114,7 @@ class DiningTable(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     width: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=100)
     height: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=70)
     rotation: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False, default=0)
-    operational_status: Mapped[str] = mapped_column(
-        String(30), nullable=False, default="AVAILABLE"
-    )
+    operational_status: Mapped[str] = mapped_column(String(30), nullable=False, default="AVAILABLE")
     held_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -156,9 +154,7 @@ class TableStatusHistory(UUIDPrimaryKeyMixin, Base):
 class Reservation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "reservations"
     __table_args__ = (
-        UniqueConstraint(
-            "branch_id", "reservation_reference", name="uq_reservations_branch_ref"
-        ),
+        UniqueConstraint("branch_id", "reservation_reference", name="uq_reservations_branch_ref"),
         ForeignKeyConstraint(
             ["organization_id", "restaurant_id", "branch_id"],
             ["branches.organization_id", "branches.restaurant_id", "branches.id"],

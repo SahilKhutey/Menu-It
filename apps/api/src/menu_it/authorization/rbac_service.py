@@ -98,7 +98,9 @@ class RBACService:
     async def get_role(self, role_id: UUID, organization_id: UUID) -> Role:
         """Fetch a role scoped to the organization or global system roles."""
         role = await self.session.get(Role, role_id)
-        if not role or (role.organization_id is not None and role.organization_id != organization_id):
+        if not role or (
+            role.organization_id is not None and role.organization_id != organization_id
+        ):
             raise RoleNotFoundError("Role not found.")
         return role
 
@@ -113,7 +115,9 @@ class RBACService:
     ) -> Role:
         """Create a custom organization-scoped role."""
         if scope_type == RoleScope.PLATFORM:
-            raise InvalidScopeError("Platform-scoped roles cannot be created inside an organization.")
+            raise InvalidScopeError(
+                "Platform-scoped roles cannot be created inside an organization."
+            )
 
         role = Role(
             name=name.strip(),

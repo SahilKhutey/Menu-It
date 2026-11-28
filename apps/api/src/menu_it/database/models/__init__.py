@@ -1,10 +1,48 @@
 """Database models registry (FCD-04 §7.3)."""
 
+from menu_it.database.models.analytics_admin import (
+    AuditEventChange,
+    ComplianceDataRequest,
+    CustomerCohortAggregate,
+    FactCustomerActivity,
+    FactOrder,
+    FactProductSale,
+    FactSale,
+    IntegrationProvider,
+    IntegrationSyncJob,
+    IntegrationSyncLog,
+    PlatformIncident,
+    ReportExportAudit,
+    ReportExportJob,
+    TenantIntegration,
+    TenantUsageRecord,
+    WebhookDelivery,
+    WebhookDeliveryAttempt,
+    WebhookEndpoint,
+    WebhookEndpointEvent,
+)
 from menu_it.database.models.audit import OrganizationAuditEvent
 from menu_it.database.models.background_job import BackgroundJobModel
 from menu_it.database.models.branch import Branch, BranchStatus
 from menu_it.database.models.branch_assignment import BranchAssignment, BranchRole
 from menu_it.database.models.credential import UserCredential
+from menu_it.database.models.customer_experience import (
+    CustomerAddress,
+    CustomerConsent,
+    CustomerEngagementDaily,
+    CustomerFavorite,
+    CustomerProfile,
+    LoyaltyAccount,
+    LoyaltyProgram,
+    LoyaltyTransaction,
+    NotificationPreference,
+    Promotion,
+    PromotionRedemption,
+    RatingAggregate,
+    Review,
+    SupportTicket,
+    SupportTicketMessage,
+)
 from menu_it.database.models.dead_letter_job import DeadLetterJobModel
 from menu_it.database.models.event_outbox import EventOutboxModel
 from menu_it.database.models.file import FileModel
@@ -38,12 +76,6 @@ from menu_it.database.models.notification import (
     NotificationDeliveryModel,
     NotificationModel,
 )
-from menu_it.database.models.organization import (
-    Organization,
-    OrganizationStatus,
-    Tenant,
-    TenantStatus,
-)
 from menu_it.database.models.ordering import (
     CartItem,
     CartItemCustomization,
@@ -57,6 +89,12 @@ from menu_it.database.models.ordering import (
     OrderModification,
     OrderPriceBreakdown,
     OrderStatusHistory,
+)
+from menu_it.database.models.organization import (
+    Organization,
+    OrganizationStatus,
+    Tenant,
+    TenantStatus,
 )
 from menu_it.database.models.organization_invitation import OrganizationInvitation
 from menu_it.database.models.organization_membership import (
@@ -105,7 +143,6 @@ from menu_it.database.models.rbac import (
     RoleScope,
     UserRoleAssignment,
 )
-from menu_it.database.models.user_profile import UserProfile
 from menu_it.database.models.recovery import PasswordResetToken
 from menu_it.database.models.restaurant import (
     Restaurant,
@@ -157,6 +194,7 @@ from menu_it.database.models.user import (
     UserStatus,
     normalize_email,
 )
+from menu_it.database.models.user_profile import UserProfile
 from menu_it.database.models.verification import EmailVerificationToken
 
 __all__ = [
@@ -164,6 +202,21 @@ __all__ = [
     "CartItem",
     "CartItemCustomization",
     "CustomerCart",
+    "CustomerAddress",
+    "CustomerConsent",
+    "CustomerEngagementDaily",
+    "CustomerFavorite",
+    "CustomerProfile",
+    "LoyaltyAccount",
+    "LoyaltyProgram",
+    "LoyaltyTransaction",
+    "NotificationPreference",
+    "Promotion",
+    "PromotionRedemption",
+    "RatingAggregate",
+    "Review",
+    "SupportTicket",
+    "SupportTicketMessage",
     "Branch",
     "BranchAssignment",
     "BranchConfiguration",
@@ -284,5 +337,24 @@ __all__ = [
     "UserRoleAssignment",
     "UserSession",
     "UserStatus",
+    "AuditEventChange",
+    "ComplianceDataRequest",
+    "CustomerCohortAggregate",
+    "FactCustomerActivity",
+    "FactOrder",
+    "FactProductSale",
+    "FactSale",
+    "IntegrationProvider",
+    "IntegrationSyncJob",
+    "IntegrationSyncLog",
+    "PlatformIncident",
+    "ReportExportAudit",
+    "ReportExportJob",
+    "TenantIntegration",
+    "TenantUsageRecord",
+    "WebhookDelivery",
+    "WebhookDeliveryAttempt",
+    "WebhookEndpoint",
+    "WebhookEndpointEvent",
     "normalize_email",
 ]
