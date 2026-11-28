@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     api_port: int = Field(default=8000, ge=1, le=65535)
     api_prefix: str = "/api/v1"
     docs_enabled: bool = True
+    public_web_base_url: str = Field(
+        default="http://localhost:3000",
+        validation_alias="PUBLIC_WEB_BASE_URL",
+    )
 
     # CORS
     cors_origins_raw: str = Field(

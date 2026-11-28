@@ -49,6 +49,11 @@ from menu_it.database.models.platform import (
     PlatformRole,
 )
 from menu_it.database.models.processed_event import ProcessedEventModel
+from menu_it.database.models.publishing import (
+    MenuAnalyticsDaily,
+    RestaurantCustomDomain,
+    RestaurantQRCode,
+)
 from menu_it.database.models.rbac import (
     PermissionRecord,
     Role,
@@ -112,6 +117,7 @@ __all__ = [
     "FileModel",
     "IdempotencyRecord",
     "Menu",
+    "MenuAnalyticsDaily",
     "MenuCategory",
     "MenuImportJob",
     "MenuProduct",
@@ -148,10 +154,12 @@ __all__ = [
     "Restaurant",
     "RestaurantBranding",
     "RestaurantConfigurationRevision",
+    "RestaurantCustomDomain",
     "RestaurantMembership",
     "RestaurantOperationalSetting",
     "RestaurantProfileRecord",
     "RestaurantPublication",
+    "RestaurantQRCode",
     "RestaurantRole",
     "RestaurantScheduleException",
     "RestaurantServiceConfiguration",

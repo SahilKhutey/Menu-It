@@ -353,3 +353,8 @@ class RestaurantPublicationService:
         )
         if self.cache is not None:
             await self.cache.invalidate_organization_resource(organization_id, "restaurant_config")
+            slug = payload.get("public_slug")
+            if isinstance(slug, str) and slug:
+                from menu_it.services.publishing import invalidate_public_storefront_cache
+
+                await invalidate_public_storefront_cache(self.cache, slug)

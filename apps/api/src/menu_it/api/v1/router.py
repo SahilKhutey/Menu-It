@@ -16,6 +16,7 @@ from menu_it.api.v1.endpoints import (
     notifications,
     organization_extras,
     organizations,
+    publishing,
     restaurant_configuration,
     restaurant_studio,
     roles,
@@ -46,3 +47,4 @@ api_router.include_router(branches.router, tags=["Branches"])
 api_router.include_router(restaurant_configuration.router)
 api_router.include_router(restaurant_studio.router)
 api_router.include_router(menus.router)
+api_router.include_router(publishing.router)

@@ -36,6 +36,18 @@ export const navigationItems: NavigationItem[] = [
     group: 'Menu Management',
   },
   {
+    id: 'publishing',
+    label: 'Publishing',
+    href: '/publishing',
+    group: 'Menu Management',
+  },
+  {
+    id: 'qr-codes',
+    label: 'QR Codes',
+    href: '/publishing/qr-codes',
+    group: 'Menu Management',
+  },
+  {
     id: 'orders',
     label: 'Orders',
     href: '/orders',

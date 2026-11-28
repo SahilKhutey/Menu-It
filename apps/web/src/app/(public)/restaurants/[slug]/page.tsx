@@ -1,78 +1,95 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Badge, Card, CardContent, CardHeader, CardTitle, Container } from '@menu-it/ui';
+import { Card, CardContent, CardHeader, CardTitle, Container } from '@menu-it/ui';
 import { PublicLayout } from '@/components/layout';
+import {
+  PublicStorefrontClient,
+  type PublicStorefrontData,
+} from '@/components/public/PublicStorefrontClient';
 import { apiConfig } from '@/config/api.config';
 
-interface PublicRestaurantSnapshot {
-  public_name?: string;
-  description?: string | null;
-  public_slug?: string;
-  branding?: {
-    primary_color?: string;
-    background_color?: string;
-    text_color?: string;
-    font_family?: string;
-  };
-}
-
-interface PublicMenuSnapshot {
-  version_id: string;
-  version_number: number;
-  snapshot: {
-    name: string;
-    categories?: Array<{
-      id: string;
-      name: string;
-      products?: Array<{
-        id: string;
-        name: string;
-        short_description?: string | null;
-        base_price_minor: number;
-        currency_code: string;
-        available: boolean;
-      }>;
-    }>;
-  };
-}
-
-async function fetchPublicRestaurant(slug: string): Promise<PublicRestaurantSnapshot | null> {
+async function fetchStorefront(
+  slug: string,
+  branch?: string,
+): Promise<PublicStorefrontData | null> {
   try {
-    const res = await fetch(`${apiConfig.baseUrl}/public/restaurants/${encodeURIComponent(slug)}`, {
-      cache: 'no-store',
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    return (json?.data as PublicRestaurantSnapshot) ?? null;
+    const query = branch ? `?branch=${encodeURIComponent(branch)}` : '';
+    const res = await fetch(
+      `${apiConfig.baseUrl}/public/storefront/${encodeURIComponent(slug)}${query}`,
+      { cache: 'no-store' },
+    );
+    if (res.ok) {
+      const json = await res.json();
+      if (json?.data) return json.data as PublicStorefrontData;
+    }
+    // Fallback to separate Phase 04/05 endpoints if unified endpoint unavailable
+    const [profileRes, menusRes] = await Promise.all([
+      fetch(`${apiConfig.baseUrl}/public/restaurants/${encodeURIComponent(slug)}`, {
+        cache: 'no-store',
+      }),
+      fetch(`${apiConfig.baseUrl}/public/restaurants/${encodeURIComponent(slug)}/menus`, {
+        cache: 'no-store',
+      }),
+    ]);
+    if (!profileRes.ok) return null;
+    const profileJson = await profileRes.json();
+    const menusJson = menusRes.ok ? await menusRes.json() : { data: [] };
+    return {
+      public_slug: slug,
+      ...(profileJson?.data ?? {}),
+      menus: menusJson?.data ?? [],
+    } as PublicStorefrontData;
   } catch {
     return null;
   }
 }
 
-async function fetchPublicMenus(slug: string): Promise<PublicMenuSnapshot[]> {
-  try {
-    const res = await fetch(
-      `${apiConfig.baseUrl}/public/restaurants/${encodeURIComponent(slug)}/menus`,
-      { cache: 'no-store' },
-    );
-    if (!res.ok) return [];
-    const json = await res.json();
-    return (json?.data as PublicMenuSnapshot[]) ?? [];
-  } catch {
-    return [];
+export async function generateMetadata({
+  params,
+}: {
+  params: { slug: string };
+}): Promise<Metadata> {
+  const storefront = await fetchStorefront(params.slug);
+  if (!storefront) {
+    return {
+      title: 'Restaurant Not Found | Menu-It',
+      robots: { index: false, follow: false },
+    };
   }
+  const title = `${storefront.display_name || storefront.public_name || params.slug} — Digital Menu`;
+  const description =
+    storefront.short_description ||
+    storefront.description ||
+    `Explore the digital menu for ${storefront.display_name || params.slug}.`;
+
+  return {
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      type: 'website',
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+    },
+  };
 }
 
 export default async function PublicRestaurantStorefrontPage({
   params,
+  searchParams,
 }: {
   params: { slug: string };
+  searchParams?: { branch?: string; table?: string };
 }) {
-  const [snapshot, menus] = await Promise.all([
-    fetchPublicRestaurant(params.slug),
-    fetchPublicMenus(params.slug),
-  ]);
+  const branchSlug = searchParams?.branch;
+  const tableNumber = searchParams?.table;
+  const storefront = await fetchStorefront(params.slug, branchSlug);
 
-  if (!snapshot) {
+  if (!storefront) {
     return (
       <PublicLayout>
         <Container size="md" style={{ padding: '48px 24px' }}>
@@ -94,57 +111,26 @@ export default async function PublicRestaurantStorefrontPage({
     );
   }
 
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Restaurant',
+    name: storefront.display_name || storefront.public_name || params.slug,
+    description: storefront.short_description || storefront.description || undefined,
+    servesCuisine: storefront.cuisine_type || undefined,
+    priceRange: storefront.price_range || undefined,
+  };
+
   return (
     <PublicLayout>
-      <div
-        className="restaurant-theme"
-        style={{
-          backgroundColor: snapshot.branding?.background_color ?? 'var(--background)',
-          color: snapshot.branding?.text_color ?? 'var(--foreground)',
-          fontFamily: snapshot.branding?.font_family ?? 'var(--font-sans)',
-          padding: '48px 24px',
-        }}
-      >
-        <Container size="lg">
-          <Badge variant="primary">Published Menu</Badge>
-          <h1 style={{ margin: '12px 0 8px' }}>{snapshot.public_name ?? params.slug}</h1>
-          {snapshot.description && (
-            <p style={{ maxWidth: '640px', opacity: 0.85 }}>{snapshot.description}</p>
-          )}
-
-          {menus.map((m) => (
-            <section key={m.version_id} style={{ marginTop: '32px' }}>
-              <h2>{m.snapshot.name}</h2>
-              {(m.snapshot.categories ?? []).map((cat) => (
-                <div key={cat.id} style={{ marginTop: '16px' }}>
-                  <h3>{cat.name}</h3>
-                  <div
-                    style={{
-                      display: 'grid',
-                      gap: '12px',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-                    }}
-                  >
-                    {(cat.products ?? []).map((prod) => (
-                      <Card key={prod.id}>
-                        <CardHeader>
-                          <CardTitle>{prod.name}</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                          {prod.short_description && <p>{prod.short_description}</p>}
-                          <strong>
-                            {prod.currency_code} {(prod.base_price_minor / 100).toFixed(2)}
-                          </strong>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </section>
-          ))}
-        </Container>
-      </div>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
+      <PublicStorefrontClient
+        storefront={storefront}
+        tableNumber={tableNumber}
+        initialBranchSlug={branchSlug}
+      />
     </PublicLayout>
   );
 }
