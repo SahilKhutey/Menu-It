@@ -5,6 +5,43 @@ from menu_it.database.models.organization_membership import OrganizationRole
 from menu_it.database.models.platform import PlatformRole
 from menu_it.database.models.restaurant_membership import RestaurantRole
 
+_ALL_TABLE_OPS_PERMISSIONS: set[Permission] = {
+    Permission.FLOOR_READ,
+    Permission.FLOOR_MANAGE,
+    Permission.TABLE_READ,
+    Permission.TABLE_CREATE,
+    Permission.TABLE_UPDATE,
+    Permission.TABLE_DEACTIVATE,
+    Permission.TABLE_STATUS_MANAGE,
+    Permission.TABLE_QR_MANAGE,
+    Permission.SEATING_MANAGE,
+    Permission.RESERVATION_READ,
+    Permission.RESERVATION_CREATE,
+    Permission.RESERVATION_UPDATE,
+    Permission.RESERVATION_CANCEL,
+    Permission.RESERVATION_ASSIGN_TABLE,
+    Permission.SESSION_READ,
+    Permission.SESSION_OPEN,
+    Permission.SESSION_COMPLETE,
+    Permission.SESSION_TRANSFER,
+    Permission.STAFF_ASSIGNMENT_MANAGE,
+}
+
+_STAFF_TABLE_OPS_PERMISSIONS: set[Permission] = {
+    Permission.FLOOR_READ,
+    Permission.TABLE_READ,
+    Permission.TABLE_STATUS_MANAGE,
+    Permission.SEATING_MANAGE,
+    Permission.RESERVATION_READ,
+    Permission.RESERVATION_CREATE,
+    Permission.RESERVATION_UPDATE,
+    Permission.RESERVATION_ASSIGN_TABLE,
+    Permission.SESSION_READ,
+    Permission.SESSION_OPEN,
+    Permission.SESSION_COMPLETE,
+    Permission.SESSION_TRANSFER,
+}
+
 ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
     OrganizationRole.OWNER: {
         Permission.ORGANIZATION_READ,
@@ -35,6 +72,7 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.BILLING_READ,
         Permission.BILLING_MANAGE,
         Permission.ANALYTICS_READ,
+        *_ALL_TABLE_OPS_PERMISSIONS,
     },
     OrganizationRole.ADMIN: {
         Permission.ORGANIZATION_READ,
@@ -63,6 +101,7 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.BILLING_READ,
         Permission.BILLING_MANAGE,
         Permission.ANALYTICS_READ,
+        *_ALL_TABLE_OPS_PERMISSIONS,
     },
     OrganizationRole.MANAGER: {
         Permission.ORGANIZATION_READ,
@@ -82,6 +121,7 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.ORDER_CANCEL,
         Permission.STAFF_READ,
         Permission.ANALYTICS_READ,
+        *_ALL_TABLE_OPS_PERMISSIONS,
     },
     OrganizationRole.STAFF: {
         Permission.ORGANIZATION_READ,
@@ -93,6 +133,7 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.ORDER_READ,
         Permission.ORDER_CREATE,
         Permission.ORDER_UPDATE,
+        *_STAFF_TABLE_OPS_PERMISSIONS,
     },
     OrganizationRole.VIEWER: {
         Permission.ORGANIZATION_READ,

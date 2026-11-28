@@ -1,0 +1,226 @@
+'use client';
+
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  Input,
+  Select,
+  Stack,
+} from '@menu-it/ui';
+import { PageContainer } from '@/components/shell';
+import { useActiveOrganization } from '@/hooks/useActiveOrganization';
+import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/providers/ToastProvider';
+import { tableOpsApi, type ReservationDTO } from '@/services/table-ops-api';
+
+export default function ReservationsPage() {
+  const { accessToken } = useAuth();
+  const { activeOrganization, availableBranches } = useActiveOrganization();
+  const { notify } = useToast();
+
+  const [branchId, setBranchId] = useState('');
+  const [reservations, setReservations] = useState<ReservationDTO[]>([]);
+  const [guestName, setGuestName] = useState('');
+  const [partySize, setPartySize] = useState('4');
+  const [reservationAt, setReservationAt] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!branchId && availableBranches.length > 0) {
+      setBranchId(availableBranches[0].id);
+    }
+  }, [availableBranches, branchId]);
+
+  const loadReservations = useCallback(async () => {
+    if (!accessToken || !activeOrganization || !branchId) return;
+    setError(null);
+    try {
+      const res = await tableOpsApi.listReservations(
+        accessToken,
+        activeOrganization.id,
+        branchId,
+      );
+      setReservations(res.data ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load reservations.');
+    }
+  }, [accessToken, activeOrganization, branchId]);
+
+  useEffect(() => {
+    void loadReservations();
+  }, [loadReservations]);
+
+  async function handleCreate(e: FormEvent) {
+    e.preventDefault();
+    if (!accessToken || !activeOrganization || !branchId || !guestName.trim() || !reservationAt) {
+      return;
+    }
+    try {
+      await tableOpsApi.createReservation(accessToken, activeOrganization.id, branchId, {
+        guest_name: guestName.trim(),
+        party_size: Number(partySize) || 2,
+        reservation_at: new Date(reservationAt).toISOString(),
+      });
+      setGuestName('');
+      notify({ title: 'Reservation created', variant: 'success' });
+      await loadReservations();
+    } catch (err) {
+      notify({
+        title: 'Reservation failed',
+        description: err instanceof Error ? err.message : 'Unable to create reservation.',
+        variant: 'error',
+      });
+    }
+  }
+
+  return (
+    <PageContainer
+      title="Reservations"
+      description="Create bookings, confirm arrivals, check in guests, and manage seating."
+    >
+      <Stack gap="lg">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
+          {availableBranches.length > 0 && (
+            <div style={{ minWidth: 260 }}>
+              <Select
+                label="Branch"
+                value={branchId}
+                onChange={(e) => setBranchId(e.target.value)}
+                options={availableBranches.map((b) => ({ value: b.id, label: b.name }))}
+              />
+            </div>
+          )}
+          <Link href="/operations">
+            <Button variant="outline">Back to Live Floor</Button>
+          </Link>
+        </div>
+
+        {error && <Alert variant="destructive">{error}</Alert>}
+
+        <Card>
+          <CardHeader>
+            <CardTitle>New Reservation</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleCreate} style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <Input
+                label="Guest Name"
+                placeholder="Aarav Mehta"
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+                required
+              />
+              <Input
+                label="Party Size"
+                type="number"
+                min={1}
+                value={partySize}
+                onChange={(e) => setPartySize(e.target.value)}
+              />
+              <Input
+                label="Date & Time"
+                type="datetime-local"
+                value={reservationAt}
+                onChange={(e) => setReservationAt(e.target.value)}
+                required
+              />
+              <div style={{ alignSelf: 'flex-end' }}>
+                <Button type="submit">Create Booking</Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+
+        {reservations.length === 0 ? (
+          <EmptyState
+            title="No reservations"
+            description="Create a reservation above to manage guest arrivals."
+          />
+        ) : (
+          <Stack gap="sm">
+            {reservations.map((r) => (
+              <Card key={r.id}>
+                <CardContent style={{ padding: 16 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <strong>{r.guest_name}</strong>
+                        <Badge variant={r.status === 'CONFIRMED' ? 'success' : 'outline'}>
+                          {r.status}
+                        </Badge>
+                        <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                          {r.reservation_reference}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 13, color: 'var(--muted-foreground)', marginTop: 4 }}>
+                        Party of {r.party_size} · {new Date(r.reservation_at).toLocaleString()}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {r.status === 'PENDING' && (
+                        <Button
+                          variant="outline"
+                          onClick={async () => {
+                            if (!accessToken || !activeOrganization) return;
+                            await tableOpsApi.confirmReservation(
+                              accessToken,
+                              activeOrganization.id,
+                              r.id,
+                            );
+                            await loadReservations();
+                          }}
+                        >
+                          Confirm
+                        </Button>
+                      )}
+                      {r.status === 'CONFIRMED' && (
+                        <Button
+                          variant="outline"
+                          onClick={async () => {
+                            if (!accessToken || !activeOrganization) return;
+                            await tableOpsApi.checkInReservation(
+                              accessToken,
+                              activeOrganization.id,
+                              r.id,
+                            );
+                            await loadReservations();
+                          }}
+                        >
+                          Check In
+                        </Button>
+                      )}
+                      {(r.status === 'PENDING' || r.status === 'CONFIRMED') && (
+                        <Button
+                          variant="outline"
+                          onClick={async () => {
+                            if (!accessToken || !activeOrganization) return;
+                            await tableOpsApi.cancelReservation(
+                              accessToken,
+                              activeOrganization.id,
+                              r.id,
+                            );
+                            await loadReservations();
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </Stack>
+        )}
+      </Stack>
+    </PageContainer>
+  );
+}

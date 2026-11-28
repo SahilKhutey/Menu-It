@@ -23,6 +23,7 @@ from menu_it.api.v1.endpoints import (
     security,
     sessions,
     system,
+    table_operations,
 )
 from menu_it.api.v1.modules.restaurants.router import router as restaurants_router
 
@@ -48,3 +49,4 @@ api_router.include_router(restaurant_configuration.router)
 api_router.include_router(restaurant_studio.router)
 api_router.include_router(menus.router)
 api_router.include_router(publishing.router)
+api_router.include_router(table_operations.router)

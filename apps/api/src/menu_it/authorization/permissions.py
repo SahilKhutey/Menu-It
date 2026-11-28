@@ -50,6 +50,27 @@ class Permission(enum.StrEnum):
     # Analytics resources
     ANALYTICS_READ = "analytics:read"
 
+    # Table & Dining Operations resources (Phase 07)
+    FLOOR_READ = "floor:read"
+    FLOOR_MANAGE = "floor:manage"
+    TABLE_READ = "table:read"
+    TABLE_CREATE = "table:create"
+    TABLE_UPDATE = "table:update"
+    TABLE_DEACTIVATE = "table:deactivate"
+    TABLE_STATUS_MANAGE = "table:status_manage"
+    TABLE_QR_MANAGE = "table:qr_manage"
+    SEATING_MANAGE = "seating:manage"
+    RESERVATION_READ = "reservation:read"
+    RESERVATION_CREATE = "reservation:create"
+    RESERVATION_UPDATE = "reservation:update"
+    RESERVATION_CANCEL = "reservation:cancel"
+    RESERVATION_ASSIGN_TABLE = "reservation:assign_table"
+    SESSION_READ = "session:read"
+    SESSION_OPEN = "session:open"
+    SESSION_COMPLETE = "session:complete"
+    SESSION_TRANSFER = "session:transfer"
+    STAFF_ASSIGNMENT_MANAGE = "staff_assignment:manage"
+
     # Platform administrative resources
     PLATFORM_MANAGE_ORGANIZATIONS = "platform:manage_organizations"
     PLATFORM_MANAGE_USERS = "platform:manage_users"

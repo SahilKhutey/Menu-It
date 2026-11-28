@@ -60,6 +60,24 @@ export const navigationItems: NavigationItem[] = [
     group: 'Operations',
   },
   {
+    id: 'live-floor',
+    label: 'Live Floor',
+    href: '/operations',
+    group: 'Operations',
+  },
+  {
+    id: 'floor-editor',
+    label: 'Floor Editor',
+    href: '/operations/floors',
+    group: 'Operations',
+  },
+  {
+    id: 'reservations',
+    label: 'Reservations',
+    href: '/operations/reservations',
+    group: 'Operations',
+  },
+  {
     id: 'customers',
     label: 'Customers',
     href: '/customers',
