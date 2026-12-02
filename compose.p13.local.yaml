@@ -1,0 +1,35 @@
+name: menu-it
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: menu_it
+      POSTGRES_USER: menu_it
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_menu_it_password}
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - menu_it_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U menu_it -d menu_it']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - '127.0.0.1:6379:6379'
+    volumes:
+      - menu_it_redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  menu_it_pg_data:
+  menu_it_redis_data:
