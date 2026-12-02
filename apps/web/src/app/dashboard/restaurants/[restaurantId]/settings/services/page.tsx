@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, use } from 'react';
 import { Button, Card } from '@menu-it/ui';
 import type { ServiceType } from '@menu-it/shared-types';
 import { restaurantConfigApi } from '@/services/restaurant-config-api';
@@ -13,11 +13,10 @@ const SERVICE_TYPES: ServiceType[] = [
   'CURBSIDE_PICKUP',
 ];
 
-export default function RestaurantServicesSettingsPage({
-  params,
-}: {
-  params: { restaurantId: string };
+export default function RestaurantServicesSettingsPage(props: {
+  params: Promise<{ restaurantId: string }>;
 }) {
+  const params = use(props.params);
   const [enabledMap, setEnabledMap] = useState<Record<string, boolean>>({
     DINE_IN: true,
     TAKEAWAY: true,

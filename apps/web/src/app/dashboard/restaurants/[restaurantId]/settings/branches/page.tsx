@@ -1,12 +1,12 @@
 'use client';
+import { use } from 'react';
 
 import { Card } from '@menu-it/ui';
 
-export default function RestaurantBranchOverridesPage({
-  params,
-}: {
-  params: { restaurantId: string };
+export default function RestaurantBranchOverridesPage(props: {
+  params: Promise<{ restaurantId: string }>;
 }) {
+  const params = use(props.params);
   return (
     <main className="mx-auto max-w-4xl space-y-6 p-6">
       <h1 className="text-2xl font-semibold">Branch Configuration Overrides</h1>

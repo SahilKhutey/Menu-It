@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, use } from 'react';
 import {
   Alert,
   Button,
@@ -25,7 +25,10 @@ const DEFAULT_LOCALIZATION: LocalizationDTO = {
   direction: 'ltr',
 };
 
-export default function LocalizationSettingsPage({ params }: { params: { restaurantId: string } }) {
+export default function LocalizationSettingsPage(props: {
+  params: Promise<{ restaurantId: string }>;
+}) {
+  const params = use(props.params);
   const { notify } = useToast();
   const [config, setConfig] = useState<LocalizationDTO>(DEFAULT_LOCALIZATION);
   const [saving, setSaving] = useState(false);

@@ -1,11 +1,10 @@
 import { redirect } from 'next/navigation';
 import { apiConfig } from '@/config/api.config';
 
-export default async function PublicTableQRRedirectPage({
-  params,
-}: {
-  params: { slug: string; token: string };
+export default async function PublicTableQRRedirectPage(props: {
+  params: Promise<{ slug: string; token: string }>;
 }) {
+  const params = await props.params;
   let branchSlug = '';
   let tableCode = '';
 

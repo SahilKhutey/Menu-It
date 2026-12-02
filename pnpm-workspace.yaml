@@ -4,3 +4,6 @@ packages:
   - 'packages/design-tokens'
   - 'packages/theme-engine'
   - 'packages/ui'
+
+overrides:
+  postcss: '>=8.5.23'

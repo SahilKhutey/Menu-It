@@ -1,14 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, use } from 'react';
 import { Badge, Button, Card, Input } from '@menu-it/ui';
 import { restaurantConfigApi } from '@/services/restaurant-config-api';
 
-export default function RestaurantPublicProfilePage({
-  params,
-}: {
-  params: { restaurantId: string };
+export default function RestaurantPublicProfilePage(props: {
+  params: Promise<{ restaurantId: string }>;
 }) {
+  const params = use(props.params);
   const [publicSlug, setPublicSlug] = useState('');
   const [pubStatus, setPubStatus] = useState<string>('draft');
   const [revision, setRevision] = useState<number | null>(null);

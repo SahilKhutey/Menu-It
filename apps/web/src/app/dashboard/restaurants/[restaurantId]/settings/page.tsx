@@ -1,4 +1,5 @@
 'use client';
+import { use } from 'react';
 
 import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle, Grid } from '@menu-it/ui';
@@ -52,11 +53,10 @@ const SECTIONS = [
   },
 ];
 
-export default function RestaurantSettingsOverviewPage({
-  params,
-}: {
-  params: { restaurantId: string };
+export default function RestaurantSettingsOverviewPage(props: {
+  params: Promise<{ restaurantId: string }>;
 }) {
+  const params = use(props.params);
   return (
     <PageContainer
       title="Restaurant Configuration"

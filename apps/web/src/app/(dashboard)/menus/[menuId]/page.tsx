@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, use } from 'react';
 import {
   Alert,
   Badge,
@@ -24,7 +24,8 @@ import {
   type MenuVersionDTO,
 } from '@/services/menu-api';
 
-export default function MenuEditorPage({ params }: { params: { menuId: string } }) {
+export default function MenuEditorPage(props: { params: Promise<{ menuId: string }> }) {
+  const params = use(props.params);
   const { accessToken } = useAuth();
   const { activeOrganization } = useActiveOrganization();
   const { notify } = useToast();

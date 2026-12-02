@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, use } from 'react';
 import {
   Alert,
   Button,
@@ -33,11 +33,10 @@ const DEFAULT_APPEARANCE: MenuAppearanceDTO = {
   category_navigation: 'sticky',
 };
 
-export default function MenuAppearanceSettingsPage({
-  params,
-}: {
-  params: { restaurantId: string };
+export default function MenuAppearanceSettingsPage(props: {
+  params: Promise<{ restaurantId: string }>;
 }) {
+  const params = use(props.params);
   const { notify } = useToast();
   const [config, setConfig] = useState<MenuAppearanceDTO>(DEFAULT_APPEARANCE);
   const [saving, setSaving] = useState(false);

@@ -44,11 +44,10 @@ async function fetchStorefront(
   }
 }
 
-export async function generateMetadata({
-  params,
-}: {
-  params: { slug: string };
+export async function generateMetadata(props: {
+  params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
+  const params = await props.params;
   const storefront = await fetchStorefront(params.slug);
   if (!storefront) {
     return {
@@ -78,13 +77,12 @@ export async function generateMetadata({
   };
 }
 
-export default async function PublicRestaurantStorefrontPage({
-  params,
-  searchParams,
-}: {
-  params: { slug: string };
-  searchParams?: { branch?: string; table?: string };
+export default async function PublicRestaurantStorefrontPage(props: {
+  params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ branch?: string; table?: string }>;
 }) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const branchSlug = searchParams?.branch;
   const tableNumber = searchParams?.table;
   const storefront = await fetchStorefront(params.slug, branchSlug);

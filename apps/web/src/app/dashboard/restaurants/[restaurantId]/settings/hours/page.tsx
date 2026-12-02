@@ -1,16 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, use } from 'react';
 import { Button, Card } from '@menu-it/ui';
 import { restaurantConfigApi } from '@/services/restaurant-config-api';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-export default function RestaurantHoursSettingsPage({
-  params,
-}: {
-  params: { restaurantId: string };
+export default function RestaurantHoursSettingsPage(props: {
+  params: Promise<{ restaurantId: string }>;
 }) {
+  const params = use(props.params);
   const [closedDays, setClosedDays] = useState<Record<number, boolean>>({ 6: true });
   const [status, setStatus] = useState<string | null>(null);
 

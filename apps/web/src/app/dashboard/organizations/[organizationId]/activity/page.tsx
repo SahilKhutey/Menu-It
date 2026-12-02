@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, use } from 'react';
 import { Alert, Badge, Card, CardContent, CardHeader, CardTitle, Stack } from '@menu-it/ui';
 import { LoadingState } from '@/components/common/StateViews';
 import { PageContainer } from '@/components/shell';
@@ -10,11 +10,10 @@ import {
   type OrganizationActivityDTO,
 } from '@/services/business-context.service';
 
-export default function OrganizationActivityPage({
-  params,
-}: {
-  params: { organizationId: string };
+export default function OrganizationActivityPage(props: {
+  params: Promise<{ organizationId: string }>;
 }) {
+  const params = use(props.params);
   const { status, accessToken } = useAuth();
   const [events, setEvents] = useState<OrganizationActivityDTO[]>([]);
   const [loading, setLoading] = useState(true);

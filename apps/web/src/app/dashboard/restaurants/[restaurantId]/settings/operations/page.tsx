@@ -1,14 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, use } from 'react';
 import { Button, Card, Input } from '@menu-it/ui';
 import { restaurantConfigApi } from '@/services/restaurant-config-api';
 
-export default function RestaurantOperationsSettingsPage({
-  params,
-}: {
-  params: { restaurantId: string };
+export default function RestaurantOperationsSettingsPage(props: {
+  params: Promise<{ restaurantId: string }>;
 }) {
+  const params = use(props.params);
   const [prepBuffer, setPrepBuffer] = useState('15');
   const [minNotice, setMinNotice] = useState('0');
   const [maxAdvance, setMaxAdvance] = useState('7');

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, use } from 'react';
 import {
   Alert,
   Badge,
@@ -21,11 +21,10 @@ import {
   type OrganizationProfileDTO,
 } from '@/services/business-context.service';
 
-export default function OrganizationProfilePage({
-  params,
-}: {
-  params: { organizationId: string };
+export default function OrganizationProfilePage(props: {
+  params: Promise<{ organizationId: string }>;
 }) {
+  const params = use(props.params);
   const { status, accessToken } = useAuth();
   const { notify } = useToast();
 

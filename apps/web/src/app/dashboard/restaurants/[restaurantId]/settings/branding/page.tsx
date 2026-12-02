@@ -1,14 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, use } from 'react';
 import { Button, Card, Input } from '@menu-it/ui';
 import { restaurantConfigApi } from '@/services/restaurant-config-api';
 
-export default function RestaurantBrandingSettingsPage({
-  params,
-}: {
-  params: { restaurantId: string };
+export default function RestaurantBrandingSettingsPage(props: {
+  params: Promise<{ restaurantId: string }>;
 }) {
+  const params = use(props.params);
   const [primaryColor, setPrimaryColor] = useState('#111827');
   const [secondaryColor, setSecondaryColor] = useState('#F97316');
   const [fontFamily, setFontFamily] = useState('Inter');
