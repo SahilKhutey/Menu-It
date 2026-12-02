@@ -1,8 +1,8 @@
-# Phase 13 Devlog — Production Readiness & Hardening
+# Phase 13 Devlog — Production Readiness, Security, QA, Performance & DB Engineering
 
-Hardened the full Menu-It platform across backend, frontend, cross-phase integration, and operational runbooks.
+Consolidated the Menu-It monorepo (`apps/api`, `apps/web`, `apps/admin`) and executed end-to-end hardening across security, QA, performance tooling, and database architecture.
 
-Key fixes & verifications:
-- Eliminated duplicate `/me/profile` route definitions (`F811`) in `identity.py` and brought `ruff check apps/api/src apps/api/tests` to 0 errors across 465 Python files.
-- Fixed Next.js 14 production build (`39/39` static/dynamic routes compiled) by marking `@menu-it/ui` `Tooltip` as a Client Component (`'use client'`) and normalizing API client imports.
-- Added `/health/dependencies`, cross-phase E2E verification (`Order -> Payment -> Kitchen -> Loyalty -> Review -> BI`), k6 load script (`tests/load/public-menu.js`), and production deployment/backup/rollback runbooks.
+Key verified outcomes on `develop`:
+- **Security**: `pnpm audit --prod` reports **No known vulnerabilities found** (after upgrading Next.js `14.1.4 -> 15.5.29` and `postcss >=8.5.23`); `bandit -r apps/api/src -ll -i` reports **0** medium/high issues; `ruff check` reports **0** errors.
+- **Backend Suites**: **247 tests passed** (`78` unit/Phase 11–13 E2E + `52` API/security/contract + `117` integration), plus `smoke.py --in-process` **PASSED** and `alembic heads` at single revision `0020_phase12_analytics_admin_integrations`.
+- **Frontend & Workspace (`pnpm validate`)**: `prettier --check .`, `next lint`, `tsc --noEmit` (6 packages), **32** Vitest tests (`@menu-it/ui`: 4, `@menu-it/admin`: 1, `@menu-it/web`: 27), and Next.js `15.5.29` production builds (`@menu-it/admin` 7/7, `@menu-it/web` 39/39) all **PASSED**.
