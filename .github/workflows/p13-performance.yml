@@ -1,0 +1,25 @@
+name: P13 Performance Tests
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  public-menu-load-test:
+    if: ${{ vars.PERFORMANCE_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run k6 against isolated staging
+        uses: grafana/run-k6-action@v1
+        with:
+          path: performance/scripts/public-menu.js
+        env:
+          BASE_URL: ${{ secrets.PERFORMANCE_STAGING_URL }}
+          TEST_RESTAURANT_SLUG: ${{ secrets.PERFORMANCE_TEST_SLUG }}

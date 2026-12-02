@@ -1,0 +1,18 @@
+{
+  "provisional_slo_ms": {
+    "public_menu_p95": 500,
+    "restaurant_config_p95": 500,
+    "dashboard_read_p95": 700,
+    "cart_validation_p95": 800,
+    "order_create_p95": 1000,
+    "kitchen_update_p95": 500,
+    "analytics_query_p95": 2000
+  },
+  "max_error_rate": 0.01,
+  "profiles": {
+    "baseline": { "vus": 5, "duration": "5m" },
+    "normal": { "vus": 20, "duration": "10m" },
+    "peak": { "vus": 100, "duration": "15m" },
+    "stress": { "vus": 250, "duration": "10m" }
+  }
+}
