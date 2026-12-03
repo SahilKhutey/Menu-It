@@ -38,3 +38,8 @@
 - Added `infrastructure/proxy/Caddyfile`, `infrastructure/compose/compose.staging.yaml`, `infrastructure/compose/.env.production.example`, and updated `infrastructure/compose/compose.menu-it.production.yaml` with `proxy` (`caddy:2`), `web`, `admin`, `api`, `worker` (`arq`), `postgres:16-alpine`, `redis:7-alpine`, and `edge`/`application`/`database` network segmentation.
 - Added `infrastructure/scripts/host-bootstrap.sh`, `backup-postgres.sh`, `restore-postgres.sh`, `health-check.sh`, and `infrastructure/monitoring/prometheus.yml` + `alerts.yml`.
 - Authored `docs/phase-13/infrastructure/P13-10-00..15`.
+
+### P13-11: Backup, Disaster Recovery, Business Continuity & Recovery Engineering
+- Implemented `infrastructure/scripts/backup-postgres.sh` (with `age` encryption, SHA-256 checksum, and `rclone` off-host upload/check), `backup-media.sh` (`restic` with hourly/daily/weekly/monthly retention), `restore-postgres-test.sh`, `restore-media-test.sh`, `verify-restored-database.sql`, and `recovery-health-check.sh`.
+- Added systemd backup service/timer units (`infrastructure/systemd/menu-it-postgres-backup.{service,timer}`, `menu-it-media-backup.{service,timer}`, `backup.env.example`).
+- Authored `docs/phase-13/disaster-recovery/P13-11-00..17` and `incident-response-runbook.md`.

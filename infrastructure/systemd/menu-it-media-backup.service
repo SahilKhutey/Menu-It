@@ -1,0 +1,9 @@
+[Unit]
+Description=Menu-It media daily backup
+After=docker.service
+
+[Service]
+Type=oneshot
+User=deploy
+EnvironmentFile=/etc/menu-it/backup.env
+ExecStart=/opt/menu-it/infrastructure/scripts/backup-media.sh

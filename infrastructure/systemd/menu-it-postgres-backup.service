@@ -1,0 +1,12 @@
+[Unit]
+Description=Menu-It PostgreSQL hourly backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=deploy
+EnvironmentFile=/etc/menu-it/backup.env
+Environment=APP_DIR=/opt/menu-it
+Environment=COMPOSE_FILE=infrastructure/compose/compose.menu-it.production.yaml
+ExecStart=/opt/menu-it/infrastructure/scripts/backup-postgres.sh
