@@ -16,3 +16,7 @@
   - Added `docs/phase-13/database/` (`P13-05-00`, `P13-05-07`, `P13-05-11`, `P13-05-12`).
 - **CI/CD & Health**:
   - Updated `.github/workflows/build-images.yml`, `deploy-staging.yml`, `deploy-production.yml` and added DB-backed `notifications`/`jobs` probes + `/health/dependencies` in `health.py`.
+- **P13-06 & P13-07 (Mobile & Cross-Browser Compatibility)**:
+  - Added `.mobile-scroll-region`, `.mobile-bottom-action` (`env(safe-area-inset-bottom)`), `@media print` receipt rules, `max-width: 100%` media bounds, and `@media (prefers-reduced-motion: reduce)` to `apps/web/src/app/globals.css` and `apps/admin/src/app/globals.css`.
+  - Extended `playwright.config.ts` with `firefox`, `webkit`, `mobile-chrome` (`Pixel 7`), `mobile-safari` (`iPhone 14`), and `tablet` (`iPad (gen 7)`), plus `tests/e2e/mobile/responsive-overflow.spec.ts` and `tests/e2e/compatibility/browser-smoke.spec.ts`.
+  - Added `test:e2e*` scripts in `package.json` and reports under `docs/phase-13/mobile/` & `docs/phase-13/browser-compatibility/`.
