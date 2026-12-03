@@ -759,3 +759,37 @@ input {
   font-size: var(--text-lg);
   line-height: 1;
 }
+
+/* P13-06 Mobile & Responsive Utilities */
+img,
+video,
+canvas,
+svg {
+  max-width: 100%;
+}
+
+.mobile-scroll-region {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mobile-bottom-action {
+  position: sticky;
+  bottom: 0;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  background: var(--card);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
