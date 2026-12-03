@@ -172,8 +172,11 @@ jobs:
           corepack enable
           corepack prepare pnpm@11.11.0 --activate
 
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
       - name: Node Production Audit
-        run: pnpm audit --prod || true
+        run: pnpm audit --prod --audit-level high
 
   ci-summary:
     name: CI Quality Gate Summary

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       commit_sha:
-        description: "Full 40-character Git commit SHA to deploy"
+        description: "Full 40-character Git commit SHA verified in staging"
         required: true
         type: string
       confirm_production:
@@ -22,10 +22,11 @@ concurrency:
 jobs:
   deploy-production:
     name: Controlled Production Deployment
+    if: inputs.confirm_production == 'YES_DEPLOY_PROD'
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - name: Checkout Code
+      - name: Checkout Approved Commit
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.commit_sha }}
@@ -36,49 +37,49 @@ jobs:
           PROD_DEPLOY_HOST: ${{ secrets.PROD_DEPLOY_HOST }}
           PROD_DEPLOY_USER: ${{ secrets.PROD_DEPLOY_USER }}
           PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
-          PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+          PROD_KNOWN_HOSTS: ${{ secrets.PROD_KNOWN_HOSTS }}
           PROD_API_URL: ${{ secrets.PROD_API_URL }}
         run: |
-          if [[ "${{ inputs.confirm_production }}" != "YES_DEPLOY_PROD" ]]; then
-            echo "::error::Production confirmation string does not match."
-            exit 1
-          fi
           if [[ ! "${{ inputs.commit_sha }}" =~ ^[a-f0-9]{40}$ ]]; then
             echo "::error::Expected a valid 40-character Git commit SHA."
             exit 1
           fi
-          for var in PROD_DEPLOY_HOST PROD_DEPLOY_USER PROD_SSH_KEY PROD_DATABASE_URL PROD_API_URL; do
+          for var in PROD_DEPLOY_HOST PROD_DEPLOY_USER PROD_SSH_KEY PROD_KNOWN_HOSTS PROD_API_URL; do
             if [[ -z "${!var:-}" ]]; then
               echo "::error::Missing required production secret: $var"
               exit 1
             fi
           done
 
+      - name: Configure SSH & Pinned Known Hosts
+        shell: bash
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.PROD_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          install -m 600 <(printf '%s\n' "$SSH_KEY") ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy Approved Immutable Images & Run Migrations on Production Host
+        env:
+          DEPLOY_HOST: ${{ secrets.PROD_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.PROD_DEPLOY_USER }}
+          IMAGE_TAG: ${{ inputs.commit_sha }}
+        run: |
+          ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd /opt/menu-it && \
+             APP_DIR=/opt/menu-it \
+             COMPOSE_FILE=infrastructure/compose/compose.menu-it.production.yaml \
+             IMAGE_TAG=$IMAGE_TAG \
+             ./infrastructure/scripts/deploy.sh"
+
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Apply Backward-Compatible Database Migration
-        working-directory: apps/api
-        env:
-          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e .
-          alembic upgrade head
-
-      - name: Deploy Immutable Production Images via SSH
-        env:
-          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
-          DEPLOY_HOST: ${{ secrets.PROD_DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.PROD_DEPLOY_USER }}
-          COMMIT_SHA: ${{ inputs.commit_sha }}
-        run: |
-          install -m 600 <(printf '%s\n' "$SSH_KEY") /tmp/prod_key
-          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          ssh -i /tmp/prod_key -o StrictHostKeyChecking=accept-new "$DEPLOY_USER@$DEPLOY_HOST" \
-            "API_IMAGE=ghcr.io/$OWNER/menu-it-api:$COMMIT_SHA WEB_IMAGE=ghcr.io/$OWNER/menu-it-web:$COMMIT_SHA ADMIN_IMAGE=ghcr.io/$OWNER/menu-it-admin:$COMMIT_SHA docker compose -f /opt/menu-it/infrastructure/compose/compose.production.yaml pull && docker compose -f /opt/menu-it/infrastructure/compose/compose.production.yaml up -d"
 
       - name: Run Post-Deployment Smoke Verification
         env:

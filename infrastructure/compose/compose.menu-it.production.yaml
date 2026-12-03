@@ -1,0 +1,108 @@
+services:
+  api:
+    image: ghcr.io/sahilkhutey/menu-it-api:${IMAGE_TAG:?IMAGE_TAG is required}
+    restart: unless-stopped
+    env_file:
+      - ${RUNTIME_ENV_FILE:-/opt/menu-it/.env.production}
+    environment:
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+      APP_ENV: production
+      APP_DEBUG: "false"
+      AUTH_COOKIE_SECURE: "true"
+      DOCS_ENABLED: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    expose:
+      - "8000"
+    networks:
+      - app_net
+      - data_net
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  web:
+    image: ghcr.io/sahilkhutey/menu-it-web:${IMAGE_TAG:?IMAGE_TAG is required}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+    expose:
+      - "3000"
+    networks:
+      - app_net
+    depends_on:
+      api:
+        condition: service_healthy
+
+  admin:
+    image: ghcr.io/sahilkhutey/menu-it-admin:${IMAGE_TAG:?IMAGE_TAG is required}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      PORT: 3001
+      HOSTNAME: 0.0.0.0
+    expose:
+      - "3001"
+    networks:
+      - app_net
+    depends_on:
+      api:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file:
+      - ${RUNTIME_ENV_FILE:-/opt/menu-it/.env.production}
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - data_net
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    networks:
+      - data_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  app_net:
+    internal: true
+  data_net:
+    internal: true
+
+volumes:
+  postgres_data:
+  redis_data:

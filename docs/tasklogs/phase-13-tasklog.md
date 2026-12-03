@@ -26,3 +26,9 @@
 - Added shared accessibility tokens (`packages/design-tokens/src/index.css`) and `packages/ui` primitives (`VisuallyHidden`, `SkipLink`, `ErrorSummary`, `LiveRegion`, `focus.ts`, `contrast.ts`, `announcements.ts`, `accessibility.css`), plus Tab focus trapping & trigger focus restoration in `Dialog`.
 - Remediated admin skip link / `#main-content` landmark and storefront modal Escape handling, `aria-modal`, item removal `aria-label`, customer name `<label>`, and cart `<LiveRegion>` announcements.
 - Installed `@axe-core/playwright`, added `tests/e2e/accessibility/accessibility.spec.ts` + `test:e2e:a11y` script + CI step in `.github/workflows/e2e.yml`, and authored `docs/phase-13/accessibility/P13-08-00..14` reports.
+
+### P13-09: CI/CD Pipeline Finalization & Automated Release Engineering
+- Removed `|| true` from `ci.yml` (`pnpm audit --prod --audit-level high`) and added `gitleaks/gitleaks-action@v2` secret scanning to `security.yml`.
+- Updated `build-images.yml` to trigger on `CI Quality Orchestrator` completion (`workflow_run`), attach BuildKit provenance + SBOM, and enforce Trivy `HIGH,CRITICAL` scanning on GHCR images.
+- Replaced direct runner DB migrations and unpinned SSH in `deploy-staging.yml` and `deploy-production.yml` with pinned `KNOWN_HOSTS` and host scripts (`infrastructure/scripts/pre-deploy-backup.sh`, `deploy.sh`, `smoke.sh`, `rollback.sh`).
+- Added `infrastructure/compose/compose.menu-it.production.yaml` (`api`, `web`, `admin`, `postgres:16-alpine`, `redis:7-alpine`), updated `infrastructure/proxy/nginx.conf` upstreams (`web:3000`, `admin:3001`, `api:8000`), and authored `docs/phase-13/cicd/P13-09-00..14`.

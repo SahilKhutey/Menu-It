@@ -10,3 +10,6 @@ Key verified outcomes on `develop`:
 
 ### P13-08 — Accessibility Compliance & Inclusive User Experience
 - Implemented WCAG 2.2 AA foundational tokens, shared UI primitives, keyboard focus trapping/restoration in `Dialog`, screen-reader live cart announcements, and `@axe-core/playwright` E2E regression tests + CI gate, with complete documentation in `docs/phase-13/accessibility/`.
+
+### P13-09 — CI/CD Pipeline Finalization & Automated Release Engineering
+- Hardened CI/security gates, gated GHCR image publishing + Trivy/SBOM on passing CI, implemented real backup/migration/deploy/smoke/rollback host scripts, aligned production Compose and Nginx upstreams to `apps/*`, and documented the release lifecycle under `docs/phase-13/cicd/`.

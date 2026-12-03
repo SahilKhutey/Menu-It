@@ -1,35 +1,51 @@
 #!/usr/bin/env bash
-# ModularMenu — Production Deployment Coordinator (ARC-11 §13.3)
-set -euo pipefail
+set -Eeuo pipefail
 
-PROFILE="${1:-profile_c_saas_production}"
-COMPOSE_FILE="infrastructure/compose/compose.production.yaml"
+APP_DIR="${APP_DIR:-/opt/menu-it}"
+COMPOSE_FILE="${COMPOSE_FILE:-infrastructure/compose/compose.menu-it.production.yaml}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-if [ "$PROFILE" = "profile_b_customer_hosted" ]; then
-    COMPOSE_FILE="infrastructure/compose/compose.customer-hosted.yaml"
+: "${IMAGE_TAG:?IMAGE_TAG is required}"
+
+if [[ ! "$IMAGE_TAG" =~ ^[a-f0-9]{40}$ ]]; then
+  echo "[deploy] Invalid IMAGE_TAG (expected 40-char commit SHA): $IMAGE_TAG" >&2
+  exit 1
 fi
 
-echo "=== Deploying ModularMenu Profile: $PROFILE ==="
-echo "Using compose definition: $COMPOSE_FILE"
+cd "$APP_DIR"
 
-# 1. Validate Compose File
-docker compose -f "$COMPOSE_FILE" config --quiet
-echo "✓ Compose configuration verified."
+compose() {
+  IMAGE_TAG="$IMAGE_TAG" \
+    docker compose -f "$COMPOSE_FILE" "$@"
+}
 
-# 2. Run Database Migrations before updating services
-echo "--> Applying database migrations..."
-infrastructure/scripts/migrate.sh
+OLD_TAG=""
+if [[ -f current-release ]]; then
+  OLD_TAG="$(cat current-release)"
+fi
 
-# 3. Pull / Refresh Containers
-docker compose -f "$COMPOSE_FILE" pull --quiet || true
+echo "[deploy] Previous release: ${OLD_TAG:-none}"
+echo "[deploy] Candidate release: $IMAGE_TAG"
 
-# 4. Start Services in proper order
-docker compose -f "$COMPOSE_FILE" up -d postgres
-echo "Waiting for postgres health..."
-docker compose -f "$COMPOSE_FILE" up -d backend worker frontend reverse_proxy
+# Fail-closed pre-deployment backup
+"$SCRIPT_DIR/pre-deploy-backup.sh"
 
-# 5. Run Smoke Tests
-echo "--> Running post-deployment smoke tests..."
-infrastructure/scripts/smoke-test.sh
+# Pull candidate images before mutating running containers
+compose pull
 
-echo "=== Deployment Completed Successfully ==="
+# Run schema migration as a controlled one-off job
+compose run --rm --no-deps api alembic upgrade head
+
+# Start or update services
+compose up -d --remove-orphans
+
+# Verify endpoints before recording release
+"$SCRIPT_DIR/smoke.sh"
+
+if [[ -n "$OLD_TAG" && "$OLD_TAG" != "$IMAGE_TAG" ]]; then
+  printf '%s\n' "$OLD_TAG" > previous-release
+fi
+
+printf '%s\n' "$IMAGE_TAG" > current-release
+
+echo "[deploy] Release verified and recorded: $IMAGE_TAG"
