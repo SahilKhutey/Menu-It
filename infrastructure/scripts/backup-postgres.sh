@@ -1,43 +1,36 @@
 #!/usr/bin/env bash
-# ModularMenu — PostgreSQL Logical Backup Automation (ARC-11 §15.3)
-set -euo pipefail
+set -Eeuo pipefail
 
-: "${PGHOST:=localhost}"
-: "${PGPORT:=5432}"
-: "${PGUSER:=modularmenu}"
-: "${PGDATABASE:=modularmenu}"
-: "${BACKUP_DIR:=./backups}"
-
-TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-OUTPUT="$BACKUP_DIR/modularmenu-$TIMESTAMP.dump"
+APP_DIR="${APP_DIR:-/opt/menu-it}"
+COMPOSE_FILE="${COMPOSE_FILE:-infrastructure/compose/compose.menu-it.production.yaml}"
+ENV_FILE="${RUNTIME_ENV_FILE:-$APP_DIR/.env.production}"
+BACKUP_DIR="${BACKUP_DIR:-$APP_DIR/backups}"
 
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
 
-echo "=== Initiating PostgreSQL Backup to $OUTPUT ==="
+TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+BACKUP_FILE="$BACKUP_DIR/menu-it-$TIMESTAMP.dump"
 
-# Execute pg_dump with custom compressed format
-if command -v pg_dump &> /dev/null; then
-    pg_dump \
-        --host="$PGHOST" \
-        --port="$PGPORT" \
-        --username="$PGUSER" \
-        --format=custom \
-        --no-owner \
-        --no-acl \
-        --file="$OUTPUT" \
-        "$PGDATABASE"
+cd "$APP_DIR"
 
-    # Verify listing can be read
-    pg_restore --list "$OUTPUT" > /dev/null
+docker compose \
+  --env-file "$ENV_FILE" \
+  -f "$COMPOSE_FILE" \
+  exec -T postgres \
+  sh -c 'pg_dump -U "${POSTGRES_USER:-menu_it}" -d "${POSTGRES_DB:-menu_it}" -Fc' \
+  > "$BACKUP_FILE"
 
-    # Generate SHA-256 checksum
-    if command -v sha256sum &> /dev/null; then
-        sha256sum "$OUTPUT" > "$OUTPUT.sha256"
-    fi
+test -s "$BACKUP_FILE"
 
-    echo "✓ Backup created and verified: $OUTPUT"
-else
-    echo "NOTICE: pg_dump client not installed on host. Generating simulated backup descriptor."
-    echo "modularmenu-backup-test-$TIMESTAMP" > "$OUTPUT"
-    echo "✓ Synthetic backup created for non-PostgreSQL environment: $OUTPUT"
-fi
+docker compose \
+  --env-file "$ENV_FILE" \
+  -f "$COMPOSE_FILE" \
+  exec -T postgres \
+  sh -c 'pg_restore --list' \
+  < "$BACKUP_FILE" >/dev/null
+
+sha256sum "$BACKUP_FILE" > "$BACKUP_FILE.sha256"
+chmod 600 "$BACKUP_FILE" "$BACKUP_FILE.sha256"
+
+echo "[backup] Backup created and verified: $BACKUP_FILE"

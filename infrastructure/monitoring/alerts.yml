@@ -1,0 +1,18 @@
+groups:
+  - name: menu-it-infrastructure-alerts
+    rules:
+      - alert: MenuItApiDown
+        expr: up{job="menu-it-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Menu-It API target is unreachable"
+
+      - alert: MenuItHigh5xxRate
+        expr: sum(rate(http_requests_total{status=~"5.."}[5m])) > 0.05
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Elevated HTTP 5xx error rate on Menu-It API"

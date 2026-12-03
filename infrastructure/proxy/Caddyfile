@@ -1,0 +1,18 @@
+{
+  email {$ACME_EMAIL}
+}
+
+{$WEB_DOMAIN} {
+  encode zstd gzip
+  reverse_proxy web:3000
+}
+
+{$ADMIN_DOMAIN} {
+  encode zstd gzip
+  reverse_proxy admin:3001
+}
+
+{$API_DOMAIN} {
+  encode zstd gzip
+  reverse_proxy api:8000
+}

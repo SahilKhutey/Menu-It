@@ -1,37 +1,33 @@
 #!/usr/bin/env bash
-# ModularMenu — PostgreSQL Restore Procedure (ARC-11 §15.4)
-set -euo pipefail
+set -Eeuo pipefail
 
-BACKUP_FILE="${1:?Backup file path is required as first argument}"
-TARGET_DB="${2:-modularmenu_restore_test}"
+APP_DIR="${APP_DIR:-/opt/menu-it}"
+COMPOSE_FILE="${COMPOSE_FILE:-infrastructure/compose/compose.menu-it.production.yaml}"
+ENV_FILE="${RUNTIME_ENV_FILE:-$APP_DIR/.env.production}"
+BACKUP_FILE="${1:-}"
+CONFIRM_RESTORE="${CONFIRM_RESTORE:-}"
 
-if [ ! -f "$BACKUP_FILE" ]; then
-    echo "ERROR: Backup file does not exist: $BACKUP_FILE"
-    exit 1
+if [[ -z "$BACKUP_FILE" || ! -s "$BACKUP_FILE" ]]; then
+  echo "Usage: CONFIRM_RESTORE=YES_RESTORE_DB $0 /path/to/menu-it-TIMESTAMP.dump" >&2
+  exit 1
 fi
 
-echo "=== Restoring ModularMenu Database from $BACKUP_FILE to $TARGET_DB ==="
-
-# Verify SHA-256 checksum if exists
-if [ -f "$BACKUP_FILE.sha256" ] && command -v sha256sum &> /dev/null; then
-    echo "Verifying backup file integrity checksum..."
-    sha256sum -c "$BACKUP_FILE.sha256"
-    echo "✓ Checksum matches."
+if [[ "$CONFIRM_RESTORE" != "YES_RESTORE_DB" ]]; then
+  echo "[restore] Refusing restore without CONFIRM_RESTORE=YES_RESTORE_DB." >&2
+  exit 1
 fi
 
-if command -v pg_restore &> /dev/null; then
-    # Create target isolated test database
-    createdb "$TARGET_DB" || true
-
-    pg_restore \
-        --dbname="$TARGET_DB" \
-        --no-owner \
-        --no-acl \
-        --clean \
-        --if-exists \
-        "$BACKUP_FILE"
-
-    echo "✓ Database restored successfully into $TARGET_DB"
-else
-    echo "NOTICE: pg_restore not available in current host environment. Dry-run verification complete."
+if [[ -f "$BACKUP_FILE.sha256" ]]; then
+  sha256sum -c "$BACKUP_FILE.sha256"
 fi
+
+cd "$APP_DIR"
+
+docker compose \
+  --env-file "$ENV_FILE" \
+  -f "$COMPOSE_FILE" \
+  exec -T postgres \
+  sh -c 'pg_restore --clean --if-exists --no-owner -U "${POSTGRES_USER:-menu_it}" -d "${POSTGRES_DB:-menu_it}"' \
+  < "$BACKUP_FILE"
+
+echo "[restore] Database restored from: $BACKUP_FILE"

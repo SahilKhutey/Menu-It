@@ -13,3 +13,6 @@ Key verified outcomes on `develop`:
 
 ### P13-09 — CI/CD Pipeline Finalization & Automated Release Engineering
 - Hardened CI/security gates, gated GHCR image publishing + Trivy/SBOM on passing CI, implemented real backup/migration/deploy/smoke/rollback host scripts, aligned production Compose and Nginx upstreams to `apps/*`, and documented the release lifecycle under `docs/phase-13/cicd/`.
+
+### P13-10 — Infrastructure Finalization, Production Hosting & Deployment Architecture
+- Completed active runtime compatibility audit (`WorkerSettings`, `LocalFileStorage`, `standalone` Next.js) and created production/staging Compose, Caddyfile, Prometheus alerts, host bootstrap/backup/restore/health scripts, and `docs/phase-13/infrastructure/` deliverables.

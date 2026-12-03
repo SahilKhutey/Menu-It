@@ -1,0 +1,12 @@
+name: menu-it-staging
+
+services:
+  api:
+    environment:
+      APP_ENV: staging
+      REDIS_KEY_PREFIX: menu-it:staging
+
+  worker:
+    environment:
+      APP_ENV: staging
+      REDIS_KEY_PREFIX: menu-it:staging

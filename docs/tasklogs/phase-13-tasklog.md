@@ -32,3 +32,9 @@
 - Updated `build-images.yml` to trigger on `CI Quality Orchestrator` completion (`workflow_run`), attach BuildKit provenance + SBOM, and enforce Trivy `HIGH,CRITICAL` scanning on GHCR images.
 - Replaced direct runner DB migrations and unpinned SSH in `deploy-staging.yml` and `deploy-production.yml` with pinned `KNOWN_HOSTS` and host scripts (`infrastructure/scripts/pre-deploy-backup.sh`, `deploy.sh`, `smoke.sh`, `rollback.sh`).
 - Added `infrastructure/compose/compose.menu-it.production.yaml` (`api`, `web`, `admin`, `postgres:16-alpine`, `redis:7-alpine`), updated `infrastructure/proxy/nginx.conf` upstreams (`web:3000`, `admin:3001`, `api:8000`), and authored `docs/phase-13/cicd/P13-09-00..14`.
+
+### P13-10: Infrastructure Finalization, Production Hosting & Deployment Architecture
+- Audited active runtime compatibility (`apps/api/src/menu_it/core/config.py` `case_sensitive=False` for `FILE_STORAGE_*`, `menu_it.platform.jobs.worker.WorkerSettings` ARQ entrypoint, `apps/web/src/config/api.config.ts`, and Next.js `standalone` config).
+- Added `infrastructure/proxy/Caddyfile`, `infrastructure/compose/compose.staging.yaml`, `infrastructure/compose/.env.production.example`, and updated `infrastructure/compose/compose.menu-it.production.yaml` with `proxy` (`caddy:2`), `web`, `admin`, `api`, `worker` (`arq`), `postgres:16-alpine`, `redis:7-alpine`, and `edge`/`application`/`database` network segmentation.
+- Added `infrastructure/scripts/host-bootstrap.sh`, `backup-postgres.sh`, `restore-postgres.sh`, `health-check.sh`, and `infrastructure/monitoring/prometheus.yml` + `alerts.yml`.
+- Authored `docs/phase-13/infrastructure/P13-10-00..15`.
