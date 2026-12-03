@@ -1,7 +1,16 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Badge, Card, CardContent, CardHeader, CardTitle, Container } from '@menu-it/ui';
+import {
+  Badge,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Container,
+  LiveRegion,
+  formatCartAnnouncement,
+} from '@menu-it/ui';
 import { apiConfig } from '@/config/api.config';
 import { orderingApi, type CartSummaryDTO } from '@/services/ordering-api';
 
@@ -166,6 +175,19 @@ export function PublicStorefrontClient({
   const [customerName, setCustomerName] = useState('');
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [cartMessage, setCartMessage] = useState<string | null>(null);
+  const [cartAnnouncement, setCartAnnouncement] = useState('');
+
+  useEffect(() => {
+    if (!selectedProduct && !cartOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (cartOpen) setCartOpen(false);
+        if (selectedProduct) setSelectedProduct(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedProduct, cartOpen]);
 
   const activeBranchId = storefront.active_branch?.id || storefront.branches?.[0]?.id || null;
 
@@ -691,6 +713,9 @@ export function PublicStorefrontClient({
                           quantity: 1,
                         });
                         setCart(added.data.cart);
+                        setCartAnnouncement(
+                          formatCartAnnouncement('added', selectedProduct.name, 1),
+                        );
                         setSelectedProduct(null);
                         setCartOpen(true);
                       } catch (err) {
@@ -750,6 +775,7 @@ export function PublicStorefrontClient({
         {cartOpen && cart && (
           <div
             role="dialog"
+            aria-modal="true"
             aria-label="Your Order Cart"
             onClick={() => setCartOpen(false)}
             style={{
@@ -813,6 +839,7 @@ export function PublicStorefrontClient({
                     </div>
                     <button
                       type="button"
+                      aria-label={`Remove ${item.product_name} from cart`}
                       onClick={async () => {
                         const updated = await orderingApi.removeCartItem(
                           cart.id,
@@ -820,6 +847,7 @@ export function PublicStorefrontClient({
                           guestToken,
                         );
                         setCart(updated.data);
+                        setCartAnnouncement(formatCartAnnouncement('removed', item.product_name));
                       }}
                       style={{
                         border: '1px solid var(--border)',
@@ -837,9 +865,14 @@ export function PublicStorefrontClient({
                 <div style={{ fontWeight: 700, fontSize: 16 }}>
                   Total: {formatMoney(cart.totals.grand_total_minor, cart.currency_code, locale)}
                 </div>
+                <label htmlFor="takeaway-customer-name" style={{ fontSize: 13, fontWeight: 600 }}>
+                  Customer name for takeaway pickup
+                </label>
                 <input
+                  id="takeaway-customer-name"
                   type="text"
                   placeholder="Your name for takeaway pickup"
+                  aria-label="Customer name for takeaway pickup"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   style={{
@@ -885,6 +918,7 @@ export function PublicStorefrontClient({
             </Card>
           </div>
         )}
+        <LiveRegion message={cartAnnouncement} />
       </Container>
     </div>
   );

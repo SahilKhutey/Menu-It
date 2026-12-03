@@ -20,3 +20,9 @@
   - Added `.mobile-scroll-region`, `.mobile-bottom-action` (`env(safe-area-inset-bottom)`), `@media print` receipt rules, `max-width: 100%` media bounds, and `@media (prefers-reduced-motion: reduce)` to `apps/web/src/app/globals.css` and `apps/admin/src/app/globals.css`.
   - Extended `playwright.config.ts` with `firefox`, `webkit`, `mobile-chrome` (`Pixel 7`), `mobile-safari` (`iPhone 14`), and `tablet` (`iPad (gen 7)`), plus `tests/e2e/mobile/responsive-overflow.spec.ts` and `tests/e2e/compatibility/browser-smoke.spec.ts`.
   - Added `test:e2e*` scripts in `package.json` and reports under `docs/phase-13/mobile/` & `docs/phase-13/browser-compatibility/`.
+
+### P13-08: Accessibility Compliance & Inclusive User Experience
+- Audited 176 frontend files (`apps/web/src`, `apps/admin/src`, `packages/ui/src`).
+- Added shared accessibility tokens (`packages/design-tokens/src/index.css`) and `packages/ui` primitives (`VisuallyHidden`, `SkipLink`, `ErrorSummary`, `LiveRegion`, `focus.ts`, `contrast.ts`, `announcements.ts`, `accessibility.css`), plus Tab focus trapping & trigger focus restoration in `Dialog`.
+- Remediated admin skip link / `#main-content` landmark and storefront modal Escape handling, `aria-modal`, item removal `aria-label`, customer name `<label>`, and cart `<LiveRegion>` announcements.
+- Installed `@axe-core/playwright`, added `tests/e2e/accessibility/accessibility.spec.ts` + `test:e2e:a11y` script + CI step in `.github/workflows/e2e.yml`, and authored `docs/phase-13/accessibility/P13-08-00..14` reports.

@@ -7,3 +7,6 @@ Key verified outcomes on `develop`:
 - **Backend Suites**: **247 tests passed** (`78` unit/Phase 11–13 E2E + `52` API/security/contract + `117` integration), plus `smoke.py --in-process` **PASSED** and `alembic heads` at single revision `0020_phase12_analytics_admin_integrations`.
 - **Frontend & Workspace (`pnpm validate`)**: `prettier --check .`, `next lint`, `tsc --noEmit` (6 packages), **32** Vitest tests (`@menu-it/ui`: 4, `@menu-it/admin`: 1, `@menu-it/web`: 27), and Next.js `15.5.29` production builds (`@menu-it/admin` 7/7, `@menu-it/web` 39/39) all **PASSED**.
 - **Mobile & Cross-Browser Foundations**: Configured 6 Playwright projects (`chromium`, `firefox`, `webkit`, `mobile-chrome`, `mobile-safari`, `tablet`), responsive/safe-area/print CSS rules, and mobile overflow + browser smoke specs.
+
+### P13-08 — Accessibility Compliance & Inclusive User Experience
+- Implemented WCAG 2.2 AA foundational tokens, shared UI primitives, keyboard focus trapping/restoration in `Dialog`, screen-reader live cart announcements, and `@axe-core/playwright` E2E regression tests + CI gate, with complete documentation in `docs/phase-13/accessibility/`.

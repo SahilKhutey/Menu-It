@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useId, useRef, type HTMLAttributes, type ReactNode } from 'react';
+import { getFocusableElements, trapTabKey } from '../../accessibility/focus';
 import './dialog.css';
 
 export interface DialogProps {
@@ -16,27 +17,43 @@ export function Dialog({ open, onClose, title, description, children, className 
   const titleId = useId();
   const descId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
 
-  // Close on Escape key
+  // Close on Escape and trap Tab focus inside dialog
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         onClose();
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        trapTabKey(dialogRef.current, e);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, onClose]);
 
-  // Trap focus & lock background scrolling
+  // Move focus into dialog, lock background scroll, and restore focus on close
   useEffect(() => {
     if (!open) return;
+    previousActiveRef.current = document.activeElement as HTMLElement | null;
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    dialogRef.current?.focus();
+
+    const container = dialogRef.current;
+    if (container) {
+      const focusable = getFocusableElements(container);
+      (focusable[0] ?? container).focus();
+    }
+
     return () => {
       document.body.style.overflow = originalOverflow;
+      if (previousActiveRef.current && document.contains(previousActiveRef.current)) {
+        previousActiveRef.current.focus();
+      }
     };
   }, [open]);
 
