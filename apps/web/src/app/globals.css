@@ -793,3 +793,24 @@ svg {
     transition-duration: 0.01ms !important;
   }
 }
+
+@media print {
+  header,
+  nav,
+  aside,
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    margin: 0;
+    background: #fff;
+  }
+
+  .receipt {
+    width: 100%;
+    max-width: none;
+    box-shadow: none;
+    break-inside: avoid;
+  }
+}
