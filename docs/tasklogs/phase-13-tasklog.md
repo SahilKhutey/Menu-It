@@ -52,3 +52,8 @@
 
 ### MVP Bootstrap & Production Build Verification
 - Added idempotent MVP seed script (`apps/api/src/menu_it/scripts/seed_mvp.py`) and unit test (`apps/api/tests/unit/test_seed_mvp.py`) + root `seed:mvp` script in `package.json` to provision `pilot-owner@menu-it.local`, `pilot-hospitality`, `pilot-bistro`, `main-branch`, published `All Day Menu` (`Margherita Pizza`, `Paneer Tikka`), and QR code `pilot-main`.
+
+### Post-P13-12 Stabilization & UX Hardening
+- Removed shadowed duplicate `GET`/`PATCH /{organization_id}/settings` routes in `apps/api/src/menu_it/api/v1/endpoints/organization_extras.py`, eliminating all 6 FastAPI duplicate OpenAPI operation ID warnings (`717fcec`).
+- Added `orderingApi.updateCartItem` and accessible `−`/`<output>`/`+` cart quantity controls + `<Alert variant="destructive">` cart error feedback in `apps/web/src/components/public/PublicStorefrontClient.tsx` (`717fcec`, `762ed7e`).
+- Added `<nav aria-label="Admin sections">` and `<SkipLink />` / `<main id="main-content">` landmarks across `apps/admin/src/app/{page,organizations,restaurants,branches}/page.tsx` (`762ed7e`).

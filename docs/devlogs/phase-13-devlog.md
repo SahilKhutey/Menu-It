@@ -25,3 +25,6 @@ Key verified outcomes on `develop`:
 
 ### MVP Bootstrap & Production Build
 - Added `seed_mvp.py` + `test_seed_mvp.py` so the active `apps/api`, `apps/web`, and `apps/admin` stack can be bootstrapped into a working pilot restaurant with a published digital menu and QR entry out of the box.
+
+### Post-P13-12 Stabilization & UX Hardening
+- Cleaned up duplicate OpenAPI `organization_extras` routes (0 pytest warnings), wired accessible cart quantity controls and cart error alerts in `PublicStorefrontClient.tsx`, and added keyboard navigation landmarks across `apps/admin`.
