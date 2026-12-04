@@ -180,14 +180,24 @@ export default function ReservationsPage() {
                       {r.status === 'PENDING' && (
                         <Button
                           variant="outline"
+                          aria-label={`Confirm reservation for ${r.guest_name}`}
                           onClick={async () => {
                             if (!accessToken || !activeOrganization) return;
-                            await tableOpsApi.confirmReservation(
-                              accessToken,
-                              activeOrganization.id,
-                              r.id,
-                            );
-                            await loadReservations();
+                            setError(null);
+                            try {
+                              await tableOpsApi.confirmReservation(
+                                accessToken,
+                                activeOrganization.id,
+                                r.id,
+                              );
+                              await loadReservations();
+                            } catch (err) {
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Unable to confirm reservation.',
+                              );
+                            }
                           }}
                         >
                           Confirm
@@ -196,14 +206,24 @@ export default function ReservationsPage() {
                       {r.status === 'CONFIRMED' && (
                         <Button
                           variant="outline"
+                          aria-label={`Check in reservation for ${r.guest_name}`}
                           onClick={async () => {
                             if (!accessToken || !activeOrganization) return;
-                            await tableOpsApi.checkInReservation(
-                              accessToken,
-                              activeOrganization.id,
-                              r.id,
-                            );
-                            await loadReservations();
+                            setError(null);
+                            try {
+                              await tableOpsApi.checkInReservation(
+                                accessToken,
+                                activeOrganization.id,
+                                r.id,
+                              );
+                              await loadReservations();
+                            } catch (err) {
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Unable to check in reservation.',
+                              );
+                            }
                           }}
                         >
                           Check In
@@ -212,14 +232,24 @@ export default function ReservationsPage() {
                       {(r.status === 'PENDING' || r.status === 'CONFIRMED') && (
                         <Button
                           variant="outline"
+                          aria-label={`Cancel reservation for ${r.guest_name}`}
                           onClick={async () => {
                             if (!accessToken || !activeOrganization) return;
-                            await tableOpsApi.cancelReservation(
-                              accessToken,
-                              activeOrganization.id,
-                              r.id,
-                            );
-                            await loadReservations();
+                            setError(null);
+                            try {
+                              await tableOpsApi.cancelReservation(
+                                accessToken,
+                                activeOrganization.id,
+                                r.id,
+                              );
+                              await loadReservations();
+                            } catch (err) {
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Unable to cancel reservation.',
+                              );
+                            }
                           }}
                         >
                           Cancel

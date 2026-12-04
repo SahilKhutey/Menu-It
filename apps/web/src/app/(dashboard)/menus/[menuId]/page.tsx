@@ -232,6 +232,7 @@ export default function MenuEditorPage(props: { params: Promise<{ menuId: string
                       <Button
                         size="sm"
                         variant="outline"
+                        aria-label={`Toggle availability for ${p.name}`}
                         onClick={() => handleToggleAvailability(p)}
                       >
                         Toggle Sold Out

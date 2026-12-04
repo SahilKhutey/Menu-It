@@ -311,31 +311,51 @@ export default function PublishingControlCenterPage() {
                         </Badge>
                         <Button
                           variant="outline"
+                          aria-label={`Verify DNS for domain ${dom.domain}`}
                           onClick={async () => {
                             if (!accessToken || !activeOrganization) return;
-                            await publishingApi.verifyCustomDomain(
-                              accessToken,
-                              activeOrganization.id,
-                              restaurantId,
-                              dom.id,
-                              [dom.verification_token],
-                            );
-                            await loadData();
+                            setError(null);
+                            try {
+                              await publishingApi.verifyCustomDomain(
+                                accessToken,
+                                activeOrganization.id,
+                                restaurantId,
+                                dom.id,
+                                [dom.verification_token],
+                              );
+                              await loadData();
+                            } catch (err) {
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Unable to verify custom domain.',
+                              );
+                            }
                           }}
                         >
                           Verify DNS
                         </Button>
                         <Button
                           variant="outline"
+                          aria-label={`Remove domain ${dom.domain}`}
                           onClick={async () => {
                             if (!accessToken || !activeOrganization) return;
-                            await publishingApi.deleteCustomDomain(
-                              accessToken,
-                              activeOrganization.id,
-                              restaurantId,
-                              dom.id,
-                            );
-                            await loadData();
+                            setError(null);
+                            try {
+                              await publishingApi.deleteCustomDomain(
+                                accessToken,
+                                activeOrganization.id,
+                                restaurantId,
+                                dom.id,
+                              );
+                              await loadData();
+                            } catch (err) {
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Unable to remove custom domain.',
+                              );
+                            }
                           }}
                         >
                           Remove
