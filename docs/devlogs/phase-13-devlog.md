@@ -19,3 +19,6 @@ Key verified outcomes on `develop`:
 
 ### P13-11 — Backup, Disaster Recovery, Business Continuity & Recovery Engineering
 - Built automated encrypted PostgreSQL/media backup & isolated restore scripts, SQL integrity checks, systemd timer units, and complete disaster-recovery/reconciliation runbooks under `docs/phase-13/disaster-recovery/`.
+
+### P13-12 — Production Launch Readiness, UAT & Go-Live Engineering
+- Added restaurant onboarding UAT and multi-tenant isolation tests, PowerShell pre-deploy/smoke scripts, release-candidate metadata, and full `docs/phase-13/launch-readiness/` acceptance documentation.

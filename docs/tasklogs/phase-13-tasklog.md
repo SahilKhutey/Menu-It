@@ -43,3 +43,9 @@
 - Implemented `infrastructure/scripts/backup-postgres.sh` (with `age` encryption, SHA-256 checksum, and `rclone` off-host upload/check), `backup-media.sh` (`restic` with hourly/daily/weekly/monthly retention), `restore-postgres-test.sh`, `restore-media-test.sh`, `verify-restored-database.sql`, and `recovery-health-check.sh`.
 - Added systemd backup service/timer units (`infrastructure/systemd/menu-it-postgres-backup.{service,timer}`, `menu-it-media-backup.{service,timer}`, `backup.env.example`).
 - Authored `docs/phase-13/disaster-recovery/P13-11-00..17` and `incident-response-runbook.md`.
+
+### P13-12: Production Launch Readiness, UAT & Go-Live Engineering
+- Audited active API routers (`apps/api/src/menu_it/api/v1/router.py`), migrations (`0020`), and security/readiness suites.
+- Added `apps/api/tests/uat/test_restaurant_onboarding.py` and `apps/api/tests/security/test_tenant_isolation.py`.
+- Added `infrastructure/scripts/pre-deploy-check.ps1`, `infrastructure/scripts/smoke-test.ps1`, and `docs/phase-13/launch-readiness/release-candidate.yaml`.
+- Authored `docs/phase-13/launch-readiness/P13-12-00..14`.
