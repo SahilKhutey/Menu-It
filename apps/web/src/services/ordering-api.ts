@@ -102,6 +102,14 @@ export const orderingApi = {
     });
   },
 
+  updateCartItem(cartId: string, itemId: string, guestToken: string | null, quantity: number) {
+    return fetchJson<CartSummaryDTO>(`/carts/${cartId}/items/${itemId}`, {
+      method: 'PATCH',
+      headers: guestToken ? { 'X-Guest-Token': guestToken } : {},
+      body: JSON.stringify({ quantity }),
+    });
+  },
+
   removeCartItem(cartId: string, itemId: string, guestToken: string | null) {
     return fetchJson<CartSummaryDTO>(`/carts/${cartId}/items/${itemId}`, {
       method: 'DELETE',

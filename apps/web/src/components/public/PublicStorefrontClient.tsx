@@ -837,29 +837,92 @@ export function PublicStorefrontClient({
                         {formatMoney(item.line_total_minor, cart.currency_code, locale)}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${item.product_name} from cart`}
-                      onClick={async () => {
-                        const updated = await orderingApi.removeCartItem(
-                          cart.id,
-                          item.id,
-                          guestToken,
-                        );
-                        setCart(updated.data);
-                        setCartAnnouncement(formatCartAnnouncement('removed', item.product_name));
-                      }}
-                      style={{
-                        border: '1px solid var(--border)',
-                        borderRadius: 6,
-                        padding: '4px 8px',
-                        background: 'transparent',
-                        cursor: 'pointer',
-                        fontSize: 12,
-                      }}
-                    >
-                      Remove
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <button
+                        type="button"
+                        aria-label={`Decrease quantity of ${item.product_name}`}
+                        disabled={item.quantity <= 1}
+                        onClick={async () => {
+                          const nextQty = item.quantity - 1;
+                          const updated = await orderingApi.updateCartItem(
+                            cart.id,
+                            item.id,
+                            guestToken,
+                            nextQty,
+                          );
+                          setCart(updated.data);
+                          setCartAnnouncement(
+                            formatCartAnnouncement('updated', item.product_name, nextQty),
+                          );
+                        }}
+                        style={{
+                          minWidth: 32,
+                          minHeight: 32,
+                          border: '1px solid var(--border)',
+                          borderRadius: 6,
+                          background: 'transparent',
+                          cursor: item.quantity <= 1 ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        −
+                      </button>
+                      <output
+                        aria-label={`Quantity of ${item.product_name}`}
+                        style={{ minWidth: 20, textAlign: 'center', fontWeight: 600 }}
+                      >
+                        {item.quantity}
+                      </output>
+                      <button
+                        type="button"
+                        aria-label={`Increase quantity of ${item.product_name}`}
+                        onClick={async () => {
+                          const nextQty = item.quantity + 1;
+                          const updated = await orderingApi.updateCartItem(
+                            cart.id,
+                            item.id,
+                            guestToken,
+                            nextQty,
+                          );
+                          setCart(updated.data);
+                          setCartAnnouncement(
+                            formatCartAnnouncement('updated', item.product_name, nextQty),
+                          );
+                        }}
+                        style={{
+                          minWidth: 32,
+                          minHeight: 32,
+                          border: '1px solid var(--border)',
+                          borderRadius: 6,
+                          background: 'transparent',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        +
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${item.product_name} from cart`}
+                        onClick={async () => {
+                          const updated = await orderingApi.removeCartItem(
+                            cart.id,
+                            item.id,
+                            guestToken,
+                          );
+                          setCart(updated.data);
+                          setCartAnnouncement(formatCartAnnouncement('removed', item.product_name));
+                        }}
+                        style={{
+                          border: '1px solid var(--border)',
+                          borderRadius: 6,
+                          padding: '4px 8px',
+                          background: 'transparent',
+                          cursor: 'pointer',
+                          fontSize: 12,
+                        }}
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
                 ))}
                 <div style={{ fontWeight: 700, fontSize: 16 }}>

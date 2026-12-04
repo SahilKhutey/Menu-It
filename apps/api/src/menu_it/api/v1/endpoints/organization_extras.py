@@ -2,7 +2,7 @@
 
 import contextlib
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query
@@ -17,7 +17,6 @@ from menu_it.database.models.organization_profile import (
     OrganizationProfile,
     OrganizationVerificationStatus,
 )
-from menu_it.database.models.settings import OrganizationSettings
 from menu_it.database.session import get_db_session
 from menu_it.schemas.common import APIResponse, ResponseMetadata
 from menu_it.tenancy.context import TenantContext
@@ -68,10 +67,6 @@ class OrganizationProfileUpdateRequest(BaseModel):
     state_region: str | None = Field(default=None, max_length=120)
     postal_code: str | None = Field(default=None, max_length=30)
     country_code: str | None = Field(default=None, min_length=2, max_length=2)
-
-
-class OrganizationSettingsUpdateRequest(BaseModel):
-    settings: dict[str, Any]
 
 
 class OrganizationActivityItem(BaseModel):
@@ -175,68 +170,6 @@ async def submit_organization_profile_verification(
     return APIResponse(
         success=True,
         data=OrganizationProfileResponse.model_validate(profile),
-        meta=_meta(x_request_id),
-    )
-
-
-@router.get(
-    "/{organization_id}/settings",
-    response_model=APIResponse[dict[str, Any]],
-    summary="Get Organization Default Settings",
-)
-async def get_organization_settings(
-    tenant: Annotated[TenantContext, Depends(require_permission(Permission.ORGANIZATION_READ))],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-    x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
-) -> APIResponse[dict[str, Any]]:
-    """Retrieve organization-level default preferences."""
-    res = await session.execute(
-        select(OrganizationSettings).where(
-            OrganizationSettings.organization_id == tenant.organization_id
-        )
-    )
-    record = res.scalar_one_or_none()
-    return APIResponse(
-        success=True,
-        data=dict(record.settings_payload) if record else {},
-        meta=_meta(x_request_id),
-    )
-
-
-@router.patch(
-    "/{organization_id}/settings",
-    response_model=APIResponse[dict[str, Any]],
-    summary="Update Organization Default Settings",
-)
-async def update_organization_settings(
-    payload: OrganizationSettingsUpdateRequest,
-    tenant: Annotated[TenantContext, Depends(require_permission(Permission.ORGANIZATION_UPDATE))],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-    x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
-) -> APIResponse[dict[str, Any]]:
-    """Merge organization-level default preferences."""
-    res = await session.execute(
-        select(OrganizationSettings).where(
-            OrganizationSettings.organization_id == tenant.organization_id
-        )
-    )
-    record = res.scalar_one_or_none()
-    if record is None:
-        record = OrganizationSettings(
-            organization_id=tenant.organization_id,
-            settings_payload=dict(payload.settings),
-        )
-        session.add(record)
-    else:
-        merged = dict(record.settings_payload or {})
-        merged.update(payload.settings)
-        record.settings_payload = merged
-
-    await session.commit()
-    await session.refresh(record)
-    return APIResponse(
-        success=True,
-        data=dict(record.settings_payload),
         meta=_meta(x_request_id),
     )
 
