@@ -238,36 +238,56 @@ export default function QRCodesStudioPage() {
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 8 }}>
-                      <Button variant="outline" onClick={() => handlePreview(qr)}>
+                      <Button
+                        variant="outline"
+                        aria-label={`Preview SVG for QR code ${qr.label}`}
+                        onClick={() => handlePreview(qr)}
+                      >
                         Preview SVG
                       </Button>
                       <Button
                         variant="outline"
+                        aria-label={`${qr.is_active ? 'Pause' : 'Activate'} QR code ${qr.label}`}
                         onClick={async () => {
                           if (!accessToken || !activeOrganization) return;
-                          await publishingApi.toggleQrCode(
-                            accessToken,
-                            activeOrganization.id,
-                            restaurantId,
-                            qr.id,
-                            !qr.is_active,
-                          );
-                          await loadQrCodes();
+                          setError(null);
+                          try {
+                            await publishingApi.toggleQrCode(
+                              accessToken,
+                              activeOrganization.id,
+                              restaurantId,
+                              qr.id,
+                              !qr.is_active,
+                            );
+                            await loadQrCodes();
+                          } catch (err) {
+                            setError(
+                              err instanceof Error ? err.message : 'Unable to update QR code.',
+                            );
+                          }
                         }}
                       >
                         {qr.is_active ? 'Pause' : 'Activate'}
                       </Button>
                       <Button
                         variant="outline"
+                        aria-label={`Delete QR code ${qr.label}`}
                         onClick={async () => {
                           if (!accessToken || !activeOrganization) return;
-                          await publishingApi.deleteQrCode(
-                            accessToken,
-                            activeOrganization.id,
-                            restaurantId,
-                            qr.id,
-                          );
-                          await loadQrCodes();
+                          setError(null);
+                          try {
+                            await publishingApi.deleteQrCode(
+                              accessToken,
+                              activeOrganization.id,
+                              restaurantId,
+                              qr.id,
+                            );
+                            await loadQrCodes();
+                          } catch (err) {
+                            setError(
+                              err instanceof Error ? err.message : 'Unable to delete QR code.',
+                            );
+                          }
                         }}
                       >
                         Delete

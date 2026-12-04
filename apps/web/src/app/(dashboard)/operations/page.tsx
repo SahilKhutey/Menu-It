@@ -219,16 +219,23 @@ export default function LiveOperationsPage() {
                     <Button
                       onClick={async () => {
                         if (!accessToken || !activeOrganization) return;
-                        await tableOpsApi.changeTableStatus(
-                          accessToken,
-                          activeOrganization.id,
-                          selectedTable.id,
-                          'AVAILABLE',
-                          selectedTable.version,
-                          'Cleaning confirmed',
-                        );
-                        await loadSnapshot();
-                        setSelectedTable(null);
+                        setError(null);
+                        try {
+                          await tableOpsApi.changeTableStatus(
+                            accessToken,
+                            activeOrganization.id,
+                            selectedTable.id,
+                            'AVAILABLE',
+                            selectedTable.version,
+                            'Cleaning confirmed',
+                          );
+                          await loadSnapshot();
+                          setSelectedTable(null);
+                        } catch (err) {
+                          setError(
+                            err instanceof Error ? err.message : 'Unable to update table status.',
+                          );
+                        }
                       }}
                     >
                       Mark Available
@@ -239,16 +246,21 @@ export default function LiveOperationsPage() {
                       variant="outline"
                       onClick={async () => {
                         if (!accessToken || !activeOrganization) return;
-                        await tableOpsApi.changeTableStatus(
-                          accessToken,
-                          activeOrganization.id,
-                          selectedTable.id,
-                          'HELD',
-                          selectedTable.version,
-                          'Staff hold',
-                        );
-                        await loadSnapshot();
-                        setSelectedTable(null);
+                        setError(null);
+                        try {
+                          await tableOpsApi.changeTableStatus(
+                            accessToken,
+                            activeOrganization.id,
+                            selectedTable.id,
+                            'HELD',
+                            selectedTable.version,
+                            'Staff hold',
+                          );
+                          await loadSnapshot();
+                          setSelectedTable(null);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Unable to hold table.');
+                        }
                       }}
                     >
                       Hold Table
@@ -258,16 +270,21 @@ export default function LiveOperationsPage() {
                     variant="outline"
                     onClick={async () => {
                       if (!accessToken || !activeOrganization) return;
-                      const res = await tableOpsApi.assignTableQr(
-                        accessToken,
-                        activeOrganization.id,
-                        selectedTable.id,
-                      );
-                      notify({
-                        title: 'Table QR assigned',
-                        description: res.data.public_url,
-                        variant: 'success',
-                      });
+                      setError(null);
+                      try {
+                        const res = await tableOpsApi.assignTableQr(
+                          accessToken,
+                          activeOrganization.id,
+                          selectedTable.id,
+                        );
+                        notify({
+                          title: 'Table QR assigned',
+                          description: res.data.public_url,
+                          variant: 'success',
+                        });
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : 'Unable to assign table QR.');
+                      }
                     }}
                   >
                     Generate / Refresh QR
@@ -327,15 +344,23 @@ export default function LiveOperationsPage() {
                     </div>
                     <Button
                       variant="outline"
+                      aria-label={`Complete session ${sess.session_reference}`}
                       onClick={async () => {
                         if (!accessToken || !activeOrganization) return;
-                        await tableOpsApi.completeSession(
-                          accessToken,
-                          activeOrganization.id,
-                          sess.id,
-                        );
-                        notify({ title: 'Session completed', variant: 'success' });
-                        await loadSnapshot();
+                        setError(null);
+                        try {
+                          await tableOpsApi.completeSession(
+                            accessToken,
+                            activeOrganization.id,
+                            sess.id,
+                          );
+                          notify({ title: 'Session completed', variant: 'success' });
+                          await loadSnapshot();
+                        } catch (err) {
+                          setError(
+                            err instanceof Error ? err.message : 'Unable to complete session.',
+                          );
+                        }
                       }}
                     >
                       Complete Session

@@ -62,3 +62,7 @@
 - Wired `/restaurants` (`apps/web/src/app/(public)/restaurants/page.tsx`) to live `GET /api/v1/public/sitemap/restaurants` with `<h1>` heading and storefront links (`05ecd95`), and fixed heading hierarchy in `/orders/[orderId]` (`05ecd95`).
 - Upgraded `/about` (`apps/web/src/app/(public)/about/page.tsx`) with `<h1>` heading and capabilities overview (`f8c53a9`).
 - Replaced `/products` and `/tables` placeholder stubs with active module hubs (`8ec7e35`), and expanded `/settings` (`apps/web/src/app/(dashboard)/settings/page.tsx`) to link to Profile, Security, Roles, Organizations, and Onboarding.
+
+### Final MVP Accessibility & Operational Resilience Hardening
+- Upgraded `/account` (`PublicLayout`, `<Alert>`, labelled token input), `/platform-admin` (`<SkipLink />`, `<main id="main-content">`, `Sign in` recovery link), `/analytics` & `/customers` (ARIA `tablist`/`tab`/`tabpanel`, `<h2>` hierarchy, labelled inputs, error alerts), `/kitchen` (ticket/item-scoped `aria-label` buttons, `<LiveRegion />`, `runKitchenAction` error handling), `/orders`, `/finance`, `/billing`, `/publishing/qr-codes`, and `/operations` (action `try/catch` alerts and contextual `aria-label`s).
+- Added automated storefront unit test suite (`apps/web/tests/unit/public-storefront.test.tsx`).

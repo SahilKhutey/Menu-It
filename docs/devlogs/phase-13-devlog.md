@@ -31,3 +31,6 @@ Key verified outcomes on `develop`:
 
 ### MVP Storefront, Dashboard Hubs & Settings Polish
 - Completed customer restaurant discovery (`/restaurants`), `/about` heading structure, `/products` and `/tables` operational hubs, and `/settings` navigation links across the active `apps/web` MVP.
+
+### Final MVP Accessibility & Operational Resilience Hardening
+- Hardened customer account, platform admin, analytics, CRM, KDS, live orders, finance, billing, QR publishing, and table operations screens with consistent ARIA roles, error alerts, contextual button labels, and automated Vitest storefront coverage.
