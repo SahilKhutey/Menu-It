@@ -157,17 +157,25 @@ export default function RestaurantFinancePage() {
                       {p.status === 'succeeded' && (
                         <Button
                           variant="outline"
+                          aria-label={`Request refund for payment ${fmt(p.amount_minor, p.currency_code)}`}
                           onClick={async () => {
                             if (!accessToken || !activeOrganization) return;
-                            await paymentsApi.requestRefund(
-                              accessToken,
-                              activeOrganization.id,
-                              p.id,
-                              p.captured_amount_minor,
-                              'Merchant refund',
-                            );
-                            notify({ title: 'Refund requested', variant: 'info' });
-                            await loadFinance();
+                            setError(null);
+                            try {
+                              await paymentsApi.requestRefund(
+                                accessToken,
+                                activeOrganization.id,
+                                p.id,
+                                p.captured_amount_minor,
+                                'Merchant refund',
+                              );
+                              notify({ title: 'Refund requested', variant: 'info' });
+                              await loadFinance();
+                            } catch (err) {
+                              setError(
+                                err instanceof Error ? err.message : 'Unable to request refund.',
+                              );
+                            }
                           }}
                         >
                           Request Refund
@@ -211,15 +219,23 @@ export default function RestaurantFinancePage() {
                       </Badge>
                       {r.status === 'requested' && (
                         <Button
+                          aria-label={`Approve refund ${fmt(r.amount_minor, r.currency_code)}`}
                           onClick={async () => {
                             if (!accessToken || !activeOrganization) return;
-                            await paymentsApi.approveRefund(
-                              accessToken,
-                              activeOrganization.id,
-                              r.id,
-                            );
-                            notify({ title: 'Refund approved & processed', variant: 'success' });
-                            await loadFinance();
+                            setError(null);
+                            try {
+                              await paymentsApi.approveRefund(
+                                accessToken,
+                                activeOrganization.id,
+                                r.id,
+                              );
+                              notify({ title: 'Refund approved & processed', variant: 'success' });
+                              await loadFinance();
+                            } catch (err) {
+                              setError(
+                                err instanceof Error ? err.message : 'Unable to approve refund.',
+                              );
+                            }
                           }}
                         >
                           Approve

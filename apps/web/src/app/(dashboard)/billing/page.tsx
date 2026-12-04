@@ -83,9 +83,16 @@ export default function SaaSBillingPage() {
                     variant="outline"
                     onClick={async () => {
                       if (!accessToken || !activeOrganization) return;
-                      await paymentsApi.cancelSubscription(accessToken, activeOrganization.id);
-                      notify({ title: 'Subscription cancelled', variant: 'info' });
-                      await loadBilling();
+                      setError(null);
+                      try {
+                        await paymentsApi.cancelSubscription(accessToken, activeOrganization.id);
+                        notify({ title: 'Subscription cancelled', variant: 'info' });
+                        await loadBilling();
+                      } catch (err) {
+                        setError(
+                          err instanceof Error ? err.message : 'Unable to cancel subscription.',
+                        );
+                      }
                     }}
                   >
                     Cancel Subscription
@@ -122,13 +129,20 @@ export default function SaaSBillingPage() {
                   <Button
                     onClick={async () => {
                       if (!accessToken || !activeOrganization) return;
-                      await paymentsApi.subscribe(
-                        accessToken,
-                        activeOrganization.id,
-                        plan.plan_code,
-                      );
-                      notify({ title: `Subscribed to ${plan.name}`, variant: 'success' });
-                      await loadBilling();
+                      setError(null);
+                      try {
+                        await paymentsApi.subscribe(
+                          accessToken,
+                          activeOrganization.id,
+                          plan.plan_code,
+                        );
+                        notify({ title: `Subscribed to ${plan.name}`, variant: 'success' });
+                        await loadBilling();
+                      } catch (err) {
+                        setError(
+                          err instanceof Error ? err.message : 'Unable to update subscription.',
+                        );
+                      }
                     }}
                   >
                     Select {plan.name}

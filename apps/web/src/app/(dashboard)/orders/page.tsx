@@ -174,6 +174,7 @@ export default function RestaurantOrdersBoardPage() {
                       {(NEXT_ACTIONS[order.order_status] ?? []).map((act) => (
                         <Button
                           key={act.action}
+                          aria-label={`${act.label} order ${order.order_number}`}
                           variant={
                             act.action === 'reject' || act.action === 'cancel'
                               ? 'outline'
