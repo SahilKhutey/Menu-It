@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Badge, Button, Card, EmptyState, Input } from '@menu-it/ui';
+import { Alert, Badge, Button, Card, EmptyState, Input } from '@menu-it/ui';
 import { PageContainer } from '@/components/shell';
 import { useActiveOrganization } from '@/hooks/useActiveOrganization';
 import {
@@ -28,6 +28,7 @@ export default function CustomersModulePage() {
   const [promoCode, setPromoCode] = useState('');
   const [promoTitle, setPromoTitle] = useState('');
   const [promoValue, setPromoValue] = useState('1000');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!restaurantId) return;
@@ -69,15 +70,20 @@ export default function CustomersModulePage() {
 
   async function handleCreatePromo() {
     if (!restaurantId || !promoCode.trim() || !promoTitle.trim()) return;
-    const created = await customerExperienceApi.createPromotion(restaurantId, {
-      code: promoCode.trim().toUpperCase(),
-      title: promoTitle.trim(),
-      discount_type: 'PERCENTAGE',
-      discount_value: Number(promoValue) || 1000,
-    });
-    setPromotions((prev) => [created, ...prev]);
-    setPromoCode('');
-    setPromoTitle('');
+    setActionError(null);
+    try {
+      const created = await customerExperienceApi.createPromotion(restaurantId, {
+        code: promoCode.trim().toUpperCase(),
+        title: promoTitle.trim(),
+        discount_type: 'PERCENTAGE',
+        discount_value: Number(promoValue) || 1000,
+      });
+      setPromotions((prev) => [created, ...prev]);
+      setPromoCode('');
+      setPromoTitle('');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to create promotion.');
+    }
   }
 
   return (
@@ -110,10 +116,18 @@ export default function CustomersModulePage() {
         </Card>
       </div>
 
-      <div className="mt-6 flex flex-wrap gap-2">
+      {actionError && (
+        <div className="mt-4">
+          <Alert variant="destructive">{actionError}</Alert>
+        </div>
+      )}
+
+      <div className="mt-6 flex flex-wrap gap-2" role="tablist" aria-label="Customer sections">
         {(['directory', 'reviews', 'loyalty', 'promotions', 'support'] as TabKey[]).map((key) => (
           <Button
             key={key}
+            role="tab"
+            aria-selected={tab === key}
             variant={tab === key ? 'primary' : 'secondary'}
             onClick={() => setTab(key)}
           >
@@ -122,7 +136,7 @@ export default function CustomersModulePage() {
         ))}
       </div>
 
-      <div className="mt-6">
+      <div className="mt-6" role="tabpanel">
         {tab === 'directory' && (
           <Card className="p-4">
             {customers.length === 0 ? (
@@ -174,7 +188,7 @@ export default function CustomersModulePage() {
 
         {tab === 'loyalty' && (
           <Card className="p-4">
-            <h3 className="text-base font-semibold">{loyalty?.name ?? 'Rewards Club'}</h3>
+            <h2 className="text-base font-semibold">{loyalty?.name ?? 'Rewards Club'}</h2>
             <p className="mt-1 text-sm text-slate-500">
               Status: {loyalty?.is_active ? 'Active' : 'Inactive'} · Min redeem:{' '}
               {loyalty?.min_redeem_points ?? 50} pts
@@ -184,18 +198,21 @@ export default function CustomersModulePage() {
 
         {tab === 'promotions' && (
           <Card className="space-y-4 p-4">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-end gap-2">
               <Input
+                label="Coupon code"
                 placeholder="Code (e.g. WELCOME10)"
                 value={promoCode}
                 onChange={(e) => setPromoCode(e.target.value)}
               />
               <Input
+                label="Campaign title"
                 placeholder="Campaign title"
                 value={promoTitle}
                 onChange={(e) => setPromoTitle(e.target.value)}
               />
               <Input
+                label="Discount (basis points)"
                 placeholder="Bps (1000 = 10%)"
                 value={promoValue}
                 onChange={(e) => setPromoValue(e.target.value)}

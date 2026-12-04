@@ -11,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
   EmptyState,
+  LiveRegion,
   Select,
   Stack,
 } from '@menu-it/ui';
@@ -43,6 +44,7 @@ export default function KitchenDisplayPage() {
   const [stations, setStations] = useState<KitchenStationDTO[]>([]);
   const [dashboard, setDashboard] = useState<KitchenDashboardDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState('');
 
   useEffect(() => {
     if (!branchId && availableBranches.length > 0) {
@@ -69,6 +71,20 @@ export default function KitchenDisplayPage() {
       setError(err instanceof Error ? err.message : 'Unable to load kitchen display.');
     }
   }, [accessToken, activeOrganization, branchId, stationId]);
+
+  const runKitchenAction = useCallback(
+    async (action: () => Promise<void>, successAnnouncement: string) => {
+      setError(null);
+      try {
+        await action();
+        setAnnouncement(successAnnouncement);
+        await loadDashboard();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to update kitchen ticket.');
+      }
+    },
+    [loadDashboard],
+  );
 
   useEffect(() => {
     void loadDashboard();
@@ -213,16 +229,22 @@ export default function KitchenDisplayPage() {
                             {item.status === 'queued' && (
                               <Button
                                 variant="outline"
-                                onClick={async () => {
+                                aria-label={`Start ${item.product_name} on ticket ${ticket.ticket_number}`}
+                                onClick={() => {
                                   if (!accessToken || !activeOrganization) return;
-                                  await kitchenApi.itemAction(
-                                    accessToken,
-                                    activeOrganization.id,
-                                    item.id,
-                                    'start',
-                                    item.version,
+                                  void runKitchenAction(
+                                    () =>
+                                      kitchenApi
+                                        .itemAction(
+                                          accessToken,
+                                          activeOrganization.id,
+                                          item.id,
+                                          'start',
+                                          item.version,
+                                        )
+                                        .then(() => undefined),
+                                    `Started ${item.product_name} on ticket ${ticket.ticket_number}.`,
                                   );
-                                  await loadDashboard();
                                 }}
                               >
                                 Start
@@ -230,16 +252,22 @@ export default function KitchenDisplayPage() {
                             )}
                             {item.status === 'preparing' && (
                               <Button
-                                onClick={async () => {
+                                aria-label={`Mark ${item.product_name} ready on ticket ${ticket.ticket_number}`}
+                                onClick={() => {
                                   if (!accessToken || !activeOrganization) return;
-                                  await kitchenApi.itemAction(
-                                    accessToken,
-                                    activeOrganization.id,
-                                    item.id,
-                                    'ready',
-                                    item.version,
+                                  void runKitchenAction(
+                                    () =>
+                                      kitchenApi
+                                        .itemAction(
+                                          accessToken,
+                                          activeOrganization.id,
+                                          item.id,
+                                          'ready',
+                                          item.version,
+                                        )
+                                        .then(() => undefined),
+                                    `Marked ${item.product_name} ready on ticket ${ticket.ticket_number}.`,
                                   );
-                                  await loadDashboard();
                                 }}
                               >
                                 Ready
@@ -254,16 +282,22 @@ export default function KitchenDisplayPage() {
                       {ticket.status === 'queued' && (
                         <Button
                           variant="outline"
-                          onClick={async () => {
+                          aria-label={`Acknowledge ticket ${ticket.ticket_number}`}
+                          onClick={() => {
                             if (!accessToken || !activeOrganization) return;
-                            await kitchenApi.ticketAction(
-                              accessToken,
-                              activeOrganization.id,
-                              ticket.id,
-                              'acknowledge',
-                              ticket.version,
+                            void runKitchenAction(
+                              () =>
+                                kitchenApi
+                                  .ticketAction(
+                                    accessToken,
+                                    activeOrganization.id,
+                                    ticket.id,
+                                    'acknowledge',
+                                    ticket.version,
+                                  )
+                                  .then(() => undefined),
+                              `Ticket ${ticket.ticket_number} acknowledged.`,
                             );
-                            await loadDashboard();
                           }}
                         >
                           Acknowledge
@@ -271,16 +305,22 @@ export default function KitchenDisplayPage() {
                       )}
                       {ticket.status === 'acknowledged' && (
                         <Button
-                          onClick={async () => {
+                          aria-label={`Start ticket ${ticket.ticket_number}`}
+                          onClick={() => {
                             if (!accessToken || !activeOrganization) return;
-                            await kitchenApi.ticketAction(
-                              accessToken,
-                              activeOrganization.id,
-                              ticket.id,
-                              'start',
-                              ticket.version,
+                            void runKitchenAction(
+                              () =>
+                                kitchenApi
+                                  .ticketAction(
+                                    accessToken,
+                                    activeOrganization.id,
+                                    ticket.id,
+                                    'start',
+                                    ticket.version,
+                                  )
+                                  .then(() => undefined),
+                              `Ticket ${ticket.ticket_number} preparation started.`,
                             );
-                            await loadDashboard();
                           }}
                         >
                           Start Ticket
@@ -289,16 +329,18 @@ export default function KitchenDisplayPage() {
                       {ticket.priority !== 'urgent' && ticket.status !== 'handed_over' && (
                         <Button
                           variant="outline"
-                          onClick={async () => {
+                          aria-label={`Escalate ticket ${ticket.ticket_number} to urgent`}
+                          onClick={() => {
                             if (!accessToken || !activeOrganization) return;
-                            await kitchenApi.setPriority(
-                              accessToken,
-                              activeOrganization.id,
-                              ticket.id,
-                              'urgent',
-                            );
-                            notify({ title: 'Ticket escalated to URGENT', variant: 'info' });
-                            await loadDashboard();
+                            void runKitchenAction(async () => {
+                              await kitchenApi.setPriority(
+                                accessToken,
+                                activeOrganization.id,
+                                ticket.id,
+                                'urgent',
+                              );
+                              notify({ title: 'Ticket escalated to URGENT', variant: 'info' });
+                            }, `Ticket ${ticket.ticket_number} escalated to urgent.`);
                           }}
                         >
                           Escalate
@@ -306,17 +348,19 @@ export default function KitchenDisplayPage() {
                       )}
                       {ticket.status === 'ready' && (
                         <Button
-                          onClick={async () => {
+                          aria-label={`Complete ${handoffChannel(ticket.fulfillment_type)} for ticket ${ticket.ticket_number}`}
+                          onClick={() => {
                             if (!accessToken || !activeOrganization) return;
                             const ch = handoffChannel(ticket.fulfillment_type);
-                            await kitchenApi.handoffOrder(
-                              accessToken,
-                              activeOrganization.id,
-                              ticket.order_id,
-                              ch,
-                            );
-                            notify({ title: `Order ${ch} handoff complete`, variant: 'success' });
-                            await loadDashboard();
+                            void runKitchenAction(async () => {
+                              await kitchenApi.handoffOrder(
+                                accessToken,
+                                activeOrganization.id,
+                                ticket.order_id,
+                                ch,
+                              );
+                              notify({ title: `Order ${ch} handoff complete`, variant: 'success' });
+                            }, `Ticket ${ticket.ticket_number} handed over.`);
                           }}
                         >
                           Complete {handoffChannel(ticket.fulfillment_type)}
@@ -329,6 +373,7 @@ export default function KitchenDisplayPage() {
             ))}
           </div>
         )}
+        <LiveRegion message={announcement} />
       </Stack>
     </PageContainer>
   );
