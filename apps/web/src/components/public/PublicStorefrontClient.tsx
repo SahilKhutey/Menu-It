@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   Badge,
   Card,
   CardContent,
@@ -843,17 +844,24 @@ export function PublicStorefrontClient({
                         aria-label={`Decrease quantity of ${item.product_name}`}
                         disabled={item.quantity <= 1}
                         onClick={async () => {
-                          const nextQty = item.quantity - 1;
-                          const updated = await orderingApi.updateCartItem(
-                            cart.id,
-                            item.id,
-                            guestToken,
-                            nextQty,
-                          );
-                          setCart(updated.data);
-                          setCartAnnouncement(
-                            formatCartAnnouncement('updated', item.product_name, nextQty),
-                          );
+                          setCartMessage(null);
+                          try {
+                            const nextQty = item.quantity - 1;
+                            const updated = await orderingApi.updateCartItem(
+                              cart.id,
+                              item.id,
+                              guestToken,
+                              nextQty,
+                            );
+                            setCart(updated.data);
+                            setCartAnnouncement(
+                              formatCartAnnouncement('updated', item.product_name, nextQty),
+                            );
+                          } catch (err) {
+                            setCartMessage(
+                              err instanceof Error ? err.message : 'Unable to update quantity.',
+                            );
+                          }
                         }}
                         style={{
                           minWidth: 32,
@@ -876,17 +884,24 @@ export function PublicStorefrontClient({
                         type="button"
                         aria-label={`Increase quantity of ${item.product_name}`}
                         onClick={async () => {
-                          const nextQty = item.quantity + 1;
-                          const updated = await orderingApi.updateCartItem(
-                            cart.id,
-                            item.id,
-                            guestToken,
-                            nextQty,
-                          );
-                          setCart(updated.data);
-                          setCartAnnouncement(
-                            formatCartAnnouncement('updated', item.product_name, nextQty),
-                          );
+                          setCartMessage(null);
+                          try {
+                            const nextQty = item.quantity + 1;
+                            const updated = await orderingApi.updateCartItem(
+                              cart.id,
+                              item.id,
+                              guestToken,
+                              nextQty,
+                            );
+                            setCart(updated.data);
+                            setCartAnnouncement(
+                              formatCartAnnouncement('updated', item.product_name, nextQty),
+                            );
+                          } catch (err) {
+                            setCartMessage(
+                              err instanceof Error ? err.message : 'Unable to update quantity.',
+                            );
+                          }
                         }}
                         style={{
                           minWidth: 32,
@@ -903,13 +918,22 @@ export function PublicStorefrontClient({
                         type="button"
                         aria-label={`Remove ${item.product_name} from cart`}
                         onClick={async () => {
-                          const updated = await orderingApi.removeCartItem(
-                            cart.id,
-                            item.id,
-                            guestToken,
-                          );
-                          setCart(updated.data);
-                          setCartAnnouncement(formatCartAnnouncement('removed', item.product_name));
+                          setCartMessage(null);
+                          try {
+                            const updated = await orderingApi.removeCartItem(
+                              cart.id,
+                              item.id,
+                              guestToken,
+                            );
+                            setCart(updated.data);
+                            setCartAnnouncement(
+                              formatCartAnnouncement('removed', item.product_name),
+                            );
+                          } catch (err) {
+                            setCartMessage(
+                              err instanceof Error ? err.message : 'Unable to remove item.',
+                            );
+                          }
                         }}
                         style={{
                           border: '1px solid var(--border)',
@@ -944,11 +968,13 @@ export function PublicStorefrontClient({
                     border: '1px solid var(--border)',
                   }}
                 />
+                {cartMessage && <Alert variant="destructive">{cartMessage}</Alert>}
                 <button
                   type="button"
                   disabled={checkoutBusy || cart.items.length === 0}
                   onClick={async () => {
                     setCheckoutBusy(true);
+                    setCartMessage(null);
                     try {
                       const idemKey = crypto.randomUUID();
                       const res = await orderingApi.submitCheckout(idemKey, guestToken, {

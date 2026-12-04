@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import {
   Badge,
   Card,
@@ -18,7 +19,15 @@ export default function AdminHomePage() {
           <strong>Menu-It</strong>
           <span> / Platform Administration</span>
         </div>
-        <Badge variant="outline">DEVELOPMENT</Badge>
+        <nav
+          aria-label="Admin sections"
+          style={{ display: 'flex', alignItems: 'center', gap: '16px' }}
+        >
+          <Link href="/organizations">Organizations</Link>
+          <Link href="/restaurants">Restaurants</Link>
+          <Link href="/branches">Branches</Link>
+          <Badge variant="outline">DEVELOPMENT</Badge>
+        </nav>
       </header>
 
       <main id="main-content" tabIndex={-1}>
