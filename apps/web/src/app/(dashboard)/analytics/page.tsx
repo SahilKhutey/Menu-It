@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Badge, Button, Card, EmptyState, Input } from '@menu-it/ui';
+import { Alert, Badge, Button, Card, EmptyState, Input } from '@menu-it/ui';
 import { PageContainer } from '@/components/shell';
 import {
   analyticsAdminApi,
@@ -23,6 +23,7 @@ export default function AnalyticsModulePage() {
   const [exportsList, setExportsList] = useState<ExportJobDTO[]>([]);
   const [hookName, setHookName] = useState('');
   const [hookUrl, setHookUrl] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     Promise.allSettled([
@@ -44,19 +45,29 @@ export default function AnalyticsModulePage() {
 
   async function handleCreateWebhook() {
     if (!hookName.trim() || !hookUrl.trim()) return;
-    const ep = await analyticsAdminApi.createWebhook({
-      name: hookName.trim(),
-      target_url: hookUrl.trim(),
-      events: ['order.completed'],
-    });
-    setWebhooks((prev) => [ep, ...prev]);
-    setHookName('');
-    setHookUrl('');
+    setActionError(null);
+    try {
+      const ep = await analyticsAdminApi.createWebhook({
+        name: hookName.trim(),
+        target_url: hookUrl.trim(),
+        events: ['order.completed'],
+      });
+      setWebhooks((prev) => [ep, ...prev]);
+      setHookName('');
+      setHookUrl('');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to create webhook endpoint.');
+    }
   }
 
   async function handleExportCsv() {
-    const job = await analyticsAdminApi.createExport('DAILY_SALES', 'CSV');
-    setExportsList((prev) => [job, ...prev]);
+    setActionError(null);
+    try {
+      const job = await analyticsAdminApi.createExport('DAILY_SALES', 'CSV');
+      setExportsList((prev) => [job, ...prev]);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to create sales export.');
+    }
   }
 
   return (
@@ -85,10 +96,18 @@ export default function AnalyticsModulePage() {
         </Card>
       </div>
 
-      <div className="mt-6 flex flex-wrap gap-2">
+      {actionError && (
+        <div className="mt-4">
+          <Alert variant="destructive">{actionError}</Alert>
+        </div>
+      )}
+
+      <div className="mt-6 flex flex-wrap gap-2" role="tablist" aria-label="Analytics sections">
         {(['overview', 'products', 'branches', 'webhooks', 'exports'] as TabKey[]).map((key) => (
           <Button
             key={key}
+            role="tab"
+            aria-selected={tab === key}
             variant={tab === key ? 'primary' : 'secondary'}
             onClick={() => setTab(key)}
           >
@@ -97,10 +116,10 @@ export default function AnalyticsModulePage() {
         ))}
       </div>
 
-      <div className="mt-6">
+      <div className="mt-6" role="tabpanel">
         {tab === 'overview' && (
           <Card className="p-4">
-            <h3 className="mb-3 text-base font-semibold">Sales Summary by Currency</h3>
+            <h2 className="mb-3 text-base font-semibold">Sales Summary by Currency</h2>
             {currencyEntries.length === 0 ? (
               <EmptyState
                 title="No completed orders in period"
@@ -171,13 +190,15 @@ export default function AnalyticsModulePage() {
 
         {tab === 'webhooks' && (
           <Card className="space-y-4 p-4">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-end gap-2">
               <Input
+                label="Endpoint name"
                 placeholder="Endpoint name"
                 value={hookName}
                 onChange={(e) => setHookName(e.target.value)}
               />
               <Input
+                label="Target URL"
                 placeholder="https://example.com/webhooks/menu-it"
                 value={hookUrl}
                 onChange={(e) => setHookUrl(e.target.value)}
