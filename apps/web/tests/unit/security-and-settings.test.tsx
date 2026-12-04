@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import AccountSecurityPage from '@/app/(dashboard)/settings/profile/security/page';
 import OrganizationMembersPage from '@/app/dashboard/organizations/[organizationId]/members/page';
+import PlatformAdminPage from '@/app/platform-admin/page';
+import { analyticsAdminApi } from '@/lib/api/analytics-admin';
 import { AuthProvider } from '@/providers/AuthProvider';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { authService } from '@/services/auth.service';
@@ -111,5 +113,38 @@ describe('Security & Organization Members Hardening', () => {
 
     expect(screen.getByLabelText('Member role')).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toContain('Organization access denied');
+  });
+
+  it('exposes contextual tenant labels and error alerts on PlatformAdminPage', async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(analyticsAdminApi, 'getPlatformOverview').mockResolvedValue({
+      total_tenants: 1,
+      active_tenants: 1,
+      active_subscriptions: 1,
+      open_incidents: 0,
+    });
+    vi.spyOn(analyticsAdminApi, 'listPlatformTenants').mockResolvedValue([
+      { id: 't-1', name: 'Alpha Group', slug: 'alpha-group', status: 'active' },
+    ]);
+    vi.spyOn(analyticsAdminApi, 'listIncidents').mockResolvedValue([]);
+    vi.spyOn(analyticsAdminApi, 'listPlatformAudit').mockResolvedValue([]);
+    vi.spyOn(analyticsAdminApi, 'suspendTenant').mockRejectedValue(
+      new Error('Insufficient platform role'),
+    );
+
+    render(<PlatformAdminPage />);
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const suspendBtn = screen.getByRole('button', { name: 'Suspend tenant Alpha Group' });
+    expect(suspendBtn).toBeTruthy();
+
+    await user.click(suspendBtn);
+
+    expect(screen.getByRole('alert').textContent).toContain('Insufficient platform role');
   });
 });

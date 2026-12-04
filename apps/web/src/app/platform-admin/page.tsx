@@ -1,8 +1,21 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Badge, Button, Card, EmptyState, SkipLink } from '@menu-it/ui';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Container,
+  EmptyState,
+  Grid,
+  SkipLink,
+  Stack,
+} from '@menu-it/ui';
 import { analyticsAdminApi } from '@/lib/api/analytics-admin';
 
 export default function PlatformAdminPage() {
@@ -11,37 +24,72 @@ export default function PlatformAdminPage() {
   const [incidents, setIncidents] = useState<Array<Record<string, unknown>>>([]);
   const [auditEvents, setAuditEvents] = useState<Array<Record<string, unknown>>>([]);
   const [authError, setAuthError] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [busyTenantId, setBusyTenantId] = useState<string | null>(null);
 
-  useEffect(() => {
-    Promise.allSettled([
+  const loadPlatformData = useCallback(async () => {
+    const [ov, tn, inc, aud] = await Promise.allSettled([
       analyticsAdminApi.getPlatformOverview(),
       analyticsAdminApi.listPlatformTenants(),
       analyticsAdminApi.listIncidents(),
       analyticsAdminApi.listPlatformAudit(),
-    ]).then(([ov, tn, inc, aud]) => {
-      if (ov.status === 'fulfilled') setOverview(ov.value);
-      else setAuthError(true);
-      if (tn.status === 'fulfilled') setTenants(tn.value);
-      if (inc.status === 'fulfilled') setIncidents(inc.value);
-      if (aud.status === 'fulfilled') setAuditEvents(aud.value);
-    });
+    ]);
+    if (ov.status === 'fulfilled') setOverview(ov.value);
+    else setAuthError(true);
+    if (tn.status === 'fulfilled') setTenants(tn.value);
+    if (inc.status === 'fulfilled') setIncidents(inc.value);
+    if (aud.status === 'fulfilled') setAuditEvents(aud.value);
   }, []);
+
+  useEffect(() => {
+    void loadPlatformData();
+  }, [loadPlatformData]);
+
+  async function handleTenantAction(
+    tenantId: string,
+    tenantName: string,
+    action: 'suspend' | 'reactivate',
+  ) {
+    if (busyTenantId) return;
+    setActionError(null);
+    setStatusMessage(null);
+    setBusyTenantId(tenantId);
+    try {
+      if (action === 'suspend') {
+        await analyticsAdminApi.suspendTenant(tenantId, 'Administrative review');
+        setStatusMessage(`Suspended tenant ${tenantName}.`);
+      } else {
+        await analyticsAdminApi.reactivateTenant(tenantId, 'Review cleared');
+        setStatusMessage(`Reactivated tenant ${tenantName}.`);
+      }
+      await loadPlatformData();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : `Unable to ${action} tenant ${tenantName}.`,
+      );
+    } finally {
+      setBusyTenantId(null);
+    }
+  }
 
   if (authError) {
     return (
       <>
         <SkipLink />
-        <main id="main-content" tabIndex={-1} className="mx-auto max-w-5xl p-6">
-          <h1 className="mb-4 text-2xl font-bold">Menu-It Platform Control Center</h1>
-          <EmptyState
-            title="Platform Admin Access Required"
-            description="Sign in with an active PlatformMembership role to access the Menu-It Control Center."
-            action={
-              <Link href="/login" className="primary-button">
-                Sign in
-              </Link>
-            }
-          />
+        <main id="main-content" tabIndex={-1}>
+          <Container size="lg" style={{ padding: '24px' }}>
+            <h1 style={{ margin: '0 0 16px' }}>Menu-It Platform Control Center</h1>
+            <EmptyState
+              title="Platform Admin Access Required"
+              description="Sign in with an active PlatformMembership role to access the Menu-It Control Center."
+              action={
+                <Link href="/login" className="primary-button">
+                  Sign in
+                </Link>
+              }
+            />
+          </Container>
         </main>
       </>
     );
@@ -50,99 +98,225 @@ export default function PlatformAdminPage() {
   return (
     <>
       <SkipLink />
-      <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl space-y-6 p-6">
-        <div>
-          <h1 className="text-2xl font-bold">Menu-It Platform Control Center</h1>
-          <p className="text-sm text-slate-600">
-            Centralized tenant lifecycle, subscription oversight, platform incidents, and security
-            audit.
-          </p>
-        </div>
+      <main id="main-content" tabIndex={-1}>
+        <Container size="lg" style={{ padding: '24px' }}>
+          <Stack gap="lg">
+            <div>
+              <h1 style={{ margin: '0 0 6px' }}>Menu-It Platform Control Center</h1>
+              <p
+                style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--muted-foreground)' }}
+              >
+                Centralized tenant lifecycle, subscription oversight, platform incidents, and
+                security audit.
+              </p>
+            </div>
 
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          <Card className="p-4">
-            <div className="text-xs text-slate-500">Total Tenants</div>
-            <div className="mt-1 text-2xl font-semibold">{overview?.total_tenants ?? 0}</div>
-          </Card>
-          <Card className="p-4">
-            <div className="text-xs text-slate-500">Active Tenants</div>
-            <div className="mt-1 text-2xl font-semibold">{overview?.active_tenants ?? 0}</div>
-          </Card>
-          <Card className="p-4">
-            <div className="text-xs text-slate-500">Active Subscriptions</div>
-            <div className="mt-1 text-2xl font-semibold">{overview?.active_subscriptions ?? 0}</div>
-          </Card>
-          <Card className="p-4">
-            <div className="text-xs text-slate-500">Open Incidents</div>
-            <div className="mt-1 text-2xl font-semibold">{overview?.open_incidents ?? 0}</div>
-          </Card>
-        </div>
+            {actionError && <Alert variant="destructive">{actionError}</Alert>}
+            {statusMessage && <Alert variant="success">{statusMessage}</Alert>}
 
-        <Card className="space-y-3 p-4">
-          <h2 className="text-lg font-semibold">Tenants</h2>
-          <div className="divide-y">
-            {tenants.map((t) => (
-              <div key={String(t.id)} className="flex items-center justify-between py-2">
-                <div>
-                  <div className="font-medium">{String(t.name)}</div>
-                  <div className="text-xs text-slate-500">{String(t.slug)}</div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge>{String(t.status)}</Badge>
-                  {t.status === 'active' ? (
-                    <Button
-                      variant="secondary"
-                      onClick={() =>
-                        analyticsAdminApi.suspendTenant(String(t.id), 'Administrative review')
-                      }
+            <Grid minColumnWidth="200px" gap="md">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Total Tenants</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div style={{ fontSize: '1.5rem', fontWeight: 700 }}>
+                    {overview?.total_tenants ?? 0}
+                  </div>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Active Tenants</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div style={{ fontSize: '1.5rem', fontWeight: 700 }}>
+                    {overview?.active_tenants ?? 0}
+                  </div>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Active Subscriptions</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div style={{ fontSize: '1.5rem', fontWeight: 700 }}>
+                    {overview?.active_subscriptions ?? 0}
+                  </div>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Open Incidents</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div style={{ fontSize: '1.5rem', fontWeight: 700 }}>
+                    {overview?.open_incidents ?? 0}
+                  </div>
+                </CardContent>
+              </Card>
+            </Grid>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Tenants</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {tenants.length === 0 ? (
+                  <p
+                    style={{
+                      margin: 0,
+                      fontSize: 'var(--text-sm)',
+                      color: 'var(--muted-foreground)',
+                    }}
+                  >
+                    No tenants registered.
+                  </p>
+                ) : (
+                  <Stack gap="sm">
+                    {tenants.map((t) => {
+                      const tenantId = String(t.id);
+                      const tenantName = String(t.name);
+                      const isActive = t.status === 'active';
+                      return (
+                        <div
+                          key={tenantId}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '12px',
+                            flexWrap: 'wrap',
+                            padding: '8px 0',
+                            borderBottom: '1px solid var(--border)',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 600 }}>{tenantName}</div>
+                            <div
+                              style={{
+                                fontSize: 'var(--text-xs)',
+                                color: 'var(--muted-foreground)',
+                              }}
+                            >
+                              {String(t.slug)}
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <Badge variant={isActive ? 'success' : 'outline'}>
+                              {String(t.status)}
+                            </Badge>
+                            {isActive ? (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                loading={busyTenantId === tenantId}
+                                disabled={Boolean(busyTenantId)}
+                                aria-label={`Suspend tenant ${tenantName}`}
+                                onClick={() =>
+                                  void handleTenantAction(tenantId, tenantName, 'suspend')
+                                }
+                              >
+                                Suspend
+                              </Button>
+                            ) : (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                loading={busyTenantId === tenantId}
+                                disabled={Boolean(busyTenantId)}
+                                aria-label={`Reactivate tenant ${tenantName}`}
+                                onClick={() =>
+                                  void handleTenantAction(tenantId, tenantName, 'reactivate')
+                                }
+                              >
+                                Reactivate
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </Stack>
+                )}
+              </CardContent>
+            </Card>
+
+            <Grid minColumnWidth="280px" gap="md">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Platform Incidents</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {incidents.length === 0 ? (
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: 'var(--text-sm)',
+                        color: 'var(--muted-foreground)',
+                      }}
                     >
-                      Suspend
-                    </Button>
+                      No active incidents.
+                    </p>
                   ) : (
-                    <Button
-                      variant="secondary"
-                      onClick={() =>
-                        analyticsAdminApi.reactivateTenant(String(t.id), 'Review cleared')
-                      }
-                    >
-                      Reactivate
-                    </Button>
+                    <Stack gap="xs">
+                      {incidents.map((i) => (
+                        <div
+                          key={String(i.id)}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            fontSize: 'var(--text-sm)',
+                          }}
+                        >
+                          <span>{String(i.title)}</span>
+                          <Badge>{String(i.status)}</Badge>
+                        </div>
+                      ))}
+                    </Stack>
                   )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
+                </CardContent>
+              </Card>
 
-        <div className="grid gap-4 md:grid-cols-2">
-          <Card className="space-y-2 p-4">
-            <h2 className="text-lg font-semibold">Platform Incidents</h2>
-            {incidents.length === 0 ? (
-              <p className="text-sm text-slate-500">No active incidents.</p>
-            ) : (
-              incidents.map((i) => (
-                <div key={String(i.id)} className="flex items-center justify-between text-sm">
-                  <span>{String(i.title)}</span>
-                  <Badge>{String(i.status)}</Badge>
-                </div>
-              ))
-            )}
-          </Card>
-
-          <Card className="space-y-2 p-4">
-            <h2 className="text-lg font-semibold">Recent Security Audit</h2>
-            {auditEvents.length === 0 ? (
-              <p className="text-sm text-slate-500">No audit events recorded.</p>
-            ) : (
-              auditEvents.slice(0, 10).map((a) => (
-                <div key={String(a.id)} className="flex items-center justify-between text-sm">
-                  <span>{String(a.action)}</span>
-                  <Badge>{String(a.outcome)}</Badge>
-                </div>
-              ))
-            )}
-          </Card>
-        </div>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Recent Security Audit</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {auditEvents.length === 0 ? (
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: 'var(--text-sm)',
+                        color: 'var(--muted-foreground)',
+                      }}
+                    >
+                      No audit events recorded.
+                    </p>
+                  ) : (
+                    <Stack gap="xs">
+                      {auditEvents.slice(0, 10).map((a) => (
+                        <div
+                          key={String(a.id)}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            fontSize: 'var(--text-sm)',
+                          }}
+                        >
+                          <span>{String(a.action)}</span>
+                          <Badge>{String(a.outcome)}</Badge>
+                        </div>
+                      ))}
+                    </Stack>
+                  )}
+                </CardContent>
+              </Card>
+            </Grid>
+          </Stack>
+        </Container>
       </main>
     </>
   );

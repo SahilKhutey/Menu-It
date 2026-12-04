@@ -6,8 +6,8 @@ const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 for (const route of publicRoutes) {
   test(`WCAG 2.2 AA scan: ${route}`, async ({ page }) => {
-    await page.goto(route, { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('main')).toBeVisible();
+    await page.goto(route, { waitUntil: 'load' });
+    await expect(page.getByRole('main')).toBeVisible();
     await expect(page.locator('h1').first()).toBeVisible();
 
     const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();

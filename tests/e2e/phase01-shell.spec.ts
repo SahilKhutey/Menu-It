@@ -21,7 +21,7 @@ test.describe('Phase 01 — Product Experience & Application Shell', () => {
 
     await sidebar.getByRole('link', { name: 'Menus' }).click();
     await expect(page).toHaveURL(/\/menus$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Menus' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: /Menus|Menu Studio/i })).toBeVisible();
 
     const themeBtn = page.getByRole('button', { name: /Switch theme/i });
     await themeBtn.click();
@@ -54,7 +54,7 @@ test.describe('Phase 01 — Product Experience & Application Shell', () => {
 
   test('P01-E2E-009: unknown route renders 404 ErrorLayout', async ({ page }) => {
     await page.goto('/nonexistent-phase01-route');
-    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'Page not found' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
   });
 });

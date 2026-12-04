@@ -75,3 +75,7 @@ media_uploads/
 
 # Scratch scripts
 scratch/
+
+# Playwright artifacts
+test-results/
+playwright-report/
