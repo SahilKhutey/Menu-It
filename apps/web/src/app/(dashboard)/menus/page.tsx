@@ -79,6 +79,7 @@ export default function MenusStudioPage() {
 
   const handlePublish = async (menuId: string) => {
     if (!accessToken || !activeOrganization) return;
+    setError(null);
     try {
       const res = await menuApi.publishMenu(accessToken, activeOrganization.id, menuId);
       notify({
@@ -87,9 +88,11 @@ export default function MenusStudioPage() {
       });
       await loadMenus();
     } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to publish menu.';
+      setError(message);
       notify({
         title: 'Publish failed',
-        description: err instanceof Error ? err.message : undefined,
+        description: message,
         variant: 'error',
       });
     }
@@ -201,10 +204,18 @@ export default function MenusStudioPage() {
                       /{menu.slug} · {menu.menu_type} · v{menu.version}
                     </span>
                     <div style={{ display: 'flex', gap: '8px' }}>
-                      <Link href={`/menus/${menu.id}`} className="secondary-button">
+                      <Link
+                        href={`/menus/${menu.id}`}
+                        className="secondary-button"
+                        aria-label={`Open editor for ${menu.name}`}
+                      >
                         Open Editor
                       </Link>
-                      <Button size="sm" onClick={() => handlePublish(menu.id)}>
+                      <Button
+                        size="sm"
+                        aria-label={`Publish menu ${menu.name}`}
+                        onClick={() => handlePublish(menu.id)}
+                      >
                         Publish
                       </Button>
                     </div>

@@ -64,6 +64,7 @@ export default function FloorEditorPage() {
   async function handleCreateFloor(e: FormEvent) {
     e.preventDefault();
     if (!accessToken || !activeOrganization || !branchId || !floorName.trim()) return;
+    setError(null);
     try {
       const res = await tableOpsApi.createFloor(accessToken, activeOrganization.id, branchId, {
         name: floorName.trim(),
@@ -74,9 +75,11 @@ export default function FloorEditorPage() {
       notify({ title: 'Floor created', variant: 'success' });
       await loadData();
     } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to create floor.';
+      setError(message);
       notify({
         title: 'Create floor failed',
-        description: err instanceof Error ? err.message : 'Unable to create floor.',
+        description: message,
         variant: 'error',
       });
     }
@@ -85,6 +88,7 @@ export default function FloorEditorPage() {
   async function handleCreateTable(e: FormEvent) {
     e.preventDefault();
     if (!accessToken || !activeOrganization || !branchId || !selectedFloorId) return;
+    setError(null);
     try {
       await tableOpsApi.createTable(accessToken, activeOrganization.id, branchId, {
         floor_id: selectedFloorId,
@@ -100,9 +104,11 @@ export default function FloorEditorPage() {
       notify({ title: 'Table added to floor', variant: 'success' });
       await loadData();
     } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to create table.';
+      setError(message);
       notify({
         title: 'Add table failed',
-        description: err instanceof Error ? err.message : 'Unable to create table.',
+        description: message,
         variant: 'error',
       });
     }
@@ -144,6 +150,11 @@ export default function FloorEditorPage() {
           </Link>
         </div>
 
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login">sign in</Link> to configure floors and tables.
+          </Alert>
+        )}
         {error && <Alert variant="destructive">{error}</Alert>}
 
         <Card>
@@ -169,7 +180,9 @@ export default function FloorEditorPage() {
                 onChange={(e) => setFloorNumber(e.target.value)}
               />
               <div style={{ alignSelf: 'flex-end' }}>
-                <Button type="submit">Add Floor</Button>
+                <Button type="submit" disabled={!accessToken || !branchId}>
+                  Add Floor
+                </Button>
               </div>
             </form>
           </CardContent>
@@ -219,7 +232,9 @@ export default function FloorEditorPage() {
                     onChange={(e) => setCapacityMax(e.target.value)}
                   />
                   <div style={{ alignSelf: 'flex-end' }}>
-                    <Button type="submit">Add Table</Button>
+                    <Button type="submit" disabled={!accessToken || !branchId}>
+                      Add Table
+                    </Button>
                   </div>
                 </form>
               </CardContent>
@@ -232,6 +247,8 @@ export default function FloorEditorPage() {
                 </CardHeader>
                 <CardContent>
                   <svg
+                    role="img"
+                    aria-label={`Floor layout map for ${activeFloor.name} (${floorTables.length} tables)`}
                     viewBox={`0 0 ${activeFloor.layout_width} ${activeFloor.layout_height}`}
                     style={{
                       width: '100%',

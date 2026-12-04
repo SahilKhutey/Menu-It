@@ -3,7 +3,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { Button, Card, CardContent, CardHeader, CardTitle, Container, Input } from '@menu-it/ui';
+import {
+  Alert,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Container,
+  Input,
+} from '@menu-it/ui';
 import { getOrganization, updateOrganization } from '@/services/org-api';
 
 export default function OrganizationSettingsPage() {
@@ -13,22 +22,32 @@ export default function OrganizationSettingsPage() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!params.organizationId) return;
-    getOrganization(params.organizationId).then((res) => {
-      if (res.data) {
-        setName(res.data.name);
-        setLegalName(res.data.legal_name ?? '');
-        setEmail(res.data.email ?? '');
-        setPhone(res.data.phone ?? '');
-      }
-    });
+    setError(null);
+    getOrganization(params.organizationId)
+      .then((res) => {
+        if (res.data) {
+          setName(res.data.name);
+          setLegalName(res.data.legal_name ?? '');
+          setEmail(res.data.email ?? '');
+          setPhone(res.data.phone ?? '');
+        }
+      })
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : 'Unable to load organization settings.'),
+      );
   }, [params.organizationId]);
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
+    if (saving) return;
     setStatusMsg(null);
+    setError(null);
+    setSaving(true);
     try {
       await updateOrganization(params.organizationId, {
         name: name.trim(),
@@ -38,7 +57,9 @@ export default function OrganizationSettingsPage() {
       });
       setStatusMsg('Organization profile saved.');
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : 'Failed to save changes.');
+      setError(err instanceof Error ? err.message : 'Failed to save changes.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -51,7 +72,8 @@ export default function OrganizationSettingsPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSave} style={{ display: 'grid', gap: '16px' }}>
-            {statusMsg && <p>{statusMsg}</p>}
+            {error && <Alert variant="destructive">{error}</Alert>}
+            {statusMsg && <Alert variant="success">{statusMsg}</Alert>}
             <label style={{ display: 'grid', gap: '6px' }}>
               <span>Display Name</span>
               <Input value={name} onChange={(e) => setName(e.target.value)} required />
@@ -68,7 +90,9 @@ export default function OrganizationSettingsPage() {
               <span>Phone</span>
               <Input value={phone} onChange={(e) => setPhone(e.target.value)} />
             </label>
-            <Button type="submit">Save Settings</Button>
+            <Button type="submit" loading={saving}>
+              Save Settings
+            </Button>
           </form>
         </CardContent>
       </Card>

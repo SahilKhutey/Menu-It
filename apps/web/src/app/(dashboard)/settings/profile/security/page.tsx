@@ -66,19 +66,29 @@ export default function AccountSecurityPage() {
 
   const handleRevokeSession = async (sessionId: string) => {
     if (!accessToken) return;
-    await sessionService.revokeSession(accessToken, sessionId);
-    notify({ title: 'Session revoked', variant: 'success' });
-    await loadSecurityData(accessToken);
+    setError(null);
+    try {
+      await sessionService.revokeSession(accessToken, sessionId);
+      notify({ title: 'Session revoked', variant: 'success' });
+      await loadSecurityData(accessToken);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to revoke session.');
+    }
   };
 
   const handleRevokeOthers = async () => {
     if (!accessToken) return;
-    const res = await sessionService.revokeOtherSessions(accessToken);
-    notify({
-      title: `Revoked ${res.data?.revoked_sessions ?? 0} other sessions`,
-      variant: 'success',
-    });
-    await loadSecurityData(accessToken);
+    setError(null);
+    try {
+      const res = await sessionService.revokeOtherSessions(accessToken);
+      notify({
+        title: `Revoked ${res.data?.revoked_sessions ?? 0} other sessions`,
+        variant: 'success',
+      });
+      await loadSecurityData(accessToken);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to revoke other sessions.');
+    }
   };
 
   const handleChangePassword = async (e: FormEvent) => {
@@ -103,12 +113,16 @@ export default function AccountSecurityPage() {
 
   const handleDeactivate = async () => {
     if (!accessToken || deactivating) return;
+    setError(null);
     setDeactivating(true);
     try {
       await securityService.deactivateAccount(accessToken);
       setDeactivateOpen(false);
       await logout();
       notify({ title: 'Account deactivated', variant: 'info' });
+    } catch (err) {
+      setDeactivateOpen(false);
+      setError(err instanceof Error ? err.message : 'Failed to deactivate account.');
     } finally {
       setDeactivating(false);
     }
@@ -173,6 +187,7 @@ export default function AccountSecurityPage() {
                     <Button
                       size="sm"
                       variant="destructive"
+                      aria-label={`Revoke session ${s.user_agent || 'Unknown device'}`}
                       onClick={() => handleRevokeSession(s.id)}
                     >
                       Revoke

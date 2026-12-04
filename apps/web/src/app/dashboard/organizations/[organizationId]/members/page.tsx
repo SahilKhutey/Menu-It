@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import type { OrganizationInvitationDTO, OrganizationMemberDTO } from '@menu-it/shared-types';
 import {
+  Alert,
   Badge,
   Button,
   Card,
@@ -23,9 +24,12 @@ export default function OrganizationMembersPage() {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('manager');
   const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const loadData = useCallback(async () => {
     if (!params.organizationId) return;
+    setError(null);
     const [mRes, iRes] = await Promise.all([
       listOrgMembers(params.organizationId),
       listOrgInvitations(params.organizationId),
@@ -35,25 +39,35 @@ export default function OrganizationMembersPage() {
   }, [params.organizationId]);
 
   useEffect(() => {
-    loadData().catch(() => {});
+    loadData().catch((err) =>
+      setError(err instanceof Error ? err.message : 'Unable to load organization members.'),
+    );
   }, [loadData]);
 
   async function handleInvite(e: FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     setMessage(null);
+    setError(null);
+    setSubmitting(true);
     try {
       await createOrgInvitation(params.organizationId, { email: inviteEmail, role: inviteRole });
       setInviteEmail('');
       setMessage('Invitation sent.');
       await loadData();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Failed to invite member.');
+      setError(err instanceof Error ? err.message : 'Failed to invite member.');
+    } finally {
+      setSubmitting(false);
     }
   }
 
   return (
     <Container size="lg" style={{ padding: '40px 24px', display: 'grid', gap: '24px' }}>
       <Link href={`/dashboard/organizations/${params.organizationId}`}>← Back to Organization</Link>
+      <h1 style={{ margin: 0 }}>Team &amp; Invitations</h1>
+      {error && <Alert variant="destructive">{error}</Alert>}
+      {message && <Alert variant="success">{message}</Alert>}
       <Card>
         <CardHeader>
           <CardTitle>Invite Team Member</CardTitle>
@@ -61,21 +75,27 @@ export default function OrganizationMembersPage() {
         <CardContent>
           <form onSubmit={handleInvite} style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
             <Input
+              aria-label="Member email address"
               type="email"
               placeholder="teammate@restaurant.com"
               value={inviteEmail}
               onChange={(e) => setInviteEmail(e.target.value)}
               required
             />
-            <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value)}>
+            <select
+              aria-label="Member role"
+              value={inviteRole}
+              onChange={(e) => setInviteRole(e.target.value)}
+            >
               <option value="admin">Admin</option>
               <option value="manager">Manager</option>
               <option value="staff">Staff</option>
               <option value="viewer">Viewer</option>
             </select>
-            <Button type="submit">Send Invitation</Button>
+            <Button type="submit" loading={submitting}>
+              Send Invitation
+            </Button>
           </form>
-          {message && <p style={{ marginTop: '8px' }}>{message}</p>}
         </CardContent>
       </Card>
 

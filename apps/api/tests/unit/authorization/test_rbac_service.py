@@ -16,8 +16,6 @@ from menu_it.authorization.rbac_service import (
 from menu_it.database.models.organization import (
     Organization,
     OrganizationStatus,
-    Tenant,
-    TenantStatus,
 )
 from menu_it.database.models.organization_membership import (
     MembershipStatus,
@@ -29,12 +27,8 @@ from menu_it.database.models.user import User, UserStatus
 
 
 async def test_rbac_custom_role_and_permission_evaluation(db_session: AsyncSession) -> None:
-    tenant = Tenant(
-        id=uuid.uuid4(), name="Test Tenant", slug="test-tenant", status=TenantStatus.ACTIVE
-    )
     org_a = Organization(
         id=uuid.uuid4(),
-        tenant_id=tenant.id,
         name="Org A",
         slug="org-a",
         country_code="US",
@@ -44,7 +38,6 @@ async def test_rbac_custom_role_and_permission_evaluation(db_session: AsyncSessi
     )
     org_b = Organization(
         id=uuid.uuid4(),
-        tenant_id=tenant.id,
         name="Org B",
         slug="org-b",
         country_code="US",
@@ -60,7 +53,7 @@ async def test_rbac_custom_role_and_permission_evaluation(db_session: AsyncSessi
         email_verified=True,
         status=UserStatus.ACTIVE,
     )
-    db_session.add_all([tenant, org_a, org_b, user])
+    db_session.add_all([org_a, org_b, user])
     await db_session.flush()
 
     db_session.add(

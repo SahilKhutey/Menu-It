@@ -133,6 +133,10 @@ describe('P05-01 Menu Studio', () => {
     });
 
     expect(screen.getByText('Main Restaurant Menu')).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: 'Open editor for Main Restaurant Menu' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Publish menu Main Restaurant Menu' })).toBeTruthy();
 
     await user.type(screen.getByLabelText('Menu name'), 'Drinks Menu');
     await user.type(screen.getByLabelText('Slug'), 'drinks-menu');

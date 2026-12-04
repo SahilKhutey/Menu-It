@@ -1,8 +1,18 @@
 'use client';
 
 import { useEffect, useState, use } from 'react';
-import { Button, Card } from '@menu-it/ui';
+import {
+  Alert,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  Stack,
+} from '@menu-it/ui';
 import type { ServiceType } from '@menu-it/shared-types';
+import { PageContainer } from '@/components/shell';
 import { restaurantConfigApi } from '@/services/restaurant-config-api';
 
 const SERVICE_TYPES: ServiceType[] = [
@@ -24,9 +34,12 @@ export default function RestaurantServicesSettingsPage(props: {
     DELIVERY: false,
     CURBSIDE_PICKUP: false,
   });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
   useEffect(() => {
+    setError(null);
     restaurantConfigApi
       .getServices(params.restaurantId)
       .then((res) => {
@@ -38,10 +51,15 @@ export default function RestaurantServicesSettingsPage(props: {
           setEnabledMap((prev) => ({ ...prev, ...next }));
         }
       })
-      .catch(() => {});
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : 'Unable to load service modes.'),
+      );
   }, [params.restaurantId]);
 
   const handleSave = async () => {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
     setStatus(null);
     try {
       await restaurantConfigApi.updateServices(
@@ -53,28 +71,55 @@ export default function RestaurantServicesSettingsPage(props: {
         })),
       );
       setStatus('Service modes saved.');
-    } catch {
-      setStatus('Failed to save service modes.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save service modes.');
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-6">
-      <h1 className="text-2xl font-semibold">Service Modes</h1>
-      <Card className="space-y-4 p-6">
-        {SERVICE_TYPES.map((st) => (
-          <label key={st} className="flex items-center justify-between border-b pb-2">
-            <span className="font-medium">{st.replace('_', ' ')}</span>
-            <input
-              type="checkbox"
-              checked={Boolean(enabledMap[st])}
-              onChange={(e) => setEnabledMap((prev) => ({ ...prev, [st]: e.target.checked }))}
-            />
-          </label>
-        ))}
-        {status && <p className="text-sm text-neutral-600">{status}</p>}
-        <Button onClick={handleSave}>Save Service Modes</Button>
-      </Card>
-    </main>
+    <PageContainer
+      title="Service Modes"
+      description="Enable or disable supported fulfillment channels for this restaurant."
+      breadcrumbs={[
+        { label: 'Settings', href: `/dashboard/restaurants/${params.restaurantId}/settings` },
+        { label: 'Service Modes' },
+      ]}
+    >
+      <Stack gap="md">
+        {error && <Alert variant="destructive">{error}</Alert>}
+        {status && <Alert variant="success">{status}</Alert>}
+        <Card>
+          <CardHeader>
+            <CardTitle>Supported Channels</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Stack gap="md">
+              {SERVICE_TYPES.map((st) => (
+                <div
+                  key={st}
+                  style={{
+                    paddingBottom: '8px',
+                    borderBottom: '1px solid var(--border)',
+                  }}
+                >
+                  <Checkbox
+                    label={st.replace('_', ' ')}
+                    checked={Boolean(enabledMap[st])}
+                    onChange={(e) => setEnabledMap((prev) => ({ ...prev, [st]: e.target.checked }))}
+                  />
+                </div>
+              ))}
+              <div>
+                <Button onClick={handleSave} loading={saving}>
+                  Save Service Modes
+                </Button>
+              </div>
+            </Stack>
+          </CardContent>
+        </Card>
+      </Stack>
+    </PageContainer>
   );
 }

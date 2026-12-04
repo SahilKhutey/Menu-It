@@ -57,6 +57,7 @@ export default function KitchenStationsPage() {
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     if (!accessToken || !activeOrganization || !branchId || !name.trim() || !code.trim()) return;
+    setError(null);
     try {
       await kitchenApi.createStation(accessToken, activeOrganization.id, branchId, {
         name: name.trim(),
@@ -69,9 +70,11 @@ export default function KitchenStationsPage() {
       notify({ title: 'Kitchen station created', variant: 'success' });
       await loadStations();
     } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to create station.';
+      setError(message);
       notify({
         title: 'Create station failed',
-        description: err instanceof Error ? err.message : 'Unable to create station.',
+        description: message,
         variant: 'error',
       });
     }
@@ -107,6 +110,11 @@ export default function KitchenStationsPage() {
           </Link>
         </div>
 
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login">sign in</Link> to configure kitchen stations.
+          </Alert>
+        )}
         {error && <Alert variant="destructive">{error}</Alert>}
 
         <Card>
@@ -143,7 +151,9 @@ export default function KitchenStationsPage() {
                 ]}
               />
               <div style={{ alignSelf: 'flex-end' }}>
-                <Button type="submit">Create Station</Button>
+                <Button type="submit" disabled={!accessToken || !branchId}>
+                  Create Station
+                </Button>
               </div>
             </form>
           </CardContent>

@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState, use } from 'react';
-import { Button, Card, Input } from '@menu-it/ui';
+import { useEffect, useState, type FormEvent, use } from 'react';
+import { Alert, Button, Card, CardContent, CardHeader, CardTitle, Input, Stack } from '@menu-it/ui';
+import { PageContainer } from '@/components/shell';
 import { restaurantConfigApi } from '@/services/restaurant-config-api';
 
 export default function RestaurantBrandingSettingsPage(props: {
@@ -12,9 +13,12 @@ export default function RestaurantBrandingSettingsPage(props: {
   const [secondaryColor, setSecondaryColor] = useState('#F97316');
   const [fontFamily, setFontFamily] = useState('Inter');
   const [revision, setRevision] = useState<number | undefined>(undefined);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
   useEffect(() => {
+    setError(null);
     restaurantConfigApi
       .getBranding(params.restaurantId)
       .then((res) => {
@@ -25,11 +29,16 @@ export default function RestaurantBrandingSettingsPage(props: {
         if (d.font_family) setFontFamily(d.font_family);
         setRevision(d.revision);
       })
-      .catch(() => setStatus('Unable to load branding settings.'));
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : 'Unable to load branding settings.'),
+      );
   }, [params.restaurantId]);
 
-  const handleSave = async (e: React.FormEvent) => {
+  const handleSave = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError(null);
     setStatus(null);
     try {
       const updated = await restaurantConfigApi.updateBranding(params.restaurantId, {
@@ -40,43 +49,72 @@ export default function RestaurantBrandingSettingsPage(props: {
       });
       if (updated.data) setRevision(updated.data.revision);
       setStatus('Branding updated.');
-    } catch {
-      setStatus('Failed to update branding.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update branding.');
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-6">
-      <h1 className="text-2xl font-semibold">Branding & Theme</h1>
-      <Card className="p-6">
-        <form onSubmit={handleSave} className="space-y-4">
-          <Input
-            label="Primary Hex Color"
-            value={primaryColor}
-            onChange={(e) => setPrimaryColor(e.target.value)}
-          />
-          <Input
-            label="Secondary Hex Color"
-            value={secondaryColor}
-            onChange={(e) => setSecondaryColor(e.target.value)}
-          />
-          <Input
-            label="Font Family"
-            value={fontFamily}
-            onChange={(e) => setFontFamily(e.target.value)}
-          />
-          <div className="rounded-md border p-4" style={{ borderColor: primaryColor, fontFamily }}>
-            <p className="font-semibold" style={{ color: primaryColor }}>
-              Brand Preview Header
-            </p>
-            <p className="text-sm" style={{ color: secondaryColor }}>
-              Accent & Secondary Color Sample
-            </p>
-          </div>
-          {status && <p className="text-sm text-neutral-600">{status}</p>}
-          <Button type="submit">Save Branding</Button>
-        </form>
-      </Card>
-    </main>
+    <PageContainer
+      title="Branding & Theme"
+      description="Configure brand colors, typography, and digital menu theme preview."
+      breadcrumbs={[
+        { label: 'Settings', href: `/dashboard/restaurants/${params.restaurantId}/settings` },
+        { label: 'Branding & Theme' },
+      ]}
+    >
+      <Stack gap="md">
+        {error && <Alert variant="destructive">{error}</Alert>}
+        {status && <Alert variant="success">{status}</Alert>}
+        <Card>
+          <CardHeader>
+            <CardTitle>Brand Tokens</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSave}>
+              <Stack gap="md">
+                <Input
+                  label="Primary Hex Color"
+                  value={primaryColor}
+                  onChange={(e) => setPrimaryColor(e.target.value)}
+                />
+                <Input
+                  label="Secondary Hex Color"
+                  value={secondaryColor}
+                  onChange={(e) => setSecondaryColor(e.target.value)}
+                />
+                <Input
+                  label="Font Family"
+                  value={fontFamily}
+                  onChange={(e) => setFontFamily(e.target.value)}
+                />
+                <div
+                  style={{
+                    padding: '16px',
+                    borderRadius: '8px',
+                    border: `1px solid ${primaryColor}`,
+                    fontFamily,
+                  }}
+                >
+                  <p style={{ margin: '0 0 4px', fontWeight: 600, color: primaryColor }}>
+                    Brand Preview Header
+                  </p>
+                  <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: secondaryColor }}>
+                    Accent &amp; Secondary Color Sample
+                  </p>
+                </div>
+                <div>
+                  <Button type="submit" loading={saving}>
+                    Save Branding
+                  </Button>
+                </div>
+              </Stack>
+            </form>
+          </CardContent>
+        </Card>
+      </Stack>
+    </PageContainer>
   );
 }

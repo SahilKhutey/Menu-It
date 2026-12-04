@@ -1,7 +1,18 @@
 'use client';
 
 import { useState, use } from 'react';
-import { Badge, Button, Card, Input } from '@menu-it/ui';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Input,
+  Stack,
+} from '@menu-it/ui';
+import { PageContainer } from '@/components/shell';
 import { restaurantConfigApi } from '@/services/restaurant-config-api';
 
 export default function RestaurantPublicProfilePage(props: {
@@ -11,58 +22,96 @@ export default function RestaurantPublicProfilePage(props: {
   const [publicSlug, setPublicSlug] = useState('');
   const [pubStatus, setPubStatus] = useState<string>('draft');
   const [revision, setRevision] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const handlePublish = async () => {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
     setMessage(null);
     try {
       const res = await restaurantConfigApi.publishProfile(params.restaurantId, {
-        public_slug: publicSlug || undefined,
+        public_slug: publicSlug.trim() || undefined,
       });
       if (res.data) {
         setPubStatus(res.data.status);
         setRevision(res.data.published_revision ?? null);
         setMessage(`Published revision ${res.data.published_revision}.`);
       }
-    } catch {
-      setMessage('Unable to publish restaurant profile.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to publish restaurant profile.');
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleUnpublish = async () => {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
     setMessage(null);
     try {
       const res = await restaurantConfigApi.unpublishProfile(params.restaurantId);
       if (res.data) setPubStatus(res.data.status);
       setMessage('Public profile unpublished.');
-    } catch {
-      setMessage('Unable to unpublish restaurant profile.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to unpublish restaurant profile.');
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Public Profile & Publishing</h1>
+    <PageContainer
+      title="Public Profile & Publishing"
+      description="Control public storefront visibility, slug overrides, and published profile revisions."
+      breadcrumbs={[
+        { label: 'Settings', href: `/dashboard/restaurants/${params.restaurantId}/settings` },
+        { label: 'Public Profile' },
+      ]}
+      actions={
         <Badge variant={pubStatus === 'published' ? 'success' : 'outline'}>{pubStatus}</Badge>
-      </div>
-      <Card className="space-y-4 p-6">
-        <Input
-          label="Public Slug (optional override)"
-          value={publicSlug}
-          onChange={(e) => setPublicSlug(e.target.value)}
-        />
-        {revision !== null && (
-          <p className="text-sm text-neutral-600">Published Revision: v{revision}</p>
-        )}
-        {message && <p className="text-sm text-neutral-600">{message}</p>}
-        <div className="flex gap-3">
-          <Button onClick={handlePublish}>Publish Profile</Button>
-          <Button variant="secondary" onClick={handleUnpublish}>
-            Unpublish
-          </Button>
-        </div>
-      </Card>
-    </main>
+      }
+    >
+      <Stack gap="md">
+        {error && <Alert variant="destructive">{error}</Alert>}
+        {message && <Alert variant="success">{message}</Alert>}
+        <Card>
+          <CardHeader>
+            <CardTitle>Storefront Publication</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Stack gap="md">
+              <Input
+                label="Public Slug (optional override)"
+                value={publicSlug}
+                onChange={(e) => setPublicSlug(e.target.value)}
+              />
+              {revision !== null && (
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: 'var(--text-sm)',
+                    color: 'var(--muted-foreground)',
+                  }}
+                >
+                  Published Revision: v{revision}
+                </p>
+              )}
+              <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                <Button onClick={handlePublish} loading={saving}>
+                  Publish Profile
+                </Button>
+                <Button variant="secondary" onClick={handleUnpublish} disabled={saving}>
+                  Unpublish
+                </Button>
+              </div>
+            </Stack>
+          </CardContent>
+        </Card>
+      </Stack>
+    </PageContainer>
   );
 }

@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import type { RestaurantSummary } from '@menu-it/shared-types';
 import {
+  Alert,
   Badge,
   Card,
   CardContent,
@@ -19,11 +20,17 @@ export default function OrganizationRestaurantsPage() {
   const params = useParams<{ organizationId: string }>();
   const [restaurants, setRestaurants] = useState<RestaurantSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!params.organizationId) return;
+    if (!params.organizationId) {
+      setLoading(false);
+      return;
+    }
+    setError(null);
     listOrgRestaurants(params.organizationId)
       .then((res) => setRestaurants(res.data?.items ?? []))
+      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load restaurants.'))
       .finally(() => setLoading(false));
   }, [params.organizationId]);
 
@@ -48,7 +55,8 @@ export default function OrganizationRestaurantsPage() {
       </div>
 
       {loading && <p>Loading restaurants...</p>}
-      {!loading && restaurants.length === 0 && (
+      {error && <Alert variant="destructive">{error}</Alert>}
+      {!loading && !error && restaurants.length === 0 && (
         <EmptyState
           title="No restaurants yet"
           description="Create your first restaurant brand under this organization."
@@ -78,6 +86,7 @@ export default function OrganizationRestaurantsPage() {
               </p>
               <Link
                 href={`/dashboard/organizations/${params.organizationId}/restaurants/${r.id}/branches`}
+                aria-label={`Manage branches for ${r.name}`}
               >
                 Manage Branches →
               </Link>

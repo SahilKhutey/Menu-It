@@ -1,19 +1,32 @@
 'use client';
 
 import { useEffect, useState, use } from 'react';
-import { Button, Card } from '@menu-it/ui';
+import {
+  Alert,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  Stack,
+} from '@menu-it/ui';
+import { PageContainer } from '@/components/shell';
 import { restaurantConfigApi } from '@/services/restaurant-config-api';
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 export default function RestaurantHoursSettingsPage(props: {
   params: Promise<{ restaurantId: string }>;
 }) {
   const params = use(props.params);
   const [closedDays, setClosedDays] = useState<Record<number, boolean>>({ 6: true });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
   useEffect(() => {
+    setError(null);
     restaurantConfigApi
       .getHours(params.restaurantId)
       .then((res) => {
@@ -24,10 +37,15 @@ export default function RestaurantHoursSettingsPage(props: {
         }
         if (Object.keys(next).length > 0) setClosedDays(next);
       })
-      .catch(() => {});
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : 'Unable to load weekly schedule.'),
+      );
   }, [params.restaurantId]);
 
   const handleSave = async () => {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
     setStatus(null);
     try {
       await restaurantConfigApi.replaceHours(
@@ -41,31 +59,62 @@ export default function RestaurantHoursSettingsPage(props: {
         })),
       );
       setStatus('Weekly schedule saved.');
-    } catch {
-      setStatus('Failed to save weekly schedule.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save weekly schedule.');
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-6">
-      <h1 className="text-2xl font-semibold">Business Hours</h1>
-      <Card className="space-y-4 p-6">
-        {WEEKDAYS.map((day, idx) => (
-          <div key={day} className="flex items-center justify-between border-b pb-2">
-            <span className="font-medium">{day}</span>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={Boolean(closedDays[idx])}
-                onChange={(e) => setClosedDays((prev) => ({ ...prev, [idx]: e.target.checked }))}
-              />
-              Closed
-            </label>
-          </div>
-        ))}
-        {status && <p className="text-sm text-neutral-600">{status}</p>}
-        <Button onClick={handleSave}>Save Weekly Hours</Button>
-      </Card>
-    </main>
+    <PageContainer
+      title="Business Hours"
+      description="Configure weekly operating days and closed schedule overrides."
+      breadcrumbs={[
+        { label: 'Settings', href: `/dashboard/restaurants/${params.restaurantId}/settings` },
+        { label: 'Business Hours' },
+      ]}
+    >
+      <Stack gap="md">
+        {error && <Alert variant="destructive">{error}</Alert>}
+        {status && <Alert variant="success">{status}</Alert>}
+        <Card>
+          <CardHeader>
+            <CardTitle>Weekly Operating Schedule</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Stack gap="md">
+              {WEEKDAYS.map((day, idx) => (
+                <div
+                  key={day}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingBottom: '8px',
+                    borderBottom: '1px solid var(--border)',
+                  }}
+                >
+                  <span style={{ fontWeight: 500 }}>{day}</span>
+                  <Checkbox
+                    label="Closed"
+                    aria-label={`${day} closed`}
+                    checked={Boolean(closedDays[idx])}
+                    onChange={(e) =>
+                      setClosedDays((prev) => ({ ...prev, [idx]: e.target.checked }))
+                    }
+                  />
+                </div>
+              ))}
+              <div>
+                <Button onClick={handleSave} loading={saving}>
+                  Save Weekly Hours
+                </Button>
+              </div>
+            </Stack>
+          </CardContent>
+        </Card>
+      </Stack>
+    </PageContainer>
   );
 }

@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import type { BranchDTO } from '@menu-it/shared-types';
 import {
+  Alert,
   Badge,
   Card,
   CardContent,
@@ -19,11 +20,17 @@ export default function RestaurantBranchesPage() {
   const params = useParams<{ organizationId: string; restaurantId: string }>();
   const [branches, setBranches] = useState<BranchDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!params.organizationId || !params.restaurantId) return;
+    if (!params.organizationId || !params.restaurantId) {
+      setLoading(false);
+      return;
+    }
+    setError(null);
     listRestaurantBranches(params.restaurantId, params.organizationId)
       .then((res) => setBranches(res.data ?? []))
+      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load branches.'))
       .finally(() => setLoading(false));
   }, [params.organizationId, params.restaurantId]);
 
@@ -50,7 +57,8 @@ export default function RestaurantBranchesPage() {
       </div>
 
       {loading && <p>Loading branches...</p>}
-      {!loading && branches.length === 0 && (
+      {error && <Alert variant="destructive">{error}</Alert>}
+      {!loading && !error && branches.length === 0 && (
         <EmptyState
           title="No branches yet"
           description="Add a physical branch location for this restaurant."
