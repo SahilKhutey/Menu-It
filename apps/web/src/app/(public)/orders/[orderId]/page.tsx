@@ -85,7 +85,7 @@ export default function OrderTrackingPage() {
                     </strong>
                   </div>
                   <div>
-                    <h3 style={{ fontSize: 15, marginBottom: 8 }}>Status Timeline</h3>
+                    <h2 style={{ fontSize: 15, marginBottom: 8 }}>Status Timeline</h2>
                     <Stack gap="xs">
                       {tracking.timeline.map((step, idx) => (
                         <div
