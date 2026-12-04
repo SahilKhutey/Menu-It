@@ -28,3 +28,6 @@ Key verified outcomes on `develop`:
 
 ### Post-P13-12 Stabilization & UX Hardening
 - Cleaned up duplicate OpenAPI `organization_extras` routes (0 pytest warnings), wired accessible cart quantity controls and cart error alerts in `PublicStorefrontClient.tsx`, and added keyboard navigation landmarks across `apps/admin`.
+
+### MVP Storefront, Dashboard Hubs & Settings Polish
+- Completed customer restaurant discovery (`/restaurants`), `/about` heading structure, `/products` and `/tables` operational hubs, and `/settings` navigation links across the active `apps/web` MVP.

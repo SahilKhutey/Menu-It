@@ -57,3 +57,8 @@
 - Removed shadowed duplicate `GET`/`PATCH /{organization_id}/settings` routes in `apps/api/src/menu_it/api/v1/endpoints/organization_extras.py`, eliminating all 6 FastAPI duplicate OpenAPI operation ID warnings (`717fcec`).
 - Added `orderingApi.updateCartItem` and accessible `−`/`<output>`/`+` cart quantity controls + `<Alert variant="destructive">` cart error feedback in `apps/web/src/components/public/PublicStorefrontClient.tsx` (`717fcec`, `762ed7e`).
 - Added `<nav aria-label="Admin sections">` and `<SkipLink />` / `<main id="main-content">` landmarks across `apps/admin/src/app/{page,organizations,restaurants,branches}/page.tsx` (`762ed7e`).
+
+### MVP Storefront, Dashboard Hubs & Settings Polish
+- Wired `/restaurants` (`apps/web/src/app/(public)/restaurants/page.tsx`) to live `GET /api/v1/public/sitemap/restaurants` with `<h1>` heading and storefront links (`05ecd95`), and fixed heading hierarchy in `/orders/[orderId]` (`05ecd95`).
+- Upgraded `/about` (`apps/web/src/app/(public)/about/page.tsx`) with `<h1>` heading and capabilities overview (`f8c53a9`).
+- Replaced `/products` and `/tables` placeholder stubs with active module hubs (`8ec7e35`), and expanded `/settings` (`apps/web/src/app/(dashboard)/settings/page.tsx`) to link to Profile, Security, Roles, Organizations, and Onboarding.
