@@ -22,3 +22,6 @@ Key verified outcomes on `develop`:
 
 ### P13-12 — Production Launch Readiness, UAT & Go-Live Engineering
 - Added restaurant onboarding UAT and multi-tenant isolation tests, PowerShell pre-deploy/smoke scripts, release-candidate metadata, and full `docs/phase-13/launch-readiness/` acceptance documentation.
+
+### MVP Bootstrap & Production Build
+- Added `seed_mvp.py` + `test_seed_mvp.py` so the active `apps/api`, `apps/web`, and `apps/admin` stack can be bootstrapped into a working pilot restaurant with a published digital menu and QR entry out of the box.

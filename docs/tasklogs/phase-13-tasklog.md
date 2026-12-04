@@ -49,3 +49,6 @@
 - Added `apps/api/tests/uat/test_restaurant_onboarding.py` and `apps/api/tests/security/test_tenant_isolation.py`.
 - Added `infrastructure/scripts/pre-deploy-check.ps1`, `infrastructure/scripts/smoke-test.ps1`, and `docs/phase-13/launch-readiness/release-candidate.yaml`.
 - Authored `docs/phase-13/launch-readiness/P13-12-00..14`.
+
+### MVP Bootstrap & Production Build Verification
+- Added idempotent MVP seed script (`apps/api/src/menu_it/scripts/seed_mvp.py`) and unit test (`apps/api/tests/unit/test_seed_mvp.py`) + root `seed:mvp` script in `package.json` to provision `pilot-owner@menu-it.local`, `pilot-hospitality`, `pilot-bistro`, `main-branch`, published `All Day Menu` (`Margherita Pizza`, `Paneer Tikka`), and QR code `pilot-main`.
