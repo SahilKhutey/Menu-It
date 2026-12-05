@@ -174,9 +174,18 @@ export function PublicStorefrontClient({
   const [guestToken, setGuestToken] = useState<string | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [customerName, setCustomerName] = useState('');
+  const [addBusy, setAddBusy] = useState(false);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [cartMessage, setCartMessage] = useState<string | null>(null);
   const [cartAnnouncement, setCartAnnouncement] = useState('');
+
+  const openProduct = (product: PublicProduct) => {
+    setCartMessage(null);
+    setSelectedProduct(product);
+    sendAnalyticsEvent(storefront.public_slug, 'item_view', {
+      label_key: product.name,
+    });
+  };
 
   useEffect(() => {
     if (!selectedProduct && !cartOpen) return;
@@ -502,7 +511,7 @@ export function PublicStorefrontClient({
                     display: 'grid',
                     gap: 14,
                     gridTemplateColumns: isGridTemplate
-                      ? 'repeat(auto-fill, minmax(280px, 1fr))'
+                      ? 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))'
                       : '1fr',
                   }}
                 >
@@ -510,14 +519,7 @@ export function PublicStorefrontClient({
                     <Card
                       key={product.id}
                       style={{
-                        cursor: 'pointer',
                         transition: 'transform 120ms ease',
-                      }}
-                      onClick={() => {
-                        setSelectedProduct(product);
-                        sendAnalyticsEvent(storefront.public_slug, 'item_view', {
-                          label_key: product.name,
-                        });
                       }}
                     >
                       <CardHeader>
@@ -529,7 +531,24 @@ export function PublicStorefrontClient({
                             gap: 12,
                           }}
                         >
-                          <CardTitle style={{ fontSize: '1.05rem' }}>{product.name}</CardTitle>
+                          <CardTitle style={{ fontSize: '1.05rem', flex: 1 }}>
+                            <button
+                              type="button"
+                              onClick={() => openProduct(product)}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                padding: 0,
+                                textAlign: 'left',
+                                cursor: 'pointer',
+                                color: 'inherit',
+                                font: 'inherit',
+                                width: '100%',
+                              }}
+                            >
+                              {product.name}
+                            </button>
+                          </CardTitle>
                           <span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
                             {formatMoney(
                               product.base_price_minor,
@@ -699,7 +718,11 @@ export function PublicStorefrontClient({
                 {activeBranchId && selectedProduct.available && (
                   <button
                     type="button"
+                    disabled={addBusy}
                     onClick={async () => {
+                      if (addBusy) return;
+                      setAddBusy(true);
+                      setCartMessage(null);
                       try {
                         let cid = cart?.id;
                         let tok = guestToken;
@@ -723,6 +746,8 @@ export function PublicStorefrontClient({
                         setCartMessage(
                           err instanceof Error ? err.message : 'Unable to add item to cart.',
                         );
+                      } finally {
+                        setAddBusy(false);
                       }
                     }}
                     style={{
@@ -730,15 +755,15 @@ export function PublicStorefrontClient({
                       borderRadius: 10,
                       border: 'none',
                       fontWeight: 700,
-                      cursor: 'pointer',
+                      cursor: addBusy ? 'wait' : 'pointer',
                       background: 'var(--brand-primary, #f97316)',
                       color: '#fff',
                     }}
                   >
-                    Add to Order
+                    {addBusy ? 'Adding...' : 'Add to Order'}
                   </button>
                 )}
-                {cartMessage && <div style={{ fontSize: 13, color: '#dc2626' }}>{cartMessage}</div>}
+                {cartMessage && <Alert variant="destructive">{cartMessage}</Alert>}
               </CardContent>
             </Card>
           </div>

@@ -72,10 +72,10 @@ export function AppHeader({
           type="button"
           className="app-header__theme-button"
           onClick={cycleTheme}
-          aria-label={`Switch theme (current: ${mode}, active: ${resolvedMode})`}
+          aria-label={`${mode} — Switch theme (active: ${resolvedMode})`}
           title={`Theme: ${mode} (${resolvedMode})`}
         >
-          {resolvedMode === 'dark' ? '☾' : '☀'} {mode}
+          <span aria-hidden="true">{resolvedMode === 'dark' ? '☾' : '☀'}</span> <span>{mode}</span>
         </button>
         {userMenuSlot}
       </div>

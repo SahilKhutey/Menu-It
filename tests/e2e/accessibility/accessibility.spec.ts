@@ -1,7 +1,23 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-const publicRoutes = ['/', '/login', '/register', '/restaurants', '/about'];
+const publicRoutes = [
+  '/',
+  '/login',
+  '/register',
+  '/restaurants',
+  '/about',
+  '/account',
+  '/onboarding/organization',
+  '/dashboard/organizations',
+  '/menus',
+  '/orders',
+  '/kitchen',
+  '/operations',
+  '/publishing',
+  '/settings',
+  '/platform-admin',
+];
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 for (const route of publicRoutes) {
@@ -34,13 +50,17 @@ test('login form exposes accessible labels and submit button', async ({ page }) 
   await expect(page.getByRole('button', { name: /sign in/i })).toBeVisible();
 });
 
-test('admin workspace exposes skip link, main landmark, and passes axe scan', async ({ page }) => {
-  const adminUrl = process.env.ADMIN_BASE_URL ?? 'http://127.0.0.1:3001';
-  await page.goto(adminUrl, { waitUntil: 'domcontentloaded' });
+for (const adminPath of ['', '/organizations', '/restaurants', '/branches']) {
+  test(`admin workspace ${adminPath || '/'} exposes skip link, main landmark, and passes axe scan`, async ({
+    page,
+  }) => {
+    const adminUrl = process.env.ADMIN_BASE_URL ?? 'http://127.0.0.1:3001';
+    await page.goto(`${adminUrl}${adminPath}`, { waitUntil: 'load' });
 
-  await expect(page.locator('a[href="#main-content"]')).toHaveCount(1);
-  await expect(page.locator('main#main-content')).toBeVisible();
+    await expect(page.locator('a[href="#main-content"]')).toHaveCount(1);
+    await expect(page.locator('main#main-content')).toBeVisible();
 
-  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
-});
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+    expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
+  });
+}

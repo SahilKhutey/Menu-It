@@ -118,8 +118,8 @@ describe('PublicStorefrontClient MVP & Accessibility', () => {
 
     render(<PublicStorefrontClient storefront={storefrontFixture} />);
 
-    // Open product modal and verify Escape closes it
-    await user.click(screen.getByText('Margherita Pizza'));
+    // Open product modal via accessible dish button and verify Escape closes it
+    await user.click(screen.getByRole('button', { name: 'Margherita Pizza' }));
     expect(screen.getByRole('dialog', { name: 'Margherita Pizza' })).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Margherita Pizza' })).toBeNull();

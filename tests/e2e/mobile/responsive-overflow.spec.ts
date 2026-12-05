@@ -1,6 +1,23 @@
 import { expect, test } from '@playwright/test';
 
-const ROUTES_TO_CHECK = ['/', '/login', '/account', '/analytics', '/customers', '/platform-admin'];
+const ROUTES_TO_CHECK = [
+  '/',
+  '/login',
+  '/restaurants',
+  '/about',
+  '/account',
+  '/onboarding/organization',
+  '/dashboard/organizations',
+  '/menus',
+  '/orders',
+  '/kitchen',
+  '/operations',
+  '/publishing',
+  '/settings',
+  '/analytics',
+  '/customers',
+  '/platform-admin',
+];
 
 test.describe('P13-06 Mobile Viewport & Overflow Checks', () => {
   for (const route of ROUTES_TO_CHECK) {

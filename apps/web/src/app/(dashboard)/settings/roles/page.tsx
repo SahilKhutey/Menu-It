@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import {
   Alert,
   Badge,
@@ -14,12 +15,14 @@ import {
   Stack,
 } from '@menu-it/ui';
 import { SettingsLayout } from '@/components/layout';
+import { useActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/providers/ToastProvider';
 import { roleService, type RoleDTO, type RoleScope } from '@/services/role.service';
 
 export default function RolesManagementPage() {
   const { accessToken } = useAuth();
+  const { activeOrganization, organizations } = useActiveOrganization();
   const { notify } = useToast();
 
   const [organizationId, setOrganizationId] = useState('');
@@ -30,8 +33,15 @@ export default function RolesManagementPage() {
   const [description, setDescription] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [creating, setCreating] = useState(false);
 
-  const loadRoles = async () => {
+  useEffect(() => {
+    if (!organizationId && activeOrganization?.id) {
+      setOrganizationId(activeOrganization.id);
+    }
+  }, [activeOrganization?.id, organizationId]);
+
+  const loadRoles = useCallback(async () => {
     if (!accessToken || !organizationId.trim()) return;
     setLoading(true);
     setError(null);
@@ -43,12 +53,17 @@ export default function RolesManagementPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken, organizationId]);
+
+  useEffect(() => {
+    void loadRoles();
+  }, [loadRoles]);
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
-    if (!accessToken || !organizationId.trim()) return;
+    if (!accessToken || !organizationId.trim() || creating) return;
     setError(null);
+    setCreating(true);
     try {
       await roleService.createRole(accessToken, organizationId.trim(), {
         name: name.trim(),
@@ -63,6 +78,8 @@ export default function RolesManagementPage() {
       await loadRoles();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create role.');
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -73,6 +90,11 @@ export default function RolesManagementPage() {
       breadcrumbs={[{ label: 'Settings', href: '/settings' }, { label: 'Roles' }]}
     >
       <Stack gap="lg">
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login">sign in</Link> to manage roles and permissions.
+          </Alert>
+        )}
         {error && <Alert variant="destructive">{error}</Alert>}
 
         <Card>
@@ -80,19 +102,38 @@ export default function RolesManagementPage() {
             <CardTitle>Organization Context</CardTitle>
           </CardHeader>
           <CardContent>
-            <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-end' }}>
-              <div style={{ flex: 1 }}>
-                <Input
-                  label="Organization ID"
-                  value={organizationId}
-                  onChange={(e) => setOrganizationId(e.target.value)}
-                  placeholder="Enter organization UUID"
-                />
+            <div
+              style={{
+                display: 'flex',
+                gap: '12px',
+                alignItems: 'flex-end',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ flex: 1, minWidth: 220 }}>
+                {organizations.length > 0 ? (
+                  <Select
+                    label="Organization"
+                    value={organizationId}
+                    onChange={(e) => setOrganizationId(e.target.value)}
+                    options={organizations.map((org) => ({
+                      value: org.id,
+                      label: `${org.name} (${org.role})`,
+                    }))}
+                  />
+                ) : (
+                  <Input
+                    label="Organization ID"
+                    value={organizationId}
+                    onChange={(e) => setOrganizationId(e.target.value)}
+                    placeholder="Enter organization UUID"
+                  />
+                )}
               </div>
               <Button
-                onClick={loadRoles}
+                onClick={() => void loadRoles()}
                 loading={loading}
-                disabled={!accessToken || !organizationId}
+                disabled={!accessToken || !organizationId.trim()}
               >
                 Load roles
               </Button>
@@ -136,7 +177,11 @@ export default function RolesManagementPage() {
                   onChange={(e) => setDescription(e.target.value)}
                 />
                 <div>
-                  <Button type="submit" disabled={!accessToken || !organizationId}>
+                  <Button
+                    type="submit"
+                    loading={creating}
+                    disabled={!accessToken || !organizationId.trim()}
+                  >
                     Create role
                   </Button>
                 </div>
@@ -150,36 +195,44 @@ export default function RolesManagementPage() {
             <CardTitle>Roles ({roles.length})</CardTitle>
           </CardHeader>
           <CardContent>
-            <Stack gap="sm">
-              {roles.map((role) => (
-                <div
-                  key={role.id}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    padding: '8px 0',
-                    borderBottom: '1px solid var(--border)',
-                  }}
-                >
-                  <div>
-                    <strong>{role.name}</strong> <code>({role.slug})</code>
-                    <p
-                      style={{
-                        margin: 0,
-                        fontSize: 'var(--text-xs)',
-                        color: 'var(--muted-foreground)',
-                      }}
-                    >
-                      Scope: {role.scope_type}
-                    </p>
+            {roles.length === 0 ? (
+              <p
+                style={{ margin: 0, color: 'var(--muted-foreground)', fontSize: 'var(--text-sm)' }}
+              >
+                No roles loaded yet for this organization.
+              </p>
+            ) : (
+              <Stack gap="sm">
+                {roles.map((role) => (
+                  <div
+                    key={role.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '8px 0',
+                      borderBottom: '1px solid var(--border)',
+                    }}
+                  >
+                    <div>
+                      <strong>{role.name}</strong> <code>({role.slug})</code>
+                      <p
+                        style={{
+                          margin: 0,
+                          fontSize: 'var(--text-xs)',
+                          color: 'var(--muted-foreground)',
+                        }}
+                      >
+                        Scope: {role.scope_type}
+                      </p>
+                    </div>
+                    <Badge variant={role.is_system ? 'primary' : 'outline'}>
+                      {role.is_system ? 'System' : 'Custom'}
+                    </Badge>
                   </div>
-                  <Badge variant={role.is_system ? 'primary' : 'outline'}>
-                    {role.is_system ? 'System' : 'Custom'}
-                  </Badge>
-                </div>
-              ))}
-            </Stack>
+                ))}
+              </Stack>
+            )}
           </CardContent>
         </Card>
       </Stack>

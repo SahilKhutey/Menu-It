@@ -2,13 +2,17 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import AccountSecurityPage from '@/app/(dashboard)/settings/profile/security/page';
+import RolesManagementPage from '@/app/(dashboard)/settings/roles/page';
 import OrganizationMembersPage from '@/app/dashboard/organizations/[organizationId]/members/page';
 import PlatformAdminPage from '@/app/platform-admin/page';
 import { analyticsAdminApi } from '@/lib/api/analytics-admin';
 import { AuthProvider } from '@/providers/AuthProvider';
+import { OrganizationContextProvider } from '@/providers/OrganizationContextProvider';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { authService } from '@/services/auth.service';
+import { businessContextService } from '@/services/business-context.service';
 import * as orgApi from '@/services/org-api';
+import { roleService } from '@/services/role.service';
 import { securityService } from '@/services/security.service';
 import { sessionService } from '@/services/session.service';
 
@@ -146,5 +150,99 @@ describe('Security & Organization Members Hardening', () => {
     await user.click(suspendBtn);
 
     expect(screen.getByRole('alert').textContent).toContain('Insufficient platform role');
+  });
+
+  it('auto-selects active organization and loads roles on RolesManagementPage', async () => {
+    vi.spyOn(authService, 'refresh').mockResolvedValue({
+      success: true,
+      data: { access_token: 'jwt-1', token_type: 'Bearer', expires_in: 600 },
+      error: null,
+      meta: { request_id: 'r1', timestamp: '2026-01-01T00:00:00Z' },
+    });
+    vi.spyOn(authService, 'me').mockResolvedValue({
+      success: true,
+      data: {
+        id: 'u1',
+        email: 'owner@example.com',
+        display_name: 'Owner',
+        email_verified: true,
+        status: 'active',
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+      error: null,
+      meta: { request_id: 'r2', timestamp: '2026-01-01T00:00:00Z' },
+    });
+    vi.spyOn(businessContextService, 'listMyOrganizations').mockResolvedValue({
+      success: true,
+      data: [
+        {
+          id: 'org-1',
+          name: 'Org One',
+          slug: 'org-one',
+          role: 'owner',
+          currency_code: 'INR',
+          timezone: 'Asia/Kolkata',
+        },
+      ],
+      error: null,
+      meta: { request_id: 'r3', timestamp: '2026-01-01T00:00:00Z' },
+    });
+    vi.spyOn(businessContextService, 'getBusinessContext').mockResolvedValue({
+      success: true,
+      data: {
+        active_organization: {
+          id: 'org-1',
+          name: 'Org One',
+          slug: 'org-one',
+          role: 'owner',
+          currency_code: 'INR',
+          timezone: 'Asia/Kolkata',
+        },
+        available_restaurants: [],
+        available_branches: [],
+        permissions_version: 1,
+      },
+      error: null,
+      meta: { request_id: 'r4', timestamp: '2026-01-01T00:00:00Z' },
+    });
+    vi.spyOn(roleService, 'listRoles').mockResolvedValue({
+      success: true,
+      data: [
+        {
+          id: 'role-1',
+          name: 'Shift Lead',
+          slug: 'shift_lead',
+          description: null,
+          scope_type: 'branch',
+          is_system: false,
+          organization_id: 'org-1',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+      error: null,
+      meta: { request_id: 'r5', timestamp: '2026-01-01T00:00:00Z' },
+    });
+
+    render(
+      <AuthProvider>
+        <OrganizationContextProvider>
+          <ToastProvider>
+            <RolesManagementPage />
+          </ToastProvider>
+        </OrganizationContextProvider>
+      </AuthProvider>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByLabelText('Organization')).toBeTruthy();
+    expect(screen.getByText('Shift Lead')).toBeTruthy();
   });
 });
