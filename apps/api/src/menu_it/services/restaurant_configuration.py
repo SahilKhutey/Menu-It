@@ -44,6 +44,10 @@ from menu_it.domain.restaurant_configuration import (
     evaluate_open_status,
     validate_daily_intervals,
 )
+from menu_it.domain.restaurant_configuration.phase04_config import (
+    LocalizationConfig,
+    MenuAppearanceConfig,
+)
 from menu_it.platform.cache.service import CacheService
 from menu_it.platform.events.contracts import EventEnvelope
 from menu_it.platform.events.publisher import OutboxEventPublisher
@@ -319,6 +323,22 @@ class RestaurantConfigurationService:
         )
         await self.session.flush()
         return branding
+
+    async def get_menu_appearance(
+        self, organization_id: UUID, restaurant_id: UUID
+    ) -> MenuAppearanceConfig:
+        """Return validated menu presentation settings stored under branding theme_settings."""
+        branding = await self.get_branding(organization_id, restaurant_id)
+        raw = (branding.theme_settings or {}).get("menu_appearance", {})
+        return MenuAppearanceConfig.model_validate(raw)
+
+    async def get_localization_config(
+        self, organization_id: UUID, restaurant_id: UUID
+    ) -> LocalizationConfig:
+        """Return validated localization settings stored under branding theme_settings."""
+        branding = await self.get_branding(organization_id, restaurant_id)
+        raw = (branding.theme_settings or {}).get("localization", {})
+        return LocalizationConfig.model_validate(raw)
 
     # ------------------------------------------------------------------
     # Weekly Hours & Schedule Exceptions

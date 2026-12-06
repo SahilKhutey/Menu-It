@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Badge, Card, CardContent, CardHeader, CardTitle, Stack } from '@menu-it/ui';
 import { AdminShell } from '@/components/AdminShell';
+import { BackendHealthStatus } from '@/components/BackendHealthStatus';
 
 export default function AdminHomePage() {
   return (
@@ -18,10 +19,32 @@ export default function AdminHomePage() {
             <CardTitle>Application Status</CardTitle>
           </CardHeader>
           <CardContent>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span>Runtime Shell &amp; Design System</span>
-              <Badge variant="success">Operational</Badge>
-            </div>
+            <Stack gap="sm">
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                }}
+              >
+                <span>Runtime Shell &amp; Design System</span>
+                <Badge variant="success">Operational</Badge>
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                }}
+              >
+                <span>Backend API Connectivity</span>
+                <BackendHealthStatus />
+              </div>
+            </Stack>
           </CardContent>
         </Card>
 

@@ -41,7 +41,7 @@ class Settings(BaseSettings):
 
     # CORS
     cors_origins_raw: str = Field(
-        default="http://localhost:3000,http://localhost:3001",
+        default="http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001",
         validation_alias="CORS_ORIGINS",
     )
 

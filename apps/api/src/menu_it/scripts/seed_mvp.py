@@ -24,10 +24,14 @@ from menu_it.database.models.organization_membership import (
 )
 from menu_it.database.models.publishing import RestaurantQRCode
 from menu_it.database.models.restaurant import Restaurant, RestaurantStatus
-from menu_it.database.models.restaurant_configuration import RestaurantPublication
+from menu_it.database.models.restaurant_configuration import (
+    RestaurantPublication,
+    RestaurantServiceConfiguration,
+)
 from menu_it.database.models.user import User, UserStatus
 from menu_it.database.session import AsyncSessionFactory
-from menu_it.domain.restaurant_configuration import PublicationStatus
+from menu_it.domain.restaurant_configuration import ServiceType
+from menu_it.services.restaurant_publication import RestaurantPublicationService
 
 
 async def seed_mvp(session: AsyncSession, owner_password: str | None = None) -> dict[str, str]:
@@ -98,6 +102,39 @@ async def seed_mvp(session: AsyncSession, owner_password: str | None = None) -> 
         session.add(restaurant)
         await session.flush()
 
+    existing_services = (
+        (
+            await session.execute(
+                select(RestaurantServiceConfiguration).where(
+                    RestaurantServiceConfiguration.organization_id == org.id,
+                    RestaurantServiceConfiguration.restaurant_id == restaurant.id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not existing_services:
+        session.add_all(
+            [
+                RestaurantServiceConfiguration(
+                    organization_id=org.id,
+                    restaurant_id=restaurant.id,
+                    service_type=ServiceType.DINE_IN.value,
+                    enabled=True,
+                    configuration={},
+                ),
+                RestaurantServiceConfiguration(
+                    organization_id=org.id,
+                    restaurant_id=restaurant.id,
+                    service_type=ServiceType.TAKEAWAY.value,
+                    enabled=True,
+                    configuration={},
+                ),
+            ]
+        )
+        await session.flush()
+
     publication = (
         await session.execute(
             select(RestaurantPublication).where(
@@ -105,17 +142,13 @@ async def seed_mvp(session: AsyncSession, owner_password: str | None = None) -> 
             )
         )
     ).scalar_one_or_none()
-    if publication is None:
-        session.add(
-            RestaurantPublication(
-                organization_id=org.id,
-                restaurant_id=restaurant.id,
-                public_slug=rest_slug,
-                status=PublicationStatus.PUBLISHED,
-                published_revision=1,
-                published_at=datetime.now(UTC),
-                published_by=owner.id,
-            )
+    if publication is None or publication.published_snapshot is None:
+        await RestaurantPublicationService(session).publish(
+            organization_id=org.id,
+            restaurant_id=restaurant.id,
+            actor_user_id=owner.id,
+            public_slug=rest_slug,
+            change_summary="Initial MVP pilot publication",
         )
 
     branch = (
@@ -227,19 +260,31 @@ async def seed_mvp(session: AsyncSession, owner_password: str | None = None) -> 
             ],
         }
         digest = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode("utf-8")).hexdigest()
-        session.add(
-            MenuVersion(
-                organization_id=org.id,
-                restaurant_id=restaurant.id,
-                menu_id=menu.id,
-                version_number=1,
-                status="PUBLISHED",
-                snapshot_json=snapshot,
-                content_hash=digest,
-                published_by=owner.id,
-                published_at=datetime.now(UTC),
-            )
+        version = MenuVersion(
+            organization_id=org.id,
+            restaurant_id=restaurant.id,
+            menu_id=menu.id,
+            version_number=1,
+            status="PUBLISHED",
+            snapshot_json=snapshot,
+            content_hash=digest,
+            published_by=owner.id,
+            published_at=datetime.now(UTC),
         )
+        session.add(version)
+        await session.flush()
+        menu.published_version_id = version.id
+    elif menu.published_version_id is None:
+        existing_version = (
+            await session.execute(
+                select(MenuVersion)
+                .where(MenuVersion.menu_id == menu.id)
+                .order_by(MenuVersion.version_number.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if existing_version is not None:
+            menu.published_version_id = existing_version.id
 
     qr = (
         await session.execute(select(RestaurantQRCode).where(RestaurantQRCode.code == "pilot-main"))
