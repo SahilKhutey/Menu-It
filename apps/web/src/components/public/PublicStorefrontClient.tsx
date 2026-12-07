@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { resolveBorderRadiusCss } from '@menu-it/theme-engine';
 import {
   Alert,
   Badge,
@@ -13,17 +14,23 @@ import {
   formatCartAnnouncement,
 } from '@menu-it/ui';
 import { apiConfig } from '@/config/api.config';
+import { resolveMediaUrl } from '@/lib/format';
 import { orderingApi, type CartSummaryDTO } from '@/services/ordering-api';
 
 export interface PublicProductVariantOption {
   id: string;
   name: string;
   price_adjustment_minor: number;
+  explicit_price_minor?: number | null;
 }
 
 export interface PublicProductVariantGroup {
   id: string;
   name: string;
+  selection_type?: string;
+  is_required?: boolean;
+  min_selections?: number;
+  max_selections?: number;
   options?: PublicProductVariantOption[];
 }
 
@@ -36,10 +43,18 @@ export interface PublicProductAddonOption {
 export interface PublicProductAddonGroup {
   id: string;
   name: string;
+  selection_type?: string;
+  is_required?: boolean;
   min_select?: number;
   max_select?: number;
+  min_selections?: number;
+  max_selections?: number;
   options?: PublicProductAddonOption[];
 }
+
+export type AllergenEntry =
+  | string
+  | { name?: string; label?: string; code?: string; allergen_code?: string; declaration?: string };
 
 export interface PublicProduct {
   id: string;
@@ -50,7 +65,11 @@ export interface PublicProduct {
   currency_code: string;
   available: boolean;
   dietary_tags?: string[];
-  allergens?: string[];
+  dietary_attributes?: string[];
+  allergens?: AllergenEntry[];
+  image_url?: string | null;
+  thumbnail_url?: string | null;
+  alt_text?: string | null;
   variant_groups?: PublicProductVariantGroup[];
   addon_groups?: PublicProductAddonGroup[];
 }
@@ -89,21 +108,37 @@ export interface PublicStorefrontData {
   branding?: {
     primary_color?: string;
     secondary_color?: string;
+    accent_color?: string;
     background_color?: string;
     text_color?: string;
     font_family?: string;
+    border_radius?: string | null;
     logo_url?: string | null;
     cover_image_url?: string | null;
   };
   appearance?: {
+    layout?: string;
     template_id?: string;
     layout_mode?: string;
     show_prices?: boolean;
     show_descriptions?: boolean;
+    show_item_descriptions?: boolean;
+    show_item_images?: boolean;
+    show_dietary_labels?: boolean;
+    card_style?: string;
+    price_alignment?: 'left' | 'right' | string;
+    category_navigation?: 'sticky' | 'tabs' | 'none' | string;
+    image_ratio?: '1:1' | '4:3' | '16:9' | string;
+    columns_mobile?: number;
+    columns_tablet?: number;
+    columns_desktop?: number;
   };
   localization?: {
     default_language?: string;
+    locale?: string;
+    currency?: string;
     currency_code?: string;
+    direction?: 'ltr' | 'rtl' | string;
   };
   branches?: Array<{
     id: string;
@@ -119,6 +154,23 @@ export interface PublicStorefrontData {
     city?: string | null;
   } | null;
   menus?: PublicMenuSnapshot[];
+}
+
+function getDietaryTags(product: PublicProduct): string[] {
+  return product.dietary_attributes ?? product.dietary_tags ?? [];
+}
+
+function formatAllergens(allergens?: AllergenEntry[]): string {
+  if (!allergens || allergens.length === 0) return '';
+  return allergens
+    .map((entry) => {
+      if (typeof entry === 'string') return entry;
+      const codeOrLabel = entry.label || entry.name || entry.allergen_code || entry.code || '';
+      if (!codeOrLabel) return '';
+      return entry.declaration ? `${codeOrLabel} (${entry.declaration})` : codeOrLabel;
+    })
+    .filter(Boolean)
+    .join(', ');
 }
 
 function formatMoney(minor: number, currency: string, locale = 'en-US'): string {
@@ -149,6 +201,8 @@ function sendAnalyticsEvent(
         label_key: extra?.label_key ?? null,
       }),
       keepalive: true,
+    }).catch(() => {
+      // Non-blocking analytics
     });
   } catch {
     // Non-blocking analytics
@@ -158,29 +212,108 @@ function sendAnalyticsEvent(
 export function PublicStorefrontClient({
   storefront,
   tableNumber,
+  tableId,
+  diningSessionId,
   initialBranchSlug,
 }: {
   storefront: PublicStorefrontData;
   tableNumber?: string;
+  tableId?: string;
+  diningSessionId?: string;
   initialBranchSlug?: string;
 }) {
   const menus = useMemo(() => storefront.menus ?? [], [storefront.menus]);
   const [selectedMenuIdx, setSelectedMenuIdx] = useState(0);
+  const [selectedCategoryTabId, setSelectedCategoryTabId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [availableOnly, setAvailableOnly] = useState(false);
   const [dietaryFilter, setDietaryFilter] = useState<string>('ALL');
   const [selectedProduct, setSelectedProduct] = useState<PublicProduct | null>(null);
+  const [selectedVariants, setSelectedVariants] = useState<Record<string, string[]>>({});
+  const [selectedAddons, setSelectedAddons] = useState<Record<string, string[]>>({});
+  const [itemQuantity, setItemQuantity] = useState(1);
+  const [itemNotes, setItemNotes] = useState('');
   const [cart, setCart] = useState<CartSummaryDTO | null>(null);
   const [guestToken, setGuestToken] = useState<string | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
+  const availableOrderTypes = useMemo(() => {
+    const enabled = new Set((storefront.enabled_services ?? []).map((s) => s.toUpperCase()));
+    const modes: Array<'DINE_IN' | 'TAKEAWAY' | 'DELIVERY'> = [];
+    const canDineIn = Boolean(tableId && diningSessionId);
+    if (canDineIn && (enabled.size === 0 || enabled.has('DINE_IN'))) {
+      modes.push('DINE_IN');
+    }
+    if (enabled.size === 0 || enabled.has('TAKEAWAY') || !canDineIn) {
+      modes.push('TAKEAWAY');
+    }
+    if (enabled.has('DELIVERY')) {
+      modes.push('DELIVERY');
+    }
+    return modes;
+  }, [storefront.enabled_services, tableId, diningSessionId]);
+  const [orderType, setOrderType] = useState<'DINE_IN' | 'TAKEAWAY' | 'DELIVERY'>(() =>
+    tableId && diningSessionId ? 'DINE_IN' : 'TAKEAWAY',
+  );
   const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [orderNotes, setOrderNotes] = useState(() =>
+    tableNumber && !diningSessionId ? `Table ${tableNumber}` : '',
+  );
+  const [deliveryAddress1, setDeliveryAddress1] = useState('');
+  const [deliveryCity, setDeliveryCity] = useState('');
+  const [deliveryPostalCode, setDeliveryPostalCode] = useState('');
   const [addBusy, setAddBusy] = useState(false);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [cartMessage, setCartMessage] = useState<string | null>(null);
   const [cartAnnouncement, setCartAnnouncement] = useState('');
 
+  const modalPricing = useMemo(() => {
+    if (!selectedProduct) return { unitMinor: 0, totalMinor: 0 };
+    let explicitMinor: number | null = null;
+    let variantAdj = 0;
+    for (const vg of selectedProduct.variant_groups ?? []) {
+      const chosenIds = new Set(selectedVariants[vg.id] ?? []);
+      for (const opt of vg.options ?? []) {
+        if (!chosenIds.has(opt.id)) continue;
+        if (opt.explicit_price_minor != null) {
+          explicitMinor = opt.explicit_price_minor;
+        } else {
+          variantAdj += opt.price_adjustment_minor;
+        }
+      }
+    }
+    let addonSum = 0;
+    for (const ag of selectedProduct.addon_groups ?? []) {
+      const chosenIds = new Set(selectedAddons[ag.id] ?? []);
+      for (const opt of ag.options ?? []) {
+        if (chosenIds.has(opt.id)) {
+          addonSum += opt.price_minor;
+        }
+      }
+    }
+    const baseOrExplicit = explicitMinor ?? selectedProduct.base_price_minor;
+    const unitMinor = Math.max(
+      0,
+      baseOrExplicit + (explicitMinor == null ? variantAdj : 0) + addonSum,
+    );
+    return { unitMinor, totalMinor: unitMinor * itemQuantity };
+  }, [selectedProduct, selectedVariants, selectedAddons, itemQuantity]);
+
   const openProduct = (product: PublicProduct) => {
     setCartMessage(null);
+    const initVariants: Record<string, string[]> = {};
+    for (const vg of product.variant_groups ?? []) {
+      const isSingle = vg.selection_type !== 'multiple';
+      if (vg.is_required && isSingle && (vg.options?.length ?? 0) > 0) {
+        initVariants[vg.id] = [vg.options![0].id];
+      } else {
+        initVariants[vg.id] = [];
+      }
+    }
+    setSelectedVariants(initVariants);
+    setSelectedAddons({});
+    setItemQuantity(1);
+    setItemNotes('');
     setSelectedProduct(product);
     sendAnalyticsEvent(storefront.public_slug, 'item_view', {
       label_key: product.name,
@@ -202,10 +335,37 @@ export function PublicStorefrontClient({
   const activeBranchId = storefront.active_branch?.id || storefront.branches?.[0]?.id || null;
 
   const activeMenu = menus[selectedMenuIdx] ?? menus[0] ?? null;
-  const templateId = storefront.appearance?.template_id || 'modern';
+  const templateId = storefront.appearance?.layout || storefront.appearance?.template_id || 'grid';
+  const showPrices = storefront.appearance?.show_prices !== false;
+  const showDescriptions =
+    (storefront.appearance?.show_item_descriptions ?? storefront.appearance?.show_descriptions) !==
+    false;
+  const showDietaryLabels = storefront.appearance?.show_dietary_labels !== false;
+  const showItemImages = storefront.appearance?.show_item_images !== false;
+  const cardStyle = storefront.appearance?.card_style ?? 'rounded';
+  const priceAlignment = storefront.appearance?.price_alignment === 'left' ? 'left' : 'right';
+  const categoryNavigation =
+    storefront.appearance?.category_navigation ??
+    (templateId === 'category_tabs' ? 'tabs' : 'sticky');
+  const imageAspectRatio =
+    storefront.appearance?.image_ratio === '1:1'
+      ? '1 / 1'
+      : storefront.appearance?.image_ratio === '16:9'
+        ? '16 / 9'
+        : '4 / 3';
+  const brandBorderRadius =
+    cardStyle === 'flat' ? '0px' : resolveBorderRadiusCss(storefront.branding?.border_radius);
+  const desktopCols = storefront.appearance?.columns_desktop ?? 3;
+  const coverImageUrl = resolveMediaUrl(storefront.branding?.cover_image_url);
+  const logoUrl = resolveMediaUrl(storefront.branding?.logo_url);
   const currencyFallback =
-    storefront.localization?.currency_code || storefront.currency_code || 'INR';
-  const locale = storefront.localization?.default_language || 'en-US';
+    storefront.localization?.currency ||
+    storefront.localization?.currency_code ||
+    storefront.currency_code ||
+    'INR';
+  const locale =
+    storefront.localization?.locale || storefront.localization?.default_language || 'en-US';
+  const direction = storefront.localization?.direction === 'rtl' ? 'rtl' : 'ltr';
   const restaurantTitle =
     storefront.display_name || storefront.public_name || storefront.public_slug;
 
@@ -220,7 +380,7 @@ export function PublicStorefrontClient({
     for (const menu of menus) {
       for (const cat of menu.snapshot.categories ?? []) {
         for (const prod of cat.products ?? []) {
-          for (const tag of prod.dietary_tags ?? []) {
+          for (const tag of getDietaryTags(prod)) {
             tags.add(tag);
           }
         }
@@ -236,8 +396,9 @@ export function PublicStorefrontClient({
       .map((cat) => {
         const products = (cat.products ?? []).filter((prod) => {
           if (availableOnly && !prod.available) return false;
+          const productTags = getDietaryTags(prod);
           if (dietaryFilter !== 'ALL') {
-            const tags = (prod.dietary_tags ?? []).map((t) => t.toLowerCase());
+            const tags = productTags.map((t) => t.toLowerCase());
             if (!tags.includes(dietaryFilter.toLowerCase())) return false;
           }
           if (!q) return true;
@@ -245,7 +406,7 @@ export function PublicStorefrontClient({
             prod.name,
             prod.short_description ?? '',
             prod.description ?? '',
-            ...(prod.dietary_tags ?? []),
+            ...productTags,
           ]
             .join(' ')
             .toLowerCase();
@@ -256,14 +417,29 @@ export function PublicStorefrontClient({
       .filter((cat) => cat.products.length > 0);
   }, [activeMenu, searchQuery, availableOnly, dietaryFilter]);
 
-  const isGridTemplate = templateId === 'grid' || templateId === 'modern';
+  const isGridTemplate =
+    templateId === 'grid' ||
+    templateId === 'modern' ||
+    templateId === 'editorial' ||
+    templateId === 'featured' ||
+    templateId === 'category_tabs';
+
+  const displayedCategories =
+    categoryNavigation === 'tabs' && filteredCategories.length > 0
+      ? filteredCategories.filter(
+          (cat) => cat.id === (selectedCategoryTabId ?? filteredCategories[0].id),
+        )
+      : filteredCategories;
 
   return (
     <div
       className="restaurant-theme"
+      dir={direction}
       style={
         {
           '--brand-primary': storefront.branding?.primary_color || '#f97316',
+          '--brand-secondary': storefront.branding?.secondary_color || '#ea580c',
+          '--brand-accent': storefront.branding?.accent_color || '#fff7ed',
           '--background': storefront.branding?.background_color || '#ffffff',
           '--foreground': storefront.branding?.text_color || '#111827',
           fontFamily: storefront.branding?.font_family || 'inherit',
@@ -287,6 +463,16 @@ export function PublicStorefrontClient({
                 : 'var(--card)',
           }}
         >
+          {coverImageUrl && (
+            <div style={{ marginBottom: 16, overflow: 'hidden', borderRadius: 12 }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={coverImageUrl}
+                alt={`${restaurantTitle} cover`}
+                style={{ width: '100%', height: 180, objectFit: 'cover', display: 'block' }}
+              />
+            </div>
+          )}
           <div
             style={{
               display: 'flex',
@@ -297,7 +483,21 @@ export function PublicStorefrontClient({
             }}
           >
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                {logoUrl && (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={logoUrl}
+                    alt={`${restaurantTitle} logo`}
+                    style={{
+                      width: 56,
+                      height: 56,
+                      objectFit: 'cover',
+                      borderRadius: 12,
+                      border: '1px solid var(--border)',
+                    }}
+                  />
+                )}
                 <h1 style={{ fontSize: '2rem', fontWeight: 700, margin: 0 }}>{restaurantTitle}</h1>
                 <Badge variant="outline">{templateId.toUpperCase()}</Badge>
                 {tableNumber && <Badge variant="success">Table {tableNumber}</Badge>}
@@ -454,29 +654,67 @@ export function PublicStorefrontClient({
               )}
             </div>
 
-            {/* Category Jump Links */}
-            {filteredCategories.length > 1 && (
+            {/* Category Jump Links / Tabs */}
+            {categoryNavigation !== 'none' && filteredCategories.length > 1 && (
               <nav
                 aria-label="Menu categories"
-                style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}
+                style={{
+                  display: 'flex',
+                  gap: 8,
+                  overflowX: 'auto',
+                  padding: '6px 0',
+                  position: categoryNavigation === 'sticky' ? 'sticky' : 'static',
+                  top: 0,
+                  zIndex: 10,
+                  background: 'var(--background)',
+                }}
               >
-                {filteredCategories.map((cat) => (
-                  <a
-                    key={cat.id}
-                    href={`#cat-${cat.id}`}
-                    style={{
-                      padding: '6px 12px',
-                      borderRadius: 8,
-                      border: '1px solid var(--border)',
-                      fontSize: 13,
-                      whiteSpace: 'nowrap',
-                      textDecoration: 'none',
-                      color: 'var(--foreground)',
-                    }}
-                  >
-                    {cat.name}
-                  </a>
-                ))}
+                {filteredCategories.map((cat, idx) => {
+                  const isTabActive =
+                    categoryNavigation === 'tabs' &&
+                    cat.id === (selectedCategoryTabId ?? filteredCategories[0]?.id);
+                  if (categoryNavigation === 'tabs') {
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setSelectedCategoryTabId(cat.id)}
+                        aria-pressed={isTabActive}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: brandBorderRadius,
+                          border: `1px solid ${isTabActive ? 'var(--brand-primary)' : 'var(--border)'}`,
+                          fontSize: 13,
+                          whiteSpace: 'nowrap',
+                          cursor: 'pointer',
+                          background: isTabActive ? 'var(--brand-primary)' : 'var(--card)',
+                          color: isTabActive ? '#ffffff' : 'var(--foreground)',
+                          fontWeight: isTabActive ? 600 : 400,
+                        }}
+                      >
+                        {cat.name}
+                      </button>
+                    );
+                  }
+                  return (
+                    <a
+                      key={cat.id}
+                      href={`#cat-${cat.id}`}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: brandBorderRadius,
+                        border: '1px solid var(--border)',
+                        fontSize: 13,
+                        whiteSpace: 'nowrap',
+                        textDecoration: 'none',
+                        color: 'var(--foreground)',
+                        fontWeight: idx === 0 ? 500 : 400,
+                      }}
+                    >
+                      {cat.name}
+                    </a>
+                  );
+                })}
               </nav>
             )}
           </section>
@@ -491,7 +729,7 @@ export function PublicStorefrontClient({
               </p>
             </CardContent>
           </Card>
-        ) : filteredCategories.length === 0 ? (
+        ) : displayedCategories.length === 0 ? (
           <Card>
             <CardContent style={{ padding: 24 }}>
               <p style={{ color: 'var(--muted-foreground)', margin: 0 }}>
@@ -501,7 +739,7 @@ export function PublicStorefrontClient({
           </Card>
         ) : (
           <div style={{ display: 'grid', gap: 24 }}>
-            {filteredCategories.map((category) => (
+            {displayedCategories.map((category) => (
               <section key={category.id} id={`cat-${category.id}`}>
                 <h2 style={{ fontSize: '1.35rem', fontWeight: 700, marginBottom: 12 }}>
                   {category.name}
@@ -511,79 +749,123 @@ export function PublicStorefrontClient({
                     display: 'grid',
                     gap: 14,
                     gridTemplateColumns: isGridTemplate
-                      ? 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))'
+                      ? `repeat(auto-fill, minmax(min(100%, ${desktopCols >= 4 ? '220px' : '260px'}), 1fr))`
                       : '1fr',
                   }}
                 >
-                  {(category.products ?? []).map((product) => (
-                    <Card
-                      key={product.id}
-                      style={{
-                        transition: 'transform 120ms ease',
-                      }}
-                    >
-                      <CardHeader>
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'flex-start',
-                            gap: 12,
-                          }}
-                        >
-                          <CardTitle style={{ fontSize: '1.05rem', flex: 1 }}>
-                            <button
-                              type="button"
-                              onClick={() => openProduct(product)}
-                              style={{
-                                background: 'transparent',
-                                border: 'none',
-                                padding: 0,
-                                textAlign: 'left',
-                                cursor: 'pointer',
-                                color: 'inherit',
-                                font: 'inherit',
-                                width: '100%',
-                              }}
-                            >
-                              {product.name}
-                            </button>
-                          </CardTitle>
-                          <span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
-                            {formatMoney(
-                              product.base_price_minor,
-                              product.currency_code || currencyFallback,
-                              locale,
-                            )}
-                          </span>
-                        </div>
-                      </CardHeader>
-                      <CardContent>
-                        {product.short_description && (
-                          <p
+                  {(category.products ?? []).map((product) => {
+                    const cardImgUrl = showItemImages
+                      ? resolveMediaUrl(product.thumbnail_url || product.image_url)
+                      : null;
+                    return (
+                      <Card
+                        key={product.id}
+                        style={{
+                          transition: 'transform 120ms ease',
+                          overflow: 'hidden',
+                          borderRadius: brandBorderRadius,
+                          boxShadow:
+                            cardStyle === 'elevated'
+                              ? '0 8px 24px rgba(15, 23, 42, 0.08)'
+                              : undefined,
+                        }}
+                      >
+                        {cardImgUrl && (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={cardImgUrl}
+                            alt={product.alt_text || product.name}
                             style={{
-                              color: 'var(--muted-foreground)',
-                              fontSize: 14,
-                              marginTop: 0,
-                              marginBottom: 10,
+                              width: '100%',
+                              aspectRatio: imageAspectRatio,
+                              maxHeight: 200,
+                              objectFit: 'cover',
+                              display: 'block',
+                            }}
+                          />
+                        )}
+                        <CardHeader>
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexDirection: priceAlignment === 'left' ? 'column' : 'row',
+                              justifyContent: 'space-between',
+                              alignItems: 'flex-start',
+                              gap: priceAlignment === 'left' ? 4 : 12,
                             }}
                           >
-                            {product.short_description}
-                          </p>
-                        )}
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          <Badge variant={product.available ? 'success' : 'outline'}>
-                            {product.available ? 'Available' : 'Sold Out'}
-                          </Badge>
-                          {(product.dietary_tags ?? []).map((tag) => (
-                            <Badge key={tag} variant="outline">
-                              {tag}
+                            <CardTitle style={{ fontSize: '1.05rem', flex: 1 }}>
+                              <button
+                                type="button"
+                                onClick={() => openProduct(product)}
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  padding: 0,
+                                  textAlign: 'left',
+                                  cursor: 'pointer',
+                                  color: 'inherit',
+                                  font: 'inherit',
+                                  width: '100%',
+                                }}
+                              >
+                                {product.name}
+                              </button>
+                            </CardTitle>
+                            {showPrices && (
+                              <span
+                                style={{
+                                  fontWeight: 700,
+                                  whiteSpace: 'nowrap',
+                                  color: 'var(--brand-primary)',
+                                }}
+                              >
+                                {formatMoney(
+                                  product.base_price_minor,
+                                  product.currency_code || currencyFallback,
+                                  locale,
+                                )}
+                              </span>
+                            )}
+                          </div>
+                        </CardHeader>
+                        <CardContent>
+                          {showDescriptions && product.short_description && (
+                            <p
+                              style={{
+                                color: 'var(--muted-foreground)',
+                                fontSize: 14,
+                                marginTop: 0,
+                                marginBottom: 10,
+                              }}
+                            >
+                              {product.short_description}
+                            </p>
+                          )}
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <Badge variant={product.available ? 'success' : 'outline'}>
+                              {product.available ? 'Available' : 'Sold Out'}
                             </Badge>
-                          ))}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
+                            {showDietaryLabels &&
+                              getDietaryTags(product).map((tag) => {
+                                const upper = tag.toUpperCase();
+                                const dietaryVariant =
+                                  upper === 'VEGETARIAN' || upper === 'VEGAN'
+                                    ? 'success'
+                                    : upper === 'NON_VEG'
+                                      ? 'warning'
+                                      : 'outline';
+                                return (
+                                  <Badge key={tag} variant={dietaryVariant}>
+                                    {tag}
+                                  </Badge>
+                                );
+                              })}
+                          </div>
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
                 </div>
               </section>
             ))}
@@ -631,6 +913,22 @@ export function PublicStorefrontClient({
                 </div>
               </CardHeader>
               <CardContent style={{ display: 'grid', gap: 14 }}>
+                {showItemImages &&
+                  resolveMediaUrl(selectedProduct.image_url || selectedProduct.thumbnail_url) && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={resolveMediaUrl(
+                        selectedProduct.image_url || selectedProduct.thumbnail_url,
+                      )!}
+                      alt={selectedProduct.alt_text || selectedProduct.name}
+                      style={{
+                        width: '100%',
+                        maxHeight: 220,
+                        objectFit: 'cover',
+                        borderRadius: 10,
+                      }}
+                    />
+                  )}
                 <div style={{ fontSize: 18, fontWeight: 700 }}>
                   {formatMoney(
                     selectedProduct.base_price_minor,
@@ -643,125 +941,331 @@ export function PublicStorefrontClient({
                     {selectedProduct.description || selectedProduct.short_description}
                   </p>
                 )}
-                {(selectedProduct.allergens ?? []).length > 0 && (
+                {formatAllergens(selectedProduct.allergens) && (
                   <div>
                     <strong style={{ fontSize: 13 }}>Allergens: </strong>
                     <span style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>
-                      {(selectedProduct.allergens ?? []).join(', ')}
+                      {formatAllergens(selectedProduct.allergens)}
                     </span>
                   </div>
                 )}
-                {(selectedProduct.variant_groups ?? []).map((vg) => (
-                  <div key={vg.id}>
-                    <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 6 }}>{vg.name}</div>
-                    <div style={{ display: 'grid', gap: 6 }}>
-                      {(vg.options ?? []).map((opt) => (
-                        <div
-                          key={opt.id}
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            padding: '6px 10px',
-                            border: '1px solid var(--border)',
-                            borderRadius: 8,
-                            fontSize: 13,
-                          }}
-                        >
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <span>{opt.name}</span>
-                          </div>
-                          <span>
-                            {opt.price_adjustment_minor >= 0 ? '+' : ''}
-                            {formatMoney(
-                              opt.price_adjustment_minor,
-                              selectedProduct.currency_code || currencyFallback,
-                              locale,
-                            )}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-                {(selectedProduct.addon_groups ?? []).map((ag) => (
-                  <div key={ag.id}>
-                    <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 6 }}>{ag.name}</div>
-                    <div style={{ display: 'grid', gap: 6 }}>
-                      {(ag.options ?? []).map((opt) => (
-                        <div
-                          key={opt.id}
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            padding: '6px 10px',
-                            border: '1px solid var(--border)',
-                            borderRadius: 8,
-                            fontSize: 13,
-                          }}
-                        >
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <span>{opt.name}</span>
-                          </div>
-                          <span>
-                            +
-                            {formatMoney(
-                              opt.price_minor,
-                              selectedProduct.currency_code || currencyFallback,
-                              locale,
-                            )}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                {(selectedProduct.variant_groups ?? []).map((vg) => {
+                  const isMulti = vg.selection_type === 'multiple';
+                  const chosen = selectedVariants[vg.id] ?? [];
+                  return (
+                    <fieldset
+                      key={vg.id}
+                      style={{ border: 'none', padding: 0, margin: 0, display: 'grid', gap: 6 }}
+                    >
+                      <legend style={{ fontWeight: 600, fontSize: 14, marginBottom: 6 }}>
+                        {vg.name}
+                        {vg.is_required ? ' (Required)' : ''}
+                      </legend>
+                      {(vg.options ?? []).map((opt) => {
+                        const checked = chosen.includes(opt.id);
+                        return (
+                          <label
+                            key={opt.id}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '8px 10px',
+                              border: checked
+                                ? '1px solid var(--brand-primary, #f97316)'
+                                : '1px solid var(--border)',
+                              borderRadius: 8,
+                              fontSize: 13,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <input
+                                type={isMulti ? 'checkbox' : 'radio'}
+                                name={`variant-group-${vg.id}`}
+                                checked={checked}
+                                onChange={(e) => {
+                                  setCartMessage(null);
+                                  setSelectedVariants((prev) => {
+                                    const current = prev[vg.id] ?? [];
+                                    if (!isMulti) {
+                                      return { ...prev, [vg.id]: [opt.id] };
+                                    }
+                                    if (e.target.checked) {
+                                      if (
+                                        vg.max_selections &&
+                                        current.length >= vg.max_selections
+                                      ) {
+                                        return prev;
+                                      }
+                                      return { ...prev, [vg.id]: [...current, opt.id] };
+                                    }
+                                    return {
+                                      ...prev,
+                                      [vg.id]: current.filter((id) => id !== opt.id),
+                                    };
+                                  });
+                                }}
+                              />
+                              <span>{opt.name}</span>
+                            </span>
+                            <span>
+                              {opt.explicit_price_minor != null ? (
+                                formatMoney(
+                                  opt.explicit_price_minor,
+                                  selectedProduct.currency_code || currencyFallback,
+                                  locale,
+                                )
+                              ) : (
+                                <>
+                                  {opt.price_adjustment_minor >= 0 ? '+' : ''}
+                                  {formatMoney(
+                                    opt.price_adjustment_minor,
+                                    selectedProduct.currency_code || currencyFallback,
+                                    locale,
+                                  )}
+                                </>
+                              )}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </fieldset>
+                  );
+                })}
+                {(selectedProduct.addon_groups ?? []).map((ag) => {
+                  const chosen = selectedAddons[ag.id] ?? [];
+                  const maxSel = ag.max_selections ?? ag.max_select ?? 0;
+                  return (
+                    <fieldset
+                      key={ag.id}
+                      style={{ border: 'none', padding: 0, margin: 0, display: 'grid', gap: 6 }}
+                    >
+                      <legend style={{ fontWeight: 600, fontSize: 14, marginBottom: 6 }}>
+                        {ag.name}
+                        {ag.is_required ? ' (Required)' : ''}
+                        {maxSel > 0 ? ` · Max ${maxSel}` : ''}
+                      </legend>
+                      {(ag.options ?? []).map((opt) => {
+                        const checked = chosen.includes(opt.id);
+                        const atLimit = !checked && maxSel > 0 && chosen.length >= maxSel;
+                        return (
+                          <label
+                            key={opt.id}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '8px 10px',
+                              border: checked
+                                ? '1px solid var(--brand-primary, #f97316)'
+                                : '1px solid var(--border)',
+                              borderRadius: 8,
+                              fontSize: 13,
+                              cursor: atLimit ? 'not-allowed' : 'pointer',
+                              opacity: atLimit ? 0.65 : 1,
+                            }}
+                          >
+                            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={atLimit}
+                                onChange={(e) => {
+                                  setCartMessage(null);
+                                  setSelectedAddons((prev) => {
+                                    const current = prev[ag.id] ?? [];
+                                    if (e.target.checked) {
+                                      if (maxSel > 0 && current.length >= maxSel) return prev;
+                                      return { ...prev, [ag.id]: [...current, opt.id] };
+                                    }
+                                    return {
+                                      ...prev,
+                                      [ag.id]: current.filter((id) => id !== opt.id),
+                                    };
+                                  });
+                                }}
+                              />
+                              <span>{opt.name}</span>
+                            </span>
+                            <span>
+                              +
+                              {formatMoney(
+                                opt.price_minor,
+                                selectedProduct.currency_code || currencyFallback,
+                                locale,
+                              )}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </fieldset>
+                  );
+                })}
                 {activeBranchId && selectedProduct.available && (
-                  <button
-                    type="button"
-                    disabled={addBusy}
-                    onClick={async () => {
-                      if (addBusy) return;
-                      setAddBusy(true);
-                      setCartMessage(null);
-                      try {
-                        let cid = cart?.id;
-                        let tok = guestToken;
-                        if (!cid) {
-                          const created = await orderingApi.createCart(activeBranchId);
-                          cid = created.data.cart_id;
-                          tok = created.data.guest_token;
-                          setGuestToken(tok);
+                  <div style={{ display: 'grid', gap: 10 }}>
+                    <div>
+                      <label
+                        htmlFor="item-special-instructions"
+                        style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}
+                      >
+                        Special instructions (optional)
+                      </label>
+                      <input
+                        id="item-special-instructions"
+                        type="text"
+                        value={itemNotes}
+                        onChange={(e) => setItemNotes(e.target.value)}
+                        placeholder="e.g. Less spicy, extra basil"
+                        maxLength={250}
+                        style={{
+                          width: '100%',
+                          padding: '8px 10px',
+                          borderRadius: 8,
+                          border: '1px solid var(--border)',
+                        }}
+                      />
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <button
+                          type="button"
+                          aria-label={`Decrease quantity for ${selectedProduct.name}`}
+                          disabled={itemQuantity <= 1}
+                          onClick={() => setItemQuantity((q) => Math.max(1, q - 1))}
+                          style={{
+                            minWidth: 32,
+                            minHeight: 32,
+                            border: '1px solid var(--border)',
+                            borderRadius: 6,
+                            background: 'transparent',
+                            cursor: itemQuantity <= 1 ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          −
+                        </button>
+                        <output
+                          aria-label={`Selected quantity for ${selectedProduct.name}`}
+                          style={{ minWidth: 24, textAlign: 'center', fontWeight: 600 }}
+                        >
+                          {itemQuantity}
+                        </output>
+                        <button
+                          type="button"
+                          aria-label={`Increase quantity for ${selectedProduct.name}`}
+                          disabled={itemQuantity >= 20}
+                          onClick={() => setItemQuantity((q) => Math.min(20, q + 1))}
+                          style={{
+                            minWidth: 32,
+                            minHeight: 32,
+                            border: '1px solid var(--border)',
+                            borderRadius: 6,
+                            background: 'transparent',
+                            cursor: itemQuantity >= 20 ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          +
+                        </button>
+                      </div>
+                      <div style={{ fontWeight: 700, fontSize: 15 }}>
+                        Total:{' '}
+                        {formatMoney(
+                          modalPricing.totalMinor,
+                          selectedProduct.currency_code || currencyFallback,
+                          locale,
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={addBusy}
+                      onClick={async () => {
+                        if (addBusy) return;
+                        for (const vg of selectedProduct.variant_groups ?? []) {
+                          const chosenCount = (selectedVariants[vg.id] ?? []).length;
+                          const minRequired = vg.min_selections ?? (vg.is_required ? 1 : 0);
+                          if (chosenCount < minRequired) {
+                            setCartMessage(
+                              `Please select at least ${minRequired} option for ${vg.name}.`,
+                            );
+                            return;
+                          }
                         }
-                        const added = await orderingApi.addCartItem(cid, tok, {
-                          product_id: selectedProduct.id,
-                          quantity: 1,
-                        });
-                        setCart(added.data.cart);
-                        setCartAnnouncement(
-                          formatCartAnnouncement('added', selectedProduct.name, 1),
-                        );
-                        setSelectedProduct(null);
-                        setCartOpen(true);
-                      } catch (err) {
-                        setCartMessage(
-                          err instanceof Error ? err.message : 'Unable to add item to cart.',
-                        );
-                      } finally {
-                        setAddBusy(false);
-                      }
-                    }}
-                    style={{
-                      padding: '10px 16px',
-                      borderRadius: 10,
-                      border: 'none',
-                      fontWeight: 700,
-                      cursor: addBusy ? 'wait' : 'pointer',
-                      background: 'var(--brand-primary, #f97316)',
-                      color: '#fff',
-                    }}
-                  >
-                    {addBusy ? 'Adding...' : 'Add to Order'}
-                  </button>
+                        for (const ag of selectedProduct.addon_groups ?? []) {
+                          const chosenCount = (selectedAddons[ag.id] ?? []).length;
+                          const minRequired =
+                            ag.min_selections ?? ag.min_select ?? (ag.is_required ? 1 : 0);
+                          if (chosenCount < minRequired) {
+                            setCartMessage(
+                              `Please select at least ${minRequired} option for ${ag.name}.`,
+                            );
+                            return;
+                          }
+                        }
+                        const variantOptionIds = Object.values(selectedVariants).flat();
+                        const addonSelections = Object.values(selectedAddons)
+                          .flat()
+                          .map((addonId) => ({ addon_id: addonId, quantity: 1 }));
+                        const trimmedNotes = itemNotes.trim();
+                        setAddBusy(true);
+                        setCartMessage(null);
+                        try {
+                          let cid = cart?.id;
+                          let tok = guestToken;
+                          if (!cid) {
+                            const created = await orderingApi.createCart(activeBranchId);
+                            cid = created.data.cart_id;
+                            tok = created.data.guest_token;
+                            setGuestToken(tok);
+                          }
+                          const added = await orderingApi.addCartItem(cid, tok, {
+                            product_id: selectedProduct.id,
+                            quantity: itemQuantity,
+                            ...(variantOptionIds.length > 0
+                              ? { variant_option_ids: variantOptionIds }
+                              : {}),
+                            ...(addonSelections.length > 0
+                              ? { addon_selections: addonSelections }
+                              : {}),
+                            ...(trimmedNotes ? { special_instructions: trimmedNotes } : {}),
+                          });
+                          setCart(added.data.cart);
+                          setCartAnnouncement(
+                            formatCartAnnouncement('added', selectedProduct.name, itemQuantity),
+                          );
+                          setSelectedProduct(null);
+                          setCartOpen(true);
+                        } catch (err) {
+                          setCartMessage(
+                            err instanceof Error ? err.message : 'Unable to add item to cart.',
+                          );
+                        } finally {
+                          setAddBusy(false);
+                        }
+                      }}
+                      style={{
+                        padding: '10px 16px',
+                        borderRadius: 10,
+                        border: 'none',
+                        fontWeight: 700,
+                        cursor: addBusy ? 'wait' : 'pointer',
+                        background: 'var(--brand-primary, #f97316)',
+                        color: '#fff',
+                      }}
+                    >
+                      {addBusy ? 'Adding...' : 'Add to Order'}
+                    </button>
+                  </div>
                 )}
                 {cartMessage && <Alert variant="destructive">{cartMessage}</Alert>}
               </CardContent>
@@ -859,6 +1363,11 @@ export function PublicStorefrontClient({
                       <div style={{ fontWeight: 600 }}>
                         {item.quantity} × {item.product_name}
                       </div>
+                      {item.special_instructions && (
+                        <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                          Note: {item.special_instructions}
+                        </div>
+                      )}
                       <div style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>
                         {formatMoney(item.line_total_minor, cart.currency_code, locale)}
                       </div>
@@ -977,16 +1486,155 @@ export function PublicStorefrontClient({
                 <div style={{ fontWeight: 700, fontSize: 16 }}>
                   Total: {formatMoney(cart.totals.grand_total_minor, cart.currency_code, locale)}
                 </div>
+                {availableOrderTypes.length > 1 && (
+                  <fieldset
+                    style={{ border: 'none', padding: 0, margin: 0, display: 'grid', gap: 6 }}
+                  >
+                    <legend style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
+                      Order Type
+                    </legend>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {availableOrderTypes.map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          aria-pressed={orderType === mode}
+                          onClick={() => {
+                            setCartMessage(null);
+                            setOrderType(mode);
+                          }}
+                          style={{
+                            padding: '6px 12px',
+                            borderRadius: 8,
+                            border:
+                              orderType === mode
+                                ? '1px solid var(--brand-primary, #f97316)'
+                                : '1px solid var(--border)',
+                            background:
+                              orderType === mode ? 'var(--brand-primary, #f97316)' : 'transparent',
+                            color: orderType === mode ? '#fff' : 'var(--foreground)',
+                            fontWeight: 600,
+                            fontSize: 13,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {mode === 'DINE_IN'
+                            ? tableNumber
+                              ? `Dine-In (Table ${tableNumber})`
+                              : 'Dine-In'
+                            : mode === 'DELIVERY'
+                              ? 'Delivery'
+                              : 'Takeaway'}
+                        </button>
+                      ))}
+                    </div>
+                  </fieldset>
+                )}
                 <label htmlFor="takeaway-customer-name" style={{ fontSize: 13, fontWeight: 600 }}>
-                  Customer name for takeaway pickup
+                  {orderType === 'DINE_IN'
+                    ? 'Guest name for table service'
+                    : orderType === 'DELIVERY'
+                      ? 'Recipient name'
+                      : 'Customer name for takeaway pickup'}
                 </label>
                 <input
                   id="takeaway-customer-name"
                   type="text"
-                  placeholder="Your name for takeaway pickup"
-                  aria-label="Customer name for takeaway pickup"
+                  placeholder={
+                    orderType === 'TAKEAWAY' ? 'Your name for takeaway pickup' : 'Your name'
+                  }
+                  aria-label="Customer name for order"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    border: '1px solid var(--border)',
+                  }}
+                />
+                <label htmlFor="checkout-customer-phone" style={{ fontSize: 13, fontWeight: 600 }}>
+                  Phone number {orderType === 'DELIVERY' ? '(required)' : '(optional)'}
+                </label>
+                <input
+                  id="checkout-customer-phone"
+                  type="tel"
+                  placeholder="+91 9876543210"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    border: '1px solid var(--border)',
+                  }}
+                />
+                {orderType === 'DELIVERY' && (
+                  <>
+                    <label
+                      htmlFor="delivery-address-line1"
+                      style={{ fontSize: 13, fontWeight: 600 }}
+                    >
+                      Delivery street address
+                    </label>
+                    <input
+                      id="delivery-address-line1"
+                      type="text"
+                      placeholder="123 MG Road, Apt 4B"
+                      value={deliveryAddress1}
+                      onChange={(e) => setDeliveryAddress1(e.target.value)}
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                      }}
+                    />
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <div style={{ flex: '1 1 140px', display: 'grid', gap: 4 }}>
+                        <label htmlFor="delivery-city" style={{ fontSize: 13, fontWeight: 600 }}>
+                          City
+                        </label>
+                        <input
+                          id="delivery-city"
+                          type="text"
+                          placeholder="Bengaluru"
+                          value={deliveryCity}
+                          onChange={(e) => setDeliveryCity(e.target.value)}
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: 8,
+                            border: '1px solid var(--border)',
+                          }}
+                        />
+                      </div>
+                      <div style={{ flex: '1 1 110px', display: 'grid', gap: 4 }}>
+                        <label htmlFor="delivery-postal" style={{ fontSize: 13, fontWeight: 600 }}>
+                          Postal code
+                        </label>
+                        <input
+                          id="delivery-postal"
+                          type="text"
+                          placeholder="560001"
+                          value={deliveryPostalCode}
+                          onChange={(e) => setDeliveryPostalCode(e.target.value)}
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: 8,
+                            border: '1px solid var(--border)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+                <label htmlFor="checkout-order-notes" style={{ fontSize: 13, fontWeight: 600 }}>
+                  Order notes (optional)
+                </label>
+                <input
+                  id="checkout-order-notes"
+                  type="text"
+                  placeholder="Cutlery, allergies, or arrival notes"
+                  maxLength={500}
+                  value={orderNotes}
+                  onChange={(e) => setOrderNotes(e.target.value)}
                   style={{
                     padding: '10px 12px',
                     borderRadius: 8,
@@ -998,14 +1646,44 @@ export function PublicStorefrontClient({
                   type="button"
                   disabled={checkoutBusy || cart.items.length === 0}
                   onClick={async () => {
+                    if (
+                      orderType === 'DELIVERY' &&
+                      (!customerPhone.trim() || !deliveryAddress1.trim() || !deliveryCity.trim())
+                    ) {
+                      setCartMessage(
+                        'Please provide phone number, street address, and city for delivery.',
+                      );
+                      return;
+                    }
                     setCheckoutBusy(true);
                     setCartMessage(null);
                     try {
                       const idemKey = crypto.randomUUID();
                       const res = await orderingApi.submitCheckout(idemKey, guestToken, {
                         cart_id: cart.id,
-                        order_type: 'TAKEAWAY',
+                        order_type: orderType,
                         customer_name: customerName.trim() || 'Guest',
+                        ...(customerPhone.trim() ? { customer_phone: customerPhone.trim() } : {}),
+                        ...(orderNotes.trim() ? { customer_notes: orderNotes.trim() } : {}),
+                        ...(orderType === 'DINE_IN'
+                          ? {
+                              table_id: tableId,
+                              dining_session_id: diningSessionId,
+                            }
+                          : {}),
+                        ...(orderType === 'DELIVERY'
+                          ? {
+                              delivery_address: {
+                                recipient_name: customerName.trim() || 'Guest',
+                                recipient_phone: customerPhone.trim(),
+                                address_line_1: deliveryAddress1.trim(),
+                                city: deliveryCity.trim(),
+                                ...(deliveryPostalCode.trim()
+                                  ? { postal_code: deliveryPostalCode.trim() }
+                                  : {}),
+                              },
+                            }
+                          : {}),
                       });
                       window.location.href = `/orders/${res.data.order_id}?token=${encodeURIComponent(res.data.tracking_token)}`;
                     } catch (err) {
@@ -1026,7 +1704,13 @@ export function PublicStorefrontClient({
                     color: '#fff',
                   }}
                 >
-                  {checkoutBusy ? 'Submitting...' : 'Place Takeaway Order'}
+                  {checkoutBusy
+                    ? 'Submitting...'
+                    : orderType === 'DINE_IN'
+                      ? 'Place Dine-In Order'
+                      : orderType === 'DELIVERY'
+                        ? 'Place Delivery Order'
+                        : 'Place Takeaway Order'}
                 </button>
               </CardContent>
             </Card>

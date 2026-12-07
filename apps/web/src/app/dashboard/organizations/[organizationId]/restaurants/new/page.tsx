@@ -2,46 +2,90 @@
 
 import { useState, type FormEvent } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { Button, Card, CardContent, CardHeader, CardTitle, Container, Input } from '@menu-it/ui';
+import Link from 'next/link';
+import {
+  Alert,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Container,
+  Input,
+} from '@menu-it/ui';
+import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
+import { useOptionalAuth } from '@/hooks/useAuth';
 import { createOrgRestaurant } from '@/services/org-api';
+
+function toSlug(value: string): string {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
 
 export default function NewRestaurantPage() {
   const params = useParams<{ organizationId: string }>();
   const router = useRouter();
+  const auth = useOptionalAuth();
+  const orgCtx = useOptionalActiveOrganization();
+
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
+  const [slugTouched, setSlugTouched] = useState(false);
   const [timezone, setTimezone] = useState('Asia/Kolkata');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
+    setSubmitting(true);
     try {
-      await createOrgRestaurant(params.organizationId, {
-        name: name.trim(),
-        slug: slug.trim().toLowerCase(),
-        timezone: timezone.trim(),
-      });
+      const res = await createOrgRestaurant(
+        params.organizationId,
+        {
+          name: name.trim(),
+          slug: slug.trim().toLowerCase(),
+          timezone: timezone.trim(),
+        },
+        auth?.accessToken ?? undefined,
+      );
+      await orgCtx?.refreshContext(params.organizationId);
+      if (res.data?.id) {
+        orgCtx?.setSelectedRestaurantId(res.data.id);
+      }
       router.push(`/dashboard/organizations/${params.organizationId}/restaurants`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create restaurant.');
+    } finally {
+      setSubmitting(false);
     }
   }
 
   return (
     <Container size="sm" style={{ padding: '40px 24px' }}>
-      <Card>
+      <Link href={`/dashboard/organizations/${params.organizationId}/restaurants`}>
+        ← Back to Restaurants
+      </Link>
+      <Card style={{ marginTop: '16px' }}>
         <CardHeader>
           <CardTitle>Create Restaurant</CardTitle>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} style={{ display: 'grid', gap: '16px' }}>
-            {error && <p role="alert">{error}</p>}
+            {error && <Alert variant="destructive">{error}</Alert>}
             <label style={{ display: 'grid', gap: '6px' }}>
               <span>Restaurant Name</span>
               <Input
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setName(next);
+                  if (!slugTouched) setSlug(toSlug(next));
+                }}
                 placeholder="Spice Garden"
                 required
               />
@@ -50,7 +94,10 @@ export default function NewRestaurantPage() {
               <span>Slug</span>
               <Input
                 value={slug}
-                onChange={(e) => setSlug(e.target.value)}
+                onChange={(e) => {
+                  setSlugTouched(true);
+                  setSlug(e.target.value);
+                }}
                 placeholder="spice-garden"
                 required
               />
@@ -59,7 +106,9 @@ export default function NewRestaurantPage() {
               <span>IANA Time Zone</span>
               <Input value={timezone} onChange={(e) => setTimezone(e.target.value)} required />
             </label>
-            <Button type="submit">Create Restaurant</Button>
+            <Button type="submit" loading={submitting}>
+              Create Restaurant
+            </Button>
           </form>
         </CardContent>
       </Card>

@@ -43,7 +43,10 @@ async def test_seed_mvp_is_idempotent(db_session: AsyncSession) -> None:
     assert {item["name"] for item in menu_products} == {"Margherita Pizza", "Paneer Tikka"}
 
     slugs = await publishing.list_published_slugs()
-    assert any(entry["public_slug"] == "pilot-bistro" for entry in slugs)
+    assert any(
+        entry["public_slug"] == "pilot-bistro" and entry["display_name"] == "Pilot Bistro"
+        for entry in slugs
+    )
 
     qr = await publishing.resolve_public_qr("pilot-main")
     assert qr["public_slug"] == "pilot-bistro"

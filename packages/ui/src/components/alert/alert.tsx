@@ -1,4 +1,4 @@
-import React, { type ReactNode } from 'react';
+import React, { type CSSProperties, type ReactNode } from 'react';
 import './alert.css';
 
 export type AlertVariant = 'info' | 'success' | 'warning' | 'destructive';
@@ -9,15 +9,24 @@ export interface AlertProps {
   children: ReactNode;
   onDismiss?: () => void;
   className?: string;
+  style?: CSSProperties;
 }
 
-export function Alert({ variant = 'info', title, children, onDismiss, className }: AlertProps) {
+export function Alert({
+  variant = 'info',
+  title,
+  children,
+  onDismiss,
+  className,
+  style,
+}: AlertProps) {
   const role = variant === 'destructive' || variant === 'warning' ? 'alert' : 'status';
 
   return (
     <div
       role={role}
       className={['ui-alert', `ui-alert--${variant}`, className].filter(Boolean).join(' ')}
+      style={style}
     >
       <div className="ui-alert__content">
         {title && <p className="ui-alert__title">{title}</p>}

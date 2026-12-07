@@ -164,9 +164,177 @@ export const modernMinimal: ThemeDefinition = {
   },
 };
 
+export interface RestaurantThemePresetSummary {
+  id: string;
+  name: string;
+  description: string;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  backgroundColor: string;
+  textColor: string;
+  fontFamily: (typeof SUPPORTED_RESTAURANT_FONTS)[number];
+  borderRadius: (typeof BORDER_RADIUS_OPTIONS)[number]['value'];
+}
+
+export const SUPPORTED_RESTAURANT_FONTS = [
+  'Inter',
+  'Lora',
+  'Poppins',
+  'Roboto',
+  'Playfair Display',
+] as const;
+
+export const BORDER_RADIUS_OPTIONS = [
+  { value: 'none', label: 'Square (0px)', css: '0px', cardRem: '0.25rem', btnRem: '0.25rem' },
+  { value: 'small', label: 'Subtle (4px)', css: '4px', cardRem: '0.25rem', btnRem: '0.25rem' },
+  { value: 'medium', label: 'Rounded (8px)', css: '8px', cardRem: '0.5rem', btnRem: '0.5rem' },
+  { value: 'large', label: 'Soft (14px)', css: '14px', cardRem: '0.75rem', btnRem: '0.75rem' },
+  { value: 'full', label: 'Pill (20px)', css: '20px', cardRem: '1rem', btnRem: '9999px' },
+] as const;
+
+export function resolveBorderRadiusCss(token?: string | null): string {
+  const match = BORDER_RADIUS_OPTIONS.find((item) => item.value === token);
+  return match?.css ?? '8px';
+}
+
+function createRestaurantPreset(summary: RestaurantThemePresetSummary): ThemeDefinition {
+  const radiusCfg =
+    BORDER_RADIUS_OPTIONS.find((r) => r.value === summary.borderRadius) ?? BORDER_RADIUS_OPTIONS[2];
+  return {
+    id: summary.id,
+    name: summary.name,
+    version: 1,
+    isRestaurantTheme: true,
+    colors: {
+      background: summary.backgroundColor,
+      foreground: summary.textColor,
+      surface: '#ffffff',
+      surfaceMuted: summary.accentColor,
+      primary: summary.primaryColor,
+      primaryForeground: '#ffffff',
+      secondary: summary.secondaryColor,
+      secondaryForeground: '#ffffff',
+      muted: summary.accentColor,
+      mutedForeground: '#52525b',
+      border: '#e5e7eb',
+      input: '#d4d4d8',
+      ring: summary.primaryColor,
+      accent: summary.accentColor,
+      accentForeground: summary.primaryColor,
+      destructive: '#dc2626',
+      destructiveForeground: '#ffffff',
+      success: '#16a34a',
+      successForeground: '#ffffff',
+      warning: '#d97706',
+      warningForeground: '#ffffff',
+      info: '#2563eb',
+      infoForeground: '#ffffff',
+    },
+    typography: {
+      fontFamily: summary.fontFamily,
+      headingFontFamily: summary.fontFamily,
+      baseFontSize: '16px',
+    },
+    radii: {
+      card: radiusCfg.cardRem,
+      button: radiusCfg.btnRem,
+      input: '0.5rem',
+    },
+  };
+}
+
+export const RESTAURANT_THEME_PRESETS: readonly RestaurantThemePresetSummary[] = [
+  {
+    id: 'luxury',
+    name: 'Luxury',
+    description: 'Warm ivory paper, deep burgundy accents, and editorial serif headings.',
+    primaryColor: '#7C1D3A',
+    secondaryColor: '#92400E',
+    accentColor: '#FEF3C7',
+    backgroundColor: '#FDFBF7',
+    textColor: '#291B15',
+    fontFamily: 'Playfair Display',
+    borderRadius: 'medium',
+  },
+  {
+    id: 'minimal',
+    name: 'Minimal',
+    description: 'Clean monochrome typography and understated hairline surfaces.',
+    primaryColor: '#18181B',
+    secondaryColor: '#52525B',
+    accentColor: '#F4F4F5',
+    backgroundColor: '#FFFFFF',
+    textColor: '#09090B',
+    fontFamily: 'Inter',
+    borderRadius: 'small',
+  },
+  {
+    id: 'rustic',
+    name: 'Rustic',
+    description: 'Earthy terracotta and olive tones suited for trattorias and grill houses.',
+    primaryColor: '#9A3412',
+    secondaryColor: '#3F6212',
+    accentColor: '#FFEDD5',
+    backgroundColor: '#FFFBF5',
+    textColor: '#291D16',
+    fontFamily: 'Lora',
+    borderRadius: 'medium',
+  },
+  {
+    id: 'vibrant',
+    name: 'Vibrant',
+    description: 'High-contrast tropical teal and spice tones for casual and street dining.',
+    primaryColor: '#0F766E',
+    secondaryColor: '#C2410C',
+    accentColor: '#CCFBF1',
+    backgroundColor: '#FFFFFF',
+    textColor: '#0F172A',
+    fontFamily: 'Poppins',
+    borderRadius: 'large',
+  },
+  {
+    id: 'contemporary',
+    name: 'Contemporary',
+    description: 'Fresh botanical green and sunlit amber crafted for modern cafes.',
+    primaryColor: '#174A3A',
+    secondaryColor: '#EA580C',
+    accentColor: '#ECFDF5',
+    backgroundColor: '#FFFFFF',
+    textColor: '#171717',
+    fontFamily: 'Inter',
+    borderRadius: 'medium',
+  },
+  {
+    id: 'editorial',
+    name: 'Editorial',
+    description: 'Crisp newsprint palette with sharp corners for tasting menus and wine lists.',
+    primaryColor: '#1E293B',
+    secondaryColor: '#B45309',
+    accentColor: '#F1F5F9',
+    backgroundColor: '#FAF9F6',
+    textColor: '#0F172A',
+    fontFamily: 'Playfair Display',
+    borderRadius: 'none',
+  },
+];
+
+export const luxuryTheme = createRestaurantPreset(RESTAURANT_THEME_PRESETS[0]);
+export const minimalTheme = createRestaurantPreset(RESTAURANT_THEME_PRESETS[1]);
+export const rusticTheme = createRestaurantPreset(RESTAURANT_THEME_PRESETS[2]);
+export const vibrantTheme = createRestaurantPreset(RESTAURANT_THEME_PRESETS[3]);
+export const contemporaryTheme = createRestaurantPreset(RESTAURANT_THEME_PRESETS[4]);
+export const editorialTheme = createRestaurantPreset(RESTAURANT_THEME_PRESETS[5]);
+
 export const themePresets = {
   platformLight,
   platformDark,
   bistroClassic,
   modernMinimal,
+  luxury: luxuryTheme,
+  minimal: minimalTheme,
+  rustic: rusticTheme,
+  vibrant: vibrantTheme,
+  contemporary: contemporaryTheme,
+  editorial: editorialTheme,
 } as const;

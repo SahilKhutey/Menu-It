@@ -79,12 +79,14 @@ export async function generateMetadata(props: {
 
 export default async function PublicRestaurantStorefrontPage(props: {
   params: Promise<{ slug: string }>;
-  searchParams?: Promise<{ branch?: string; table?: string }>;
+  searchParams?: Promise<{ branch?: string; table?: string; tableId?: string; session?: string }>;
 }) {
   const searchParams = await props.searchParams;
   const params = await props.params;
   const branchSlug = searchParams?.branch;
   const tableNumber = searchParams?.table;
+  const tableId = searchParams?.tableId;
+  const diningSessionId = searchParams?.session;
   const storefront = await fetchStorefront(params.slug, branchSlug);
 
   if (!storefront) {
@@ -127,6 +129,8 @@ export default async function PublicRestaurantStorefrontPage(props: {
       <PublicStorefrontClient
         storefront={storefront}
         tableNumber={tableNumber}
+        tableId={tableId}
+        diningSessionId={diningSessionId}
         initialBranchSlug={branchSlug}
       />
     </PublicLayout>

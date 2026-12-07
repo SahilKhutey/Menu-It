@@ -1,14 +1,21 @@
 'use client';
 
 import { useEffect, useState, type FormEvent, use } from 'react';
+import Link from 'next/link';
 import { Alert, Button, Card, CardContent, CardHeader, CardTitle, Input, Stack } from '@menu-it/ui';
 import { PageContainer } from '@/components/shell';
+import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
+import { useOptionalAuth } from '@/hooks/useAuth';
+import { useToast } from '@/providers/ToastProvider';
 import { restaurantConfigApi } from '@/services/restaurant-config-api';
 
 export default function RestaurantOperationsSettingsPage(props: {
   params: Promise<{ restaurantId: string }>;
 }) {
   const params = use(props.params);
+  const auth = useOptionalAuth();
+  const orgCtx = useOptionalActiveOrganization();
+  const { notify } = useToast();
   const [prepBuffer, setPrepBuffer] = useState('15');
   const [minNotice, setMinNotice] = useState('0');
   const [maxAdvance, setMaxAdvance] = useState('7');
@@ -17,10 +24,19 @@ export default function RestaurantOperationsSettingsPage(props: {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
+  const reqCtx = {
+    token: auth?.accessToken ?? undefined,
+    organizationId: orgCtx?.activeOrganization?.id,
+  };
+
   useEffect(() => {
+    if (auth && auth.status === 'loading') return;
+    if (auth && !auth.accessToken) return;
+    if (orgCtx && !orgCtx.activeOrganization) return;
+
     setError(null);
     restaurantConfigApi
-      .getOperations(params.restaurantId)
+      .getOperations(params.restaurantId, reqCtx)
       .then((res) => {
         const d = res.data;
         if (!d) return;
@@ -32,7 +48,7 @@ export default function RestaurantOperationsSettingsPage(props: {
       .catch((err) =>
         setError(err instanceof Error ? err.message : 'Unable to load operational settings.'),
       );
-  }, [params.restaurantId]);
+  }, [params.restaurantId, auth?.status, auth?.accessToken, orgCtx?.activeOrganization?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -41,15 +57,20 @@ export default function RestaurantOperationsSettingsPage(props: {
     setError(null);
     setStatus(null);
     try {
-      await restaurantConfigApi.updateOperations(params.restaurantId, {
-        preparation_buffer_minutes: Number(prepBuffer) || 0,
-        minimum_notice_minutes: Number(minNotice) || 0,
-        maximum_advance_days: Number(maxAdvance) || 0,
-        max_concurrent_orders: maxConcurrent ? Number(maxConcurrent) : null,
-        auto_accept_orders: false,
-        holiday_behavior: 'follow_exceptions',
-      });
+      await restaurantConfigApi.updateOperations(
+        params.restaurantId,
+        {
+          preparation_buffer_minutes: Number(prepBuffer) || 0,
+          minimum_notice_minutes: Number(minNotice) || 0,
+          maximum_advance_days: Number(maxAdvance) || 0,
+          max_concurrent_orders: maxConcurrent ? Number(maxConcurrent) : null,
+          auto_accept_orders: false,
+          holiday_behavior: 'follow_exceptions',
+        },
+        reqCtx,
+      );
       setStatus('Operational settings saved.');
+      notify({ title: 'Operational settings saved', variant: 'success' });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update operational settings.');
     } finally {
@@ -67,6 +88,11 @@ export default function RestaurantOperationsSettingsPage(props: {
       ]}
     >
       <Stack gap="md">
+        {auth && auth.status === 'unauthenticated' && (
+          <Alert variant="info">
+            Please <Link href="/login">sign in</Link> to update operational preferences.
+          </Alert>
+        )}
         {error && <Alert variant="destructive">{error}</Alert>}
         {status && <Alert variant="success">{status}</Alert>}
         <Card>

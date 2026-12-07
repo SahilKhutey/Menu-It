@@ -13,6 +13,7 @@ const publicRoutes = [
   '/about',
   '/account',
   '/onboarding/organization',
+  '/dashboard',
   '/dashboard/organizations',
   '/analytics',
   '/billing',

@@ -63,14 +63,20 @@ export default function RegisterPage() {
   if (success) {
     return (
       <Stack gap="md">
-        <h1 style={{ margin: 0, fontSize: 'var(--text-2xl)' }}>Check your email</h1>
-        <Alert variant="success" title="Account created">
-          We sent a verification link to <strong>{email}</strong>. Verify your email before signing
-          in.
+        <h1 style={{ margin: 0, fontSize: 'var(--text-2xl)' }}>Account created</h1>
+        <Alert variant="success" title="Welcome to Menu-It">
+          Your account for <strong>{email}</strong> has been created. You can sign in right away to
+          set up your organization and restaurant, or verify your email if you have a verification
+          token.
         </Alert>
-        <Link href="/verify-email" className="primary-button">
-          Verify email
-        </Link>
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+          <Link href="/login" className="primary-button">
+            Sign in to workspace
+          </Link>
+          <Link href="/verify-email" className="secondary-button">
+            Verify email
+          </Link>
+        </div>
       </Stack>
     );
   }

@@ -5,6 +5,47 @@ export interface APIRequestOptions extends RequestInit {
   idempotencyKey?: string;
   token?: string;
   timeoutMs?: number;
+  skipAuth?: boolean;
+  _retryAfterRefresh?: boolean;
+}
+
+export interface ApiAuthContextResolver {
+  getToken?: () => string | null;
+  getOrganizationId?: () => string | null;
+  refreshToken?: () => Promise<string | null>;
+}
+
+let authContextResolver: ApiAuthContextResolver = {};
+
+export function registerApiAuthContext(partial: Partial<ApiAuthContextResolver>): void {
+  authContextResolver = { ...authContextResolver, ...partial };
+}
+
+export function clearApiAuthContext(): void {
+  authContextResolver = {};
+}
+
+function shouldAttachOrganizationHeader(path: string): boolean {
+  const clean = path.startsWith('http') ? new URL(path).pathname : path;
+  return (
+    clean.startsWith('/restaurants') ||
+    clean.startsWith('/menus') ||
+    clean.startsWith('/categories') ||
+    clean.startsWith('/products') ||
+    clean.startsWith('/variant-groups') ||
+    clean.startsWith('/addon-groups') ||
+    clean.startsWith('/branches') ||
+    clean.startsWith('/restaurant/') ||
+    clean.startsWith('/roles') ||
+    clean.startsWith('/permissions') ||
+    clean.startsWith('/kitchen') ||
+    clean.startsWith('/orders') ||
+    clean.startsWith('/tables') ||
+    clean.startsWith('/floors') ||
+    clean.startsWith('/reservations') ||
+    clean.startsWith('/payments') ||
+    clean.startsWith('/billing')
+  );
 }
 
 export class APIClientError extends Error {
@@ -20,11 +61,29 @@ export class APIClientError extends Error {
   }
 }
 
-export async function apiRequest<T>(
-  path: string,
-  options?: APIRequestOptions,
-): Promise<APIResponse<T>> {
-  const { idempotencyKey, token, timeoutMs, headers: customHeaders, ...restInit } = options ?? {};
+async function throwResponseError(response: Response): Promise<never> {
+  const responseRequestId = response.headers.get('X-Request-ID');
+  const payload = await response.json().catch(() => null);
+  const message =
+    payload?.error?.message ??
+    (typeof payload?.detail === 'string' ? payload.detail : undefined) ??
+    `API request failed with status ${response.status}.`;
+  const code = payload?.error?.code ?? 'API_REQUEST_FAILED';
+  const details = payload?.error?.details ?? [];
+  const requestId = payload?.meta?.request_id ?? responseRequestId;
+  throw new APIClientError(message, response.status, code, requestId, details);
+}
+
+export async function apiRawRequest(path: string, options?: APIRequestOptions): Promise<Response> {
+  const {
+    idempotencyKey,
+    token,
+    timeoutMs,
+    skipAuth,
+    _retryAfterRefresh,
+    headers: customHeaders,
+    ...restInit
+  } = options ?? {};
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -35,8 +94,25 @@ export async function apiRequest<T>(
     headers['Idempotency-Key'] = idempotencyKey;
   }
 
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+  const isAuthOrPublic = path.startsWith('/auth/') || path.startsWith('/public/');
+  const resolvedToken =
+    token ??
+    (!skipAuth && !isAuthOrPublic ? (authContextResolver.getToken?.() ?? undefined) : undefined);
+
+  if (resolvedToken && !headers['Authorization']) {
+    headers['Authorization'] = `Bearer ${resolvedToken}`;
+  }
+
+  if (
+    !skipAuth &&
+    !headers['X-Organization-ID'] &&
+    !headers['X-Organization-Id'] &&
+    shouldAttachOrganizationHeader(path)
+  ) {
+    const orgId = authContextResolver.getOrganizationId?.();
+    if (orgId) {
+      headers['X-Organization-ID'] = orgId;
+    }
   }
 
   if (restInit.body && typeof restInit.body === 'string' && !headers['Content-Type']) {
@@ -72,6 +148,31 @@ export async function apiRequest<T>(
     }
   }
 
+  if (
+    response.status === 401 &&
+    !skipAuth &&
+    !isAuthOrPublic &&
+    !_retryAfterRefresh &&
+    authContextResolver.refreshToken
+  ) {
+    const refreshed = await authContextResolver.refreshToken().catch(() => null);
+    if (refreshed) {
+      return apiRawRequest(path, {
+        ...options,
+        token: refreshed,
+        _retryAfterRefresh: true,
+      });
+    }
+  }
+
+  return response;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options?: APIRequestOptions,
+): Promise<APIResponse<T>> {
+  const response = await apiRawRequest(path, options);
   const responseRequestId = response.headers.get('X-Request-ID');
 
   if (response.status === 204) {
@@ -86,16 +187,11 @@ export async function apiRequest<T>(
     };
   }
 
-  const payload = await response.json().catch(() => null);
-
   if (!response.ok) {
-    const message = payload?.error?.message ?? `API request failed with status ${response.status}.`;
-    const code = payload?.error?.code ?? 'API_REQUEST_FAILED';
-    const details = payload?.error?.details ?? [];
-    const requestId = payload?.meta?.request_id ?? responseRequestId;
-    throw new APIClientError(message, response.status, code, requestId, details);
+    return throwResponseError(response);
   }
 
+  const payload = await response.json().catch(() => null);
   if (!payload || typeof payload.success !== 'boolean' || payload.success !== true) {
     throw new APIClientError(
       'The API returned an unexpected or malformed response envelope.',
@@ -106,4 +202,32 @@ export async function apiRequest<T>(
   }
 
   return payload as APIResponse<T>;
+}
+
+export async function apiTextRequest(path: string, options?: APIRequestOptions): Promise<string> {
+  const response = await apiRawRequest(path, {
+    ...options,
+    headers: {
+      Accept: 'text/plain, text/csv, image/svg+xml, */*',
+      ...(options?.headers as Record<string, string>),
+    },
+  });
+  if (!response.ok) {
+    return throwResponseError(response);
+  }
+  return response.text();
+}
+
+export async function apiBlobRequest(path: string, options?: APIRequestOptions): Promise<Blob> {
+  const response = await apiRawRequest(path, {
+    ...options,
+    headers: {
+      Accept: 'image/png, image/svg+xml, application/octet-stream, */*',
+      ...(options?.headers as Record<string, string>),
+    },
+  });
+  if (!response.ok) {
+    return throwResponseError(response);
+  }
+  return response.blob();
 }

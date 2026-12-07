@@ -128,6 +128,15 @@ export const orderingApi = {
       customer_notes?: string;
       table_id?: string | null;
       dining_session_id?: string | null;
+      delivery_address?: {
+        recipient_name: string;
+        recipient_phone: string;
+        address_line_1: string;
+        address_line_2?: string | null;
+        city: string;
+        postal_code?: string | null;
+        country_code?: string;
+      } | null;
     },
   ) {
     return fetchJson<{

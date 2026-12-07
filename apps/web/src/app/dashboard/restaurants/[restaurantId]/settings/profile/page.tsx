@@ -1,17 +1,28 @@
 'use client';
 
 import { useEffect, useState, type FormEvent, use } from 'react';
+import Link from 'next/link';
 import { Alert, Button, Card, CardContent, CardHeader, CardTitle, Input, Stack } from '@menu-it/ui';
 import { PageContainer } from '@/components/shell';
+import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
+import { useOptionalAuth } from '@/hooks/useAuth';
+import { useToast } from '@/providers/ToastProvider';
 import { restaurantConfigApi } from '@/services/restaurant-config-api';
 
 export default function RestaurantProfileSettingsPage(props: {
   params: Promise<{ restaurantId: string }>;
 }) {
   const params = use(props.params);
+  const auth = useOptionalAuth();
+  const orgCtx = useOptionalActiveOrganization();
+  const { notify } = useToast();
+
   const [displayName, setDisplayName] = useState('');
   const [cuisineType, setCuisineType] = useState('');
   const [shortDescription, setShortDescription] = useState('');
+  const [description, setDescription] = useState('');
+  const [priceRange, setPriceRange] = useState('');
+  const [websiteUrl, setWebsiteUrl] = useState('');
   const [publicEmail, setPublicEmail] = useState('');
   const [publicPhone, setPublicPhone] = useState('');
   const [version, setVersion] = useState<number | undefined>(undefined);
@@ -19,16 +30,28 @@ export default function RestaurantProfileSettingsPage(props: {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
+  const reqCtx = {
+    token: auth?.accessToken ?? undefined,
+    organizationId: orgCtx?.activeOrganization?.id,
+  };
+
   useEffect(() => {
+    if (auth && auth.status === 'loading') return;
+    if (auth && !auth.accessToken) return;
+    if (orgCtx && !orgCtx.activeOrganization) return;
+
     setError(null);
     restaurantConfigApi
-      .getProfile(params.restaurantId)
+      .getProfile(params.restaurantId, reqCtx)
       .then((res) => {
         const d = res.data;
         if (!d) return;
         setDisplayName(d.display_name);
         setCuisineType(d.cuisine_type ?? '');
         setShortDescription(d.short_description ?? '');
+        setDescription(d.description ?? '');
+        setPriceRange(d.price_range ?? '');
+        setWebsiteUrl(d.website_url ?? '');
         setPublicEmail(d.public_email ?? '');
         setPublicPhone(d.public_phone ?? '');
         setVersion(d.version);
@@ -36,7 +59,7 @@ export default function RestaurantProfileSettingsPage(props: {
       .catch((err) =>
         setError(err instanceof Error ? err.message : 'Unable to load restaurant profile.'),
       );
-  }, [params.restaurantId]);
+  }, [params.restaurantId, auth?.status, auth?.accessToken, orgCtx?.activeOrganization?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -45,16 +68,24 @@ export default function RestaurantProfileSettingsPage(props: {
     setError(null);
     setStatus(null);
     try {
-      const updated = await restaurantConfigApi.updateProfile(params.restaurantId, {
-        display_name: displayName,
-        cuisine_type: cuisineType || null,
-        short_description: shortDescription || null,
-        public_email: publicEmail || null,
-        public_phone: publicPhone || null,
-        expected_version: version,
-      });
+      const updated = await restaurantConfigApi.updateProfile(
+        params.restaurantId,
+        {
+          display_name: displayName,
+          cuisine_type: cuisineType || null,
+          short_description: shortDescription || null,
+          description: description || null,
+          price_range: priceRange || null,
+          website_url: websiteUrl || null,
+          public_email: publicEmail || null,
+          public_phone: publicPhone || null,
+          expected_version: version,
+        },
+        reqCtx,
+      );
       if (updated.data) setVersion(updated.data.version);
       setStatus('Profile saved.');
+      notify({ title: 'Restaurant profile saved', variant: 'success' });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save profile.');
     } finally {
@@ -72,6 +103,11 @@ export default function RestaurantProfileSettingsPage(props: {
       ]}
     >
       <Stack gap="md">
+        {auth && auth.status === 'unauthenticated' && (
+          <Alert variant="info">
+            Please <Link href="/login">sign in</Link> to edit restaurant profile settings.
+          </Alert>
+        )}
         {error && <Alert variant="destructive">{error}</Alert>}
         {status && <Alert variant="success">{status}</Alert>}
         <Card>
@@ -93,9 +129,25 @@ export default function RestaurantProfileSettingsPage(props: {
                   onChange={(e) => setCuisineType(e.target.value)}
                 />
                 <Input
+                  label="Price Range"
+                  placeholder="$$"
+                  value={priceRange}
+                  onChange={(e) => setPriceRange(e.target.value)}
+                />
+                <Input
                   label="Short Description"
                   value={shortDescription}
                   onChange={(e) => setShortDescription(e.target.value)}
+                />
+                <Input
+                  label="Full Description"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                />
+                <Input
+                  label="Website URL"
+                  value={websiteUrl}
+                  onChange={(e) => setWebsiteUrl(e.target.value)}
                 />
                 <Input
                   label="Public Email"

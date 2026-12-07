@@ -15,6 +15,7 @@ from menu_it.domain.publishing.rules import (
     PublishingDomainError,
     build_canonical_public_url,
     generate_qr_code_token,
+    generate_qr_png,
     generate_qr_svg,
     generate_verification_token,
     normalize_domain,
@@ -63,6 +64,12 @@ def test_generate_qr_svg_returns_valid_svg() -> None:
     svg = generate_qr_svg("https://menu-it.com/r/spice-garden")
     assert "<svg" in svg
     assert "</svg>" in svg
+
+
+def test_generate_qr_png_returns_valid_png_signature() -> None:
+    png = generate_qr_png("https://menu-it.com/r/spice-garden")
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+    assert len(png) > 100
 
 
 def test_tokens_are_unique_and_non_empty() -> None:
@@ -174,3 +181,10 @@ async def test_publishing_service_qr_and_domain_workflows() -> None:
     assert isinstance(verified.last_checked_at, datetime)
     assert OrganizationStatus.ACTIVE == "active"
     assert UTC is not None
+
+    qr.id = uuid4()
+    qr_res = MagicMock()
+    qr_res.scalar_one_or_none.return_value = qr
+    session.execute = AsyncMock(return_value=qr_res)
+    png_bytes = await svc.get_qr_png(org_id, rest_id, qr.id)
+    assert png_bytes.startswith(b"\x89PNG\r\n\x1a\n")

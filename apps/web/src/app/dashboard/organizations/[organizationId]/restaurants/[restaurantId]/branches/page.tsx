@@ -14,10 +14,12 @@ import {
   Container,
   EmptyState,
 } from '@menu-it/ui';
+import { useOptionalAuth } from '@/hooks/useAuth';
 import { listRestaurantBranches } from '@/services/org-api';
 
 export default function RestaurantBranchesPage() {
   const params = useParams<{ organizationId: string; restaurantId: string }>();
+  const auth = useOptionalAuth();
   const [branches, setBranches] = useState<BranchDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -27,12 +29,23 @@ export default function RestaurantBranchesPage() {
       setLoading(false);
       return;
     }
+    if (auth && auth.status === 'loading') return;
+    if (auth && !auth.accessToken) {
+      setLoading(false);
+      return;
+    }
+
     setError(null);
-    listRestaurantBranches(params.restaurantId, params.organizationId)
+    setLoading(true);
+    listRestaurantBranches(
+      params.restaurantId,
+      params.organizationId,
+      auth?.accessToken ?? undefined,
+    )
       .then((res) => setBranches(res.data ?? []))
       .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load branches.'))
       .finally(() => setLoading(false));
-  }, [params.organizationId, params.restaurantId]);
+  }, [params.organizationId, params.restaurantId, auth?.status, auth?.accessToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Container size="lg" style={{ padding: '40px 24px' }}>
@@ -57,8 +70,13 @@ export default function RestaurantBranchesPage() {
       </div>
 
       {loading && <p>Loading branches...</p>}
+      {!loading && auth && !auth.accessToken && (
+        <Alert variant="info">
+          Please <Link href="/login">sign in</Link> to manage branches.
+        </Alert>
+      )}
       {error && <Alert variant="destructive">{error}</Alert>}
-      {!loading && !error && branches.length === 0 && (
+      {!loading && !error && (!auth || auth.accessToken) && branches.length === 0 && (
         <EmptyState
           title="No branches yet"
           description="Add a physical branch location for this restaurant."

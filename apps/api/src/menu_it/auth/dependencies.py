@@ -21,7 +21,7 @@ from menu_it.sessions.service import SessionService
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
-async def get_current_principal(
+async def get_optional_principal(
     credentials: Annotated[
         HTTPAuthorizationCredentials | None,
         Depends(bearer_scheme),
@@ -34,8 +34,8 @@ async def get_current_principal(
         str | None,
         Header(alias="X-User-ID", description="Development/testing user ID fallback header"),
     ] = None,
-) -> AuthenticatedPrincipal:
-    """Retrieve authenticated principal validating JWT, session state, and user active status."""
+) -> AuthenticatedPrincipal | None:
+    """Resolve authenticated principal when credentials exist, or None for anonymous callers."""
     settings = get_settings()
 
     # 1. Bearer Token Authentication (Primary FCD-05 flow)
@@ -110,8 +110,20 @@ async def get_current_principal(
             ) from exc
         return AuthenticatedPrincipal(user_id=user_uuid, is_authenticated=True)
 
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Authentication credentials are required.",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+    return None
+
+
+async def get_current_principal(
+    principal: Annotated[
+        AuthenticatedPrincipal | None,
+        Depends(get_optional_principal),
+    ],
+) -> AuthenticatedPrincipal:
+    """Require an authenticated principal validating JWT, session state, and user status."""
+    if principal is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication credentials are required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return principal

@@ -111,8 +111,7 @@ def build_canonical_public_url(
     return f"{path}?{urlencode(params)}"
 
 
-def generate_qr_svg(target_url: str, *, box_size: int = 10, border: int = 2) -> str:
-    """Render a scannable SVG QR code string for the given URL."""
+def _build_qr_code(target_url: str, *, box_size: int = 10, border: int = 2) -> qrcode.QRCode:
     if not target_url.strip():
         raise PublishingDomainError("Target URL is required to generate a QR code.")
     qr = qrcode.QRCode(
@@ -123,7 +122,22 @@ def generate_qr_svg(target_url: str, *, box_size: int = 10, border: int = 2) -> 
     )
     qr.add_data(target_url)
     qr.make(fit=True)
+    return qr
+
+
+def generate_qr_svg(target_url: str, *, box_size: int = 10, border: int = 2) -> str:
+    """Render a scannable SVG QR code string for the given URL."""
+    qr = _build_qr_code(target_url, box_size=box_size, border=border)
     img = qr.make_image(image_factory=qrcode.image.svg.SvgPathImage)
     buffer = io.BytesIO()
     img.save(buffer)
     return buffer.getvalue().decode("utf-8")
+
+
+def generate_qr_png(target_url: str, *, box_size: int = 10, border: int = 2) -> bytes:
+    """Render a scannable high-contrast PNG QR code image for print and download."""
+    qr = _build_qr_code(target_url, box_size=box_size, border=border)
+    img = qr.make_image(fill_color="black", back_color="white")
+    buffer = io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()

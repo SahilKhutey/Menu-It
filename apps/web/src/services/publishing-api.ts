@@ -1,4 +1,4 @@
-import { apiConfig } from '@/config/api.config';
+import { apiBlobRequest, apiRequest, apiTextRequest } from './api-client';
 
 export interface ReadinessCheckDTO {
   key: string;
@@ -59,20 +59,15 @@ async function requestJson<T>(
   organizationId: string,
   init?: RequestInit,
 ): Promise<{ data: T }> {
-  const res = await fetch(`${apiConfig.baseUrl}${path}`, {
+  const res = await apiRequest<T>(path, {
     ...init,
+    token: accessToken,
     headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${accessToken}`,
-      'X-Organization-Id': organizationId,
-      ...(init?.headers ?? {}),
+      'X-Organization-ID': organizationId,
+      ...(init?.headers as Record<string, string> | undefined),
     },
   });
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json?.detail || json?.error?.message || 'Request failed');
-  }
-  return json as { data: T };
+  return { data: res.data as T };
 }
 
 export const publishingApi = {
@@ -167,23 +162,18 @@ export const publishingApi = {
     );
   },
 
-  async fetchQrSvg(
-    accessToken: string,
-    organizationId: string,
-    restaurantId: string,
-    qrId: string,
-  ): Promise<string> {
-    const res = await fetch(
-      `${apiConfig.baseUrl}/restaurants/${restaurantId}/qr-codes/${qrId}/svg`,
-      {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'X-Organization-Id': organizationId,
-        },
-      },
-    );
-    if (!res.ok) throw new Error('Unable to load QR SVG');
-    return res.text();
+  fetchQrSvg(accessToken: string, organizationId: string, restaurantId: string, qrId: string) {
+    return apiTextRequest(`/restaurants/${restaurantId}/qr-codes/${qrId}/svg`, {
+      token: accessToken,
+      headers: { 'X-Organization-ID': organizationId },
+    });
+  },
+
+  fetchQrPng(accessToken: string, organizationId: string, restaurantId: string, qrId: string) {
+    return apiBlobRequest(`/restaurants/${restaurantId}/qr-codes/${qrId}/png`, {
+      token: accessToken,
+      headers: { 'X-Organization-ID': organizationId },
+    });
   },
 
   listCustomDomains(accessToken: string, organizationId: string, restaurantId: string) {

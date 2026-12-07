@@ -6,7 +6,9 @@ test.describe('FCD-15 Restaurant Configuration Journeys', () => {
     await expect(page.getByRole('heading', { name: 'Restaurant Configuration' })).toBeVisible();
 
     await page.goto('/dashboard/restaurants/demo-rest/settings/branding');
-    await expect(page.getByRole('heading', { name: 'Branding & Theme' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Branding & Visual Theme Studio' }),
+    ).toBeVisible();
 
     await page.goto('/dashboard/restaurants/demo-rest/settings/public-profile');
     await expect(page.getByRole('heading', { name: 'Public Profile & Publishing' })).toBeVisible();

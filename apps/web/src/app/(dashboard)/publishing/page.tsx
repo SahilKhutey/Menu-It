@@ -15,8 +15,7 @@ import {
   Stack,
 } from '@menu-it/ui';
 import { PageContainer } from '@/components/shell';
-import { useActiveOrganization } from '@/hooks/useActiveOrganization';
-import { useAuth } from '@/hooks/useAuth';
+import { useRestaurantScope } from '@/hooks/useRestaurantScope';
 import { useToast } from '@/providers/ToastProvider';
 import {
   publishingApi,
@@ -26,23 +25,16 @@ import {
 } from '@/services/publishing-api';
 
 export default function PublishingControlCenterPage() {
-  const { accessToken } = useAuth();
-  const { activeOrganization, availableRestaurants } = useActiveOrganization();
+  const { accessToken, activeOrganization, availableRestaurants, restaurantId, setRestaurantId } =
+    useRestaurantScope();
   const { notify } = useToast();
 
-  const [restaurantId, setRestaurantId] = useState('');
   const [overview, setOverview] = useState<PublishingOverviewDTO | null>(null);
   const [domains, setDomains] = useState<CustomDomainDTO[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsSummaryDTO | null>(null);
   const [newDomain, setNewDomain] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!restaurantId && availableRestaurants.length > 0) {
-      setRestaurantId(availableRestaurants[0].id);
-    }
-  }, [availableRestaurants, restaurantId]);
 
   const loadData = useCallback(async () => {
     if (!accessToken || !activeOrganization || !restaurantId) return;

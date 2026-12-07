@@ -8,15 +8,19 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from menu_it.database.models.event_outbox import EventOutboxModel
+from menu_it.database.models.file import FileModel
 from menu_it.database.models.menu import (
     Menu,
     MenuCategory,
     MenuImportJob,
     MenuProduct,
+    MenuProductMedia,
+    MenuScheduleException,
+    MenuSchedulePeriod,
     MenuVersion,
     ProductAddonGroup,
     ProductAddonOption,
@@ -31,6 +35,7 @@ from menu_it.domain.menu_management.rules import (
     resolve_product_availability,
     sanitize_csv_cell,
 )
+from menu_it.platform.files.urls import public_file_content_url
 
 
 class MenuNotFoundError(Exception):
@@ -92,9 +97,105 @@ class MenuManagementService:
             raise MenuNotFoundError("Product not found.")
         return prod
 
+    @staticmethod
+    def _apply_display_order(
+        by_id: dict[UUID, Any], items: list[dict[str, Any]], entity_label: str
+    ) -> None:
+        for entry in items:
+            item_id = UUID(str(entry["id"]))
+            if item_id not in by_id:
+                raise MenuDomainError(f"{entity_label} '{item_id}' does not belong to this scope.")
+            by_id[item_id].display_order = int(entry["display_order"])
+
+    async def _delete_products_by_ids(self, product_ids: list[UUID]) -> None:
+        if not product_ids:
+            return
+        vg_ids = select(ProductVariantGroup.id).where(
+            ProductVariantGroup.product_id.in_(product_ids)
+        )
+        ag_ids = select(ProductAddonGroup.id).where(ProductAddonGroup.product_id.in_(product_ids))
+        await self.session.execute(
+            delete(ProductVariantOption).where(ProductVariantOption.variant_group_id.in_(vg_ids))
+        )
+        await self.session.execute(
+            delete(ProductVariantGroup).where(ProductVariantGroup.product_id.in_(product_ids))
+        )
+        await self.session.execute(
+            delete(ProductAddonOption).where(ProductAddonOption.addon_group_id.in_(ag_ids))
+        )
+        await self.session.execute(
+            delete(ProductAddonGroup).where(ProductAddonGroup.product_id.in_(product_ids))
+        )
+        await self.session.execute(
+            delete(MenuProductMedia).where(MenuProductMedia.product_id.in_(product_ids))
+        )
+        await self.session.execute(delete(MenuProduct).where(MenuProduct.id.in_(product_ids)))
+
+    async def _list_option_groups(
+        self,
+        organization_id: UUID,
+        product_id: UUID,
+        *,
+        group_model: Any,
+        option_model: Any,
+        fk_attr: str,
+    ) -> list[dict[str, Any]]:
+        await self._get_product(organization_id, product_id)
+        grp_res = await self.session.execute(
+            select(group_model)
+            .where(
+                group_model.organization_id == organization_id, group_model.product_id == product_id
+            )
+            .order_by(group_model.display_order.asc(), group_model.created_at.asc())
+        )
+        groups = list(grp_res.scalars().all())
+        if not groups:
+            return []
+        group_ids = [g.id for g in groups]
+        fk_col = getattr(option_model, fk_attr)
+        opt_res = await self.session.execute(
+            select(option_model)
+            .where(option_model.organization_id == organization_id, fk_col.in_(group_ids))
+            .order_by(option_model.display_order.asc(), option_model.created_at.asc())
+        )
+        options_by_group: dict[UUID, list[Any]] = {gid: [] for gid in group_ids}
+        for opt in opt_res.scalars().all():
+            options_by_group[getattr(opt, fk_attr)].append(opt)
+        return [
+            {
+                "id": str(grp.id),
+                "product_id": str(grp.product_id),
+                "name": grp.name,
+                "selection_type": grp.selection_type,
+                "is_required": grp.is_required,
+                "min_selections": grp.min_selections,
+                "max_selections": grp.max_selections,
+                "display_order": grp.display_order,
+                "options": [
+                    {
+                        "id": str(opt.id),
+                        "name": opt.name,
+                        "price_adjustment_minor": opt.price_adjustment_minor,
+                        **(
+                            {"explicit_price_minor": opt.explicit_price_minor}
+                            if hasattr(opt, "explicit_price_minor")
+                            else {}
+                        ),
+                        "is_available": opt.is_available,
+                        "display_order": opt.display_order,
+                    }
+                    for opt in options_by_group.get(grp.id, [])
+                ],
+            }
+            for grp in groups
+        ]
+
     # ------------------------------------------------------------------
     # Menus (P05-01)
     # ------------------------------------------------------------------
+    async def get_menu(self, organization_id: UUID, menu_id: UUID) -> Menu:
+        return await self._get_menu(organization_id, menu_id)
+
     async def list_menus(self, organization_id: UUID, restaurant_id: UUID) -> list[Menu]:
         await self._require_restaurant(organization_id, restaurant_id)
         res = await self.session.execute(
@@ -149,12 +250,64 @@ class MenuManagementService:
         updates: dict[str, Any],
     ) -> Menu:
         menu = await self._get_menu(organization_id, menu_id)
-        for key, value in updates.items():
-            if value is not None and hasattr(menu, key):
-                setattr(menu, key, value)
+        if "name" in updates:
+            clean_name = (updates["name"] or "").strip()
+            if not clean_name:
+                raise MenuDomainError("Menu name cannot be empty.")
+            menu.name = clean_name
+        if "slug" in updates and updates["slug"] is not None:
+            clean_slug = updates["slug"].strip().lower()
+            if not clean_slug:
+                raise MenuDomainError("Menu slug cannot be empty.")
+            if clean_slug != menu.slug:
+                existing = await self.session.execute(
+                    select(Menu).where(
+                        Menu.restaurant_id == menu.restaurant_id,
+                        Menu.slug == clean_slug,
+                        Menu.id != menu.id,
+                    )
+                )
+                if existing.scalar_one_or_none():
+                    raise MenuConflictError(
+                        f"Menu slug '{clean_slug}' already exists in this restaurant."
+                    )
+                menu.slug = clean_slug
+        if "description" in updates:
+            raw_desc = updates["description"]
+            menu.description = (
+                raw_desc.strip() if isinstance(raw_desc, str) and raw_desc.strip() else None
+            )
+        if "menu_type" in updates and updates["menu_type"] is not None:
+            menu.menu_type = str(updates["menu_type"]).strip().upper()
+        for key in ("is_default", "display_order", "timezone"):
+            if key in updates and updates[key] is not None:
+                setattr(menu, key, updates[key])
         menu.version += 1
         await self.session.flush()
         return menu
+
+    async def delete_menu(self, *, organization_id: UUID, menu_id: UUID) -> None:
+        menu = await self._get_menu(organization_id, menu_id)
+        cat_res = await self.session.execute(
+            select(MenuCategory.id).where(MenuCategory.menu_id == menu.id)
+        )
+        cat_ids = list(cat_res.scalars().all())
+        if cat_ids:
+            prod_res = await self.session.execute(
+                select(MenuProduct.id).where(MenuProduct.category_id.in_(cat_ids))
+            )
+            await self._delete_products_by_ids(list(prod_res.scalars().all()))
+        await self.session.execute(
+            delete(MenuSchedulePeriod).where(MenuSchedulePeriod.menu_id == menu.id)
+        )
+        await self.session.execute(
+            delete(MenuScheduleException).where(MenuScheduleException.menu_id == menu.id)
+        )
+        await self.session.execute(delete(MenuVersion).where(MenuVersion.menu_id == menu.id))
+        await self.session.execute(delete(MenuImportJob).where(MenuImportJob.menu_id == menu.id))
+        await self.session.execute(delete(MenuCategory).where(MenuCategory.menu_id == menu.id))
+        await self.session.delete(menu)
+        await self.session.flush()
 
     async def transition_menu_status(
         self, *, organization_id: UUID, menu_id: UUID, status_value: str
@@ -228,6 +381,54 @@ class MenuManagementService:
         await self.session.flush()
         return cat
 
+    async def update_category(
+        self,
+        *,
+        organization_id: UUID,
+        category_id: UUID,
+        updates: dict[str, Any],
+    ) -> MenuCategory:
+        cat = await self._get_category(organization_id, category_id)
+        remaining = dict(updates)
+        if "parent_category_id" in remaining:
+            await self.move_category(
+                organization_id=organization_id,
+                category_id=category_id,
+                target_parent_id=remaining.pop("parent_category_id"),
+            )
+        if "name" in remaining:
+            clean_name = (remaining.pop("name") or "").strip()
+            if not clean_name:
+                raise MenuDomainError("Category name cannot be empty.")
+            cat.name = clean_name
+        if "description" in remaining:
+            raw_desc = remaining.pop("description")
+            cat.description = (
+                raw_desc.strip() if isinstance(raw_desc, str) and raw_desc.strip() else None
+            )
+        for key, value in remaining.items():
+            if value is not None and hasattr(cat, key):
+                setattr(cat, key, value)
+        await self.session.flush()
+        return cat
+
+    async def delete_category(self, *, organization_id: UUID, category_id: UUID) -> None:
+        cat = await self._get_category(organization_id, category_id)
+        child_res = await self.session.execute(
+            select(MenuCategory).where(
+                MenuCategory.organization_id == organization_id,
+                MenuCategory.parent_category_id == cat.id,
+            )
+        )
+        for child in child_res.scalars().all():
+            child.parent_category_id = cat.parent_category_id
+        prod_res = await self.session.execute(
+            select(MenuProduct.id).where(MenuProduct.category_id == cat.id)
+        )
+        await self._delete_products_by_ids(list(prod_res.scalars().all()))
+        await self.session.delete(cat)
+        await self.session.flush()
+
     async def reorder_categories(
         self,
         *,
@@ -237,13 +438,9 @@ class MenuManagementService:
     ) -> list[MenuCategory]:
         cats = await self.list_categories(organization_id, menu_id)
         by_id = {c.id: c for c in cats}
-        for entry in items:
-            cid = UUID(str(entry["id"]))
-            if cid not in by_id:
-                raise MenuDomainError(f"Category '{cid}' does not belong to this menu.")
-            by_id[cid].display_order = int(entry["display_order"])
+        self._apply_display_order(by_id, items, "Category")
         await self.session.flush()
-        return sorted(cats, key=lambda c: c.display_order)
+        return sorted(cats, key=lambda c: (c.display_order, c.name))
 
     # ------------------------------------------------------------------
     # Products, Variants, Add-ons & Availability (P05-03 .. P05-09)
@@ -301,6 +498,9 @@ class MenuManagementService:
         await self.session.flush()
         return prod
 
+    async def get_product(self, organization_id: UUID, product_id: UUID) -> MenuProduct:
+        return await self._get_product(organization_id, product_id)
+
     async def update_product(
         self, *, organization_id: UUID, product_id: UUID, updates: dict[str, Any]
     ) -> MenuProduct:
@@ -311,12 +511,329 @@ class MenuManagementService:
             and updates["base_price_minor"] < 0
         ):
             raise MenuDomainError("Base price cannot be negative.")
+        if "category_id" in updates and updates["category_id"] is not None:
+            target_cat = await self._get_category(organization_id, updates["category_id"])
+            prod.category_id = target_cat.id
+            prod.restaurant_id = target_cat.restaurant_id
+        if "name" in updates:
+            clean_name = (updates["name"] or "").strip()
+            if not clean_name:
+                raise MenuDomainError("Product name cannot be empty.")
+            prod.name = clean_name
+        if "slug" in updates and updates["slug"] is not None:
+            clean_slug = updates["slug"].strip().lower()
+            if not clean_slug:
+                raise MenuDomainError("Product slug cannot be empty.")
+            prod.slug = clean_slug
+        if "currency_code" in updates and updates["currency_code"] is not None:
+            prod.currency_code = str(updates["currency_code"]).strip().upper()
+        for nullable_text in ("short_description", "description", "sku", "ingredient_description"):
+            if nullable_text in updates:
+                val = updates[nullable_text]
+                setattr(
+                    prod,
+                    nullable_text,
+                    val.strip() if isinstance(val, str) and val.strip() else None,
+                )
         for key, value in updates.items():
+            if key in {
+                "category_id",
+                "name",
+                "slug",
+                "currency_code",
+                "short_description",
+                "description",
+                "sku",
+                "ingredient_description",
+            }:
+                continue
             if value is not None and hasattr(prod, key):
                 setattr(prod, key, value)
         prod.version += 1
         await self.session.flush()
         return prod
+
+    async def delete_product(self, *, organization_id: UUID, product_id: UUID) -> None:
+        prod = await self._get_product(organization_id, product_id)
+        await self._delete_products_by_ids([prod.id])
+        await self.session.flush()
+
+    async def reorder_products(
+        self, *, organization_id: UUID, category_id: UUID, items: list[dict[str, Any]]
+    ) -> list[MenuProduct]:
+        prods = await self.list_products(organization_id, category_id)
+        by_id = {p.id: p for p in prods}
+        self._apply_display_order(by_id, items, "Product")
+        await self.session.flush()
+        return sorted(prods, key=lambda p: (p.display_order, p.name))
+
+    async def duplicate_product(
+        self,
+        *,
+        organization_id: UUID,
+        product_id: UUID,
+        target_category_id: UUID | None = None,
+        new_name: str | None = None,
+        new_slug: str | None = None,
+    ) -> MenuProduct:
+        source = await self._get_product(organization_id, product_id)
+        target_cat_id = source.category_id
+        target_rest_id = source.restaurant_id
+        if target_category_id is not None:
+            target_cat = await self._get_category(organization_id, target_category_id)
+            target_cat_id = target_cat.id
+            target_rest_id = target_cat.restaurant_id
+
+        clean_name = (new_name or f"{source.name} (Copy)").strip()
+        if not clean_name:
+            raise MenuDomainError("Product name cannot be empty.")
+        clean_slug = (new_slug or f"{source.slug}-copy-{uuid4().hex[:6]}").strip().lower()
+        cloned = MenuProduct(
+            organization_id=organization_id,
+            restaurant_id=target_rest_id,
+            category_id=target_cat_id,
+            name=clean_name,
+            slug=clean_slug,
+            short_description=source.short_description,
+            description=source.description,
+            sku=source.sku,
+            base_price_minor=source.base_price_minor,
+            currency_code=source.currency_code,
+            price_display_mode=source.price_display_mode,
+            tax_rate_bps=source.tax_rate_bps,
+            is_featured=source.is_featured,
+            display_order=source.display_order + 1,
+            status=source.status,
+            manual_availability=source.manual_availability,
+            stock_mode=source.stock_mode,
+            stock_quantity=source.stock_quantity,
+            dietary_attributes=list(source.dietary_attributes or []),
+            allergens=[dict(item) for item in (source.allergens or [])],
+            ingredient_description=source.ingredient_description,
+        )
+        self.session.add(cloned)
+        await self.session.flush()
+
+        for vg in await self.list_variant_groups(organization_id, source.id):
+            new_vg = ProductVariantGroup(
+                organization_id=organization_id,
+                restaurant_id=target_rest_id,
+                product_id=cloned.id,
+                name=vg["name"],
+                selection_type=vg["selection_type"],
+                is_required=vg["is_required"],
+                min_selections=vg["min_selections"],
+                max_selections=vg["max_selections"],
+                display_order=vg["display_order"],
+            )
+            self.session.add(new_vg)
+            await self.session.flush()
+            for opt in vg["options"]:
+                self.session.add(
+                    ProductVariantOption(
+                        organization_id=organization_id,
+                        restaurant_id=target_rest_id,
+                        variant_group_id=new_vg.id,
+                        name=opt["name"],
+                        price_adjustment_minor=opt["price_adjustment_minor"],
+                        explicit_price_minor=opt.get("explicit_price_minor"),
+                        is_available=opt["is_available"],
+                        display_order=opt["display_order"],
+                    )
+                )
+
+        for ag in await self.list_addon_groups(organization_id, source.id):
+            new_ag = ProductAddonGroup(
+                organization_id=organization_id,
+                restaurant_id=target_rest_id,
+                product_id=cloned.id,
+                name=ag["name"],
+                selection_type=ag["selection_type"],
+                is_required=ag["is_required"],
+                min_selections=ag["min_selections"],
+                max_selections=ag["max_selections"],
+                display_order=ag["display_order"],
+            )
+            self.session.add(new_ag)
+            await self.session.flush()
+            for opt in ag["options"]:
+                self.session.add(
+                    ProductAddonOption(
+                        organization_id=organization_id,
+                        restaurant_id=target_rest_id,
+                        addon_group_id=new_ag.id,
+                        name=opt["name"],
+                        price_adjustment_minor=opt["price_adjustment_minor"],
+                        is_available=opt["is_available"],
+                        display_order=opt["display_order"],
+                    )
+                )
+
+        media_res = await self.session.execute(
+            select(MenuProductMedia)
+            .where(
+                MenuProductMedia.organization_id == organization_id,
+                MenuProductMedia.product_id == source.id,
+            )
+            .order_by(MenuProductMedia.display_order.asc(), MenuProductMedia.created_at.asc())
+        )
+        for media_row in media_res.scalars().all():
+            self.session.add(
+                MenuProductMedia(
+                    organization_id=organization_id,
+                    restaurant_id=target_rest_id,
+                    product_id=cloned.id,
+                    media_asset_id=media_row.media_asset_id,
+                    media_role=media_row.media_role,
+                    display_order=media_row.display_order,
+                    alt_text=media_row.alt_text,
+                )
+            )
+
+        await self.session.flush()
+        return cloned
+
+    @staticmethod
+    def _serialize_media_row(row: MenuProductMedia) -> dict[str, Any]:
+        return {
+            "id": str(row.id),
+            "media_asset_id": str(row.media_asset_id),
+            "media_role": row.media_role,
+            "display_order": row.display_order,
+            "alt_text": row.alt_text,
+            "image_url": public_file_content_url(row.media_asset_id, variant="display"),
+            "thumbnail_url": public_file_content_url(row.media_asset_id, variant="thumb"),
+        }
+
+    async def get_products_media_map(
+        self, organization_id: UUID, product_ids: list[UUID]
+    ) -> dict[UUID, list[dict[str, Any]]]:
+        if not product_ids:
+            return {}
+        res = await self.session.execute(
+            select(MenuProductMedia)
+            .where(
+                MenuProductMedia.organization_id == organization_id,
+                MenuProductMedia.product_id.in_(product_ids),
+            )
+            .order_by(MenuProductMedia.display_order.asc(), MenuProductMedia.created_at.asc())
+        )
+        grouped: dict[UUID, list[dict[str, Any]]] = {pid: [] for pid in product_ids}
+        for row in res.scalars().all():
+            grouped.setdefault(row.product_id, []).append(self._serialize_media_row(row))
+        return grouped
+
+    async def list_product_media(
+        self, organization_id: UUID, product_id: UUID
+    ) -> list[dict[str, Any]]:
+        await self._get_product(organization_id, product_id)
+        media_map = await self.get_products_media_map(organization_id, [product_id])
+        return media_map.get(product_id, [])
+
+    async def attach_product_media(
+        self,
+        *,
+        organization_id: UUID,
+        product_id: UUID,
+        media_asset_id: UUID,
+        media_role: str = "primary",
+        alt_text: str | None = None,
+        display_order: int = 0,
+    ) -> dict[str, Any]:
+        prod = await self._get_product(organization_id, product_id)
+        file_row = await self.session.get(FileModel, media_asset_id)
+        if (
+            not file_row
+            or file_row.deleted_at is not None
+            or file_row.organization_id != organization_id
+        ):
+            raise MenuNotFoundError("Media asset not found in this organization.")
+        if not file_row.mime_type.startswith("image/"):
+            raise MenuDomainError("Only image assets can be attached to menu items.")
+
+        clean_role = media_role.strip().lower() or "primary"
+        if clean_role == "primary":
+            existing_primary = await self.session.execute(
+                select(MenuProductMedia).where(
+                    MenuProductMedia.organization_id == organization_id,
+                    MenuProductMedia.product_id == prod.id,
+                    MenuProductMedia.media_role == "primary",
+                )
+            )
+            for idx, prev in enumerate(existing_primary.scalars().all(), start=1):
+                prev.media_role = "gallery"
+                prev.display_order = max(prev.display_order, idx)
+
+        media = MenuProductMedia(
+            organization_id=organization_id,
+            restaurant_id=prod.restaurant_id,
+            product_id=prod.id,
+            media_asset_id=media_asset_id,
+            media_role=clean_role,
+            display_order=0 if clean_role == "primary" else display_order,
+            alt_text=alt_text.strip() if alt_text and alt_text.strip() else prod.name,
+        )
+        self.session.add(media)
+        prod.version += 1
+        await self.session.flush()
+        return self._serialize_media_row(media)
+
+    async def delete_product_media(
+        self,
+        *,
+        organization_id: UUID,
+        product_id: UUID,
+        media_id: UUID,
+    ) -> None:
+        prod = await self._get_product(organization_id, product_id)
+        row = await self.session.get(MenuProductMedia, media_id)
+        if not row or row.organization_id != organization_id or row.product_id != prod.id:
+            raise MenuNotFoundError("Product media not found.")
+        await self.session.delete(row)
+        prod.version += 1
+        await self.session.flush()
+
+    async def list_variant_groups(
+        self, organization_id: UUID, product_id: UUID
+    ) -> list[dict[str, Any]]:
+        return await self._list_option_groups(
+            organization_id,
+            product_id,
+            group_model=ProductVariantGroup,
+            option_model=ProductVariantOption,
+            fk_attr="variant_group_id",
+        )
+
+    async def list_addon_groups(
+        self, organization_id: UUID, product_id: UUID
+    ) -> list[dict[str, Any]]:
+        return await self._list_option_groups(
+            organization_id,
+            product_id,
+            group_model=ProductAddonGroup,
+            option_model=ProductAddonOption,
+            fk_attr="addon_group_id",
+        )
+
+    async def delete_variant_group(self, *, organization_id: UUID, group_id: UUID) -> None:
+        grp = await self.session.get(ProductVariantGroup, group_id)
+        if not grp or grp.organization_id != organization_id:
+            raise MenuNotFoundError("Variant group not found.")
+        await self.session.execute(
+            delete(ProductVariantOption).where(ProductVariantOption.variant_group_id == grp.id)
+        )
+        await self.session.delete(grp)
+        await self.session.flush()
+
+    async def delete_addon_group(self, *, organization_id: UUID, group_id: UUID) -> None:
+        grp = await self.session.get(ProductAddonGroup, group_id)
+        if not grp or grp.organization_id != organization_id:
+            raise MenuNotFoundError("Add-on group not found.")
+        await self.session.execute(
+            delete(ProductAddonOption).where(ProductAddonOption.addon_group_id == grp.id)
+        )
+        await self.session.delete(grp)
+        await self.session.flush()
 
     async def set_product_availability(
         self,
@@ -506,27 +1023,116 @@ class MenuManagementService:
             if not c.is_visible or c.status != "ACTIVE":
                 continue
             prods = await self.list_products(organization_id, c.id)
-            prod_snapshots = [
-                {
-                    "id": str(p.id),
-                    "name": p.name,
-                    "slug": p.slug,
-                    "short_description": p.short_description,
-                    "description": p.description,
-                    "base_price_minor": p.base_price_minor,
-                    "currency_code": p.currency_code,
-                    "dietary_attributes": p.dietary_attributes,
-                    "allergens": p.allergens,
-                    "available": resolve_product_availability(
-                        lifecycle_status=p.status,
-                        manual_availability=p.manual_availability,
-                        stock_mode=p.stock_mode,
-                        stock_quantity=p.stock_quantity,
-                    ),
-                }
-                for p in prods
-                if p.status == "ACTIVE"
-            ]
+            media_by_product = await self.get_products_media_map(
+                organization_id, [p.id for p in prods]
+            )
+            prod_snapshots = []
+            for p in prods:
+                if p.status != "ACTIVE":
+                    continue
+                vg_res = await self.session.execute(
+                    select(ProductVariantGroup)
+                    .where(ProductVariantGroup.product_id == p.id)
+                    .order_by(ProductVariantGroup.display_order.asc())
+                )
+                variant_groups_payload: list[dict[str, Any]] = []
+                for vg in vg_res.scalars().all():
+                    vo_res = await self.session.execute(
+                        select(ProductVariantOption)
+                        .where(
+                            ProductVariantOption.variant_group_id == vg.id,
+                            ProductVariantOption.is_available.is_(True),
+                        )
+                        .order_by(ProductVariantOption.display_order.asc())
+                    )
+                    v_opts = list(vo_res.scalars().all())
+                    if v_opts:
+                        variant_groups_payload.append(
+                            {
+                                "id": str(vg.id),
+                                "name": vg.name,
+                                "selection_type": vg.selection_type,
+                                "is_required": vg.is_required,
+                                "min_selections": vg.min_selections,
+                                "max_selections": vg.max_selections,
+                                "options": [
+                                    {
+                                        "id": str(vo.id),
+                                        "name": vo.name,
+                                        "price_adjustment_minor": vo.price_adjustment_minor,
+                                        "explicit_price_minor": vo.explicit_price_minor,
+                                    }
+                                    for vo in v_opts
+                                ],
+                            }
+                        )
+
+                ag_res = await self.session.execute(
+                    select(ProductAddonGroup)
+                    .where(ProductAddonGroup.product_id == p.id)
+                    .order_by(ProductAddonGroup.display_order.asc())
+                )
+                addon_groups_payload: list[dict[str, Any]] = []
+                for ag in ag_res.scalars().all():
+                    ao_res = await self.session.execute(
+                        select(ProductAddonOption)
+                        .where(
+                            ProductAddonOption.addon_group_id == ag.id,
+                            ProductAddonOption.is_available.is_(True),
+                        )
+                        .order_by(ProductAddonOption.display_order.asc())
+                    )
+                    a_opts = list(ao_res.scalars().all())
+                    if a_opts:
+                        addon_groups_payload.append(
+                            {
+                                "id": str(ag.id),
+                                "name": ag.name,
+                                "selection_type": ag.selection_type,
+                                "is_required": ag.is_required,
+                                "min_selections": ag.min_selections,
+                                "max_selections": ag.max_selections,
+                                "options": [
+                                    {
+                                        "id": str(ao.id),
+                                        "name": ao.name,
+                                        "price_minor": ao.price_adjustment_minor,
+                                    }
+                                    for ao in a_opts
+                                ],
+                            }
+                        )
+
+                media_items = media_by_product.get(p.id, [])
+                primary_media = next(
+                    (m for m in media_items if m.get("media_role") == "primary"),
+                    media_items[0] if media_items else None,
+                )
+                prod_snapshots.append(
+                    {
+                        "id": str(p.id),
+                        "name": p.name,
+                        "slug": p.slug,
+                        "short_description": p.short_description,
+                        "description": p.description,
+                        "base_price_minor": p.base_price_minor,
+                        "currency_code": p.currency_code,
+                        "dietary_attributes": p.dietary_attributes,
+                        "allergens": p.allergens,
+                        "image_url": primary_media["image_url"] if primary_media else None,
+                        "thumbnail_url": primary_media["thumbnail_url"] if primary_media else None,
+                        "alt_text": primary_media["alt_text"] if primary_media else None,
+                        "media": media_items,
+                        "available": resolve_product_availability(
+                            lifecycle_status=p.status,
+                            manual_availability=p.manual_availability,
+                            stock_mode=p.stock_mode,
+                            stock_quantity=p.stock_quantity,
+                        ),
+                        "variant_groups": variant_groups_payload,
+                        "addon_groups": addon_groups_payload,
+                    }
+                )
             cat_snapshots.append(
                 {
                     "id": str(c.id),

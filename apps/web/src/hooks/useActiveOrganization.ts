@@ -1,7 +1,14 @@
 'use client';
 
-import { useOrganizationContext } from '@/providers/OrganizationContextProvider';
+import {
+  useOptionalOrganizationContext,
+  useOrganizationContext,
+} from '@/providers/OrganizationContextProvider';
 
 export function useActiveOrganization() {
   return useOrganizationContext();
+}
+
+export function useOptionalActiveOrganization() {
+  return useOptionalOrganizationContext();
 }

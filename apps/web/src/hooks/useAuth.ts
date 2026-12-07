@@ -1,7 +1,11 @@
 'use client';
 
-import { useAuthContext } from '@/providers/AuthProvider';
+import { useAuthContext, useOptionalAuthContext } from '@/providers/AuthProvider';
 
 export function useAuth() {
   return useAuthContext();
+}
+
+export function useOptionalAuth() {
+  return useOptionalAuthContext();
 }

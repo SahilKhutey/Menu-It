@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { registerApiAuthContext } from '@/services/api-client';
 import { authService } from '@/services/auth.service';
 import type { LoginPayload, RegisterPayload, UserIdentity } from '@/types/auth.types';
 
@@ -32,7 +33,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<UserIdentity | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const accessTokenRef = useRef<string | null>(null);
   const refreshInFlightRef = useRef<Promise<string | null> | null>(null);
+
+  const updateAccessToken = useCallback((next: string | null) => {
+    accessTokenRef.current = next;
+    setAccessToken(next);
+  }, []);
 
   const refreshSession = useCallback(async (): Promise<string | null> => {
     if (refreshInFlightRef.current) {
@@ -44,18 +51,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const res = await authService.refresh();
         const nextToken = res.data?.access_token ?? null;
         if (!nextToken) {
-          setAccessToken(null);
+          updateAccessToken(null);
           setUser(null);
           setStatus('unauthenticated');
           return null;
         }
-        setAccessToken(nextToken);
+        updateAccessToken(nextToken);
         const meRes = await authService.me(nextToken);
         setUser(meRes.data ?? null);
         setStatus(meRes.data ? 'authenticated' : 'unauthenticated');
         return nextToken;
       } catch {
-        setAccessToken(null);
+        updateAccessToken(null);
         setUser(null);
         setStatus('unauthenticated');
         return null;
@@ -66,22 +73,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     refreshInFlightRef.current = promise;
     return promise;
-  }, []);
+  }, [updateAccessToken]);
+
+  useEffect(() => {
+    registerApiAuthContext({
+      getToken: () => accessTokenRef.current,
+      refreshToken: refreshSession,
+    });
+    return () => {
+      registerApiAuthContext({
+        getToken: undefined,
+        refreshToken: undefined,
+      });
+    };
+  }, [refreshSession]);
 
   useEffect(() => {
     void refreshSession();
   }, [refreshSession]);
 
-  const login = useCallback(async (payload: LoginPayload) => {
-    const res = await authService.login(payload);
-    if (!res.data) {
-      throw new Error('Authentication response missing user data.');
-    }
-    setAccessToken(res.data.access_token);
-    setUser(res.data.user);
-    setStatus('authenticated');
-    return res.data.user;
-  }, []);
+  const login = useCallback(
+    async (payload: LoginPayload) => {
+      const res = await authService.login(payload);
+      if (!res.data) {
+        throw new Error('Authentication response missing user data.');
+      }
+      updateAccessToken(res.data.access_token);
+      setUser(res.data.user);
+      setStatus('authenticated');
+      return res.data.user;
+    },
+    [updateAccessToken],
+  );
 
   const register = useCallback(async (payload: RegisterPayload) => {
     const res = await authService.register(payload);
@@ -92,16 +115,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    const tokenToRevoke = accessTokenRef.current;
     try {
-      if (accessToken) {
-        await authService.logout(accessToken);
+      if (tokenToRevoke) {
+        await authService.logout(tokenToRevoke);
       }
     } finally {
-      setAccessToken(null);
+      updateAccessToken(null);
       setUser(null);
       setStatus('unauthenticated');
     }
-  }, [accessToken]);
+  }, [updateAccessToken]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -126,4 +150,8 @@ export function useAuthContext(): AuthContextValue {
     throw new Error('useAuthContext must be used within an AuthProvider.');
   }
   return ctx;
+}
+
+export function useOptionalAuthContext(): AuthContextValue | null {
+  return useContext(AuthContext);
 }

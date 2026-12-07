@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import { registerApiAuthContext } from '@/services/api-client';
 import {
   businessContextService,
   type ActiveOrganizationSummary,
@@ -28,6 +29,7 @@ export interface OrganizationContextValue {
   loading: boolean;
   error: string | null;
   switchOrganization: (organizationId: string) => Promise<void>;
+  refreshContext: (preferredOrganizationId?: string) => Promise<void>;
   setSelectedRestaurantId: (restaurantId: string | null) => void;
   setSelectedBranchId: (branchId: string | null) => void;
 }
@@ -47,41 +49,62 @@ export function OrganizationContextProvider({ children }: { children: ReactNode 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
+  const activeOrganizationIdRef = useRef<string | null>(null);
+
+  const updateActiveOrganization = useCallback((org: ActiveOrganizationSummary | null) => {
+    activeOrganizationIdRef.current = org?.id ?? null;
+    setActiveOrganization(org);
+  }, []);
 
   useEffect(() => {
-    if (status !== 'authenticated' || !accessToken) {
-      setOrganizations([]);
-      setActiveOrganization(null);
-      setAvailableRestaurants([]);
-      setAvailableBranches([]);
-      setSelectedRestaurantId(null);
-      setSelectedBranchId(null);
-      return;
-    }
+    registerApiAuthContext({
+      getOrganizationId: () => activeOrganizationIdRef.current,
+    });
+    return () => {
+      registerApiAuthContext({ getOrganizationId: undefined });
+    };
+  }, []);
 
-    const seq = ++requestSeqRef.current;
-    setLoading(true);
-    setError(null);
+  const refreshContext = useCallback(
+    async (preferredOrganizationId?: string) => {
+      if (status !== 'authenticated' || !accessToken) {
+        setOrganizations([]);
+        updateActiveOrganization(null);
+        setAvailableRestaurants([]);
+        setAvailableBranches([]);
+        setSelectedRestaurantId(null);
+        setSelectedBranchId(null);
+        return;
+      }
 
-    Promise.all([
-      businessContextService.listMyOrganizations(accessToken),
-      businessContextService.getBusinessContext(accessToken),
-    ])
-      .then(([orgsRes, ctxRes]) => {
+      const seq = ++requestSeqRef.current;
+      setLoading(true);
+      setError(null);
+      const targetOrgId = preferredOrganizationId ?? activeOrganizationIdRef.current ?? undefined;
+
+      try {
+        const [orgsRes, ctxRes] = await Promise.all([
+          businessContextService.listMyOrganizations(accessToken),
+          businessContextService.getBusinessContext(accessToken, targetOrgId),
+        ]);
         if (seq !== requestSeqRef.current) return;
         setOrganizations(orgsRes.data ?? []);
-        setActiveOrganization(ctxRes.data?.active_organization ?? null);
+        updateActiveOrganization(ctxRes.data?.active_organization ?? null);
         setAvailableRestaurants(ctxRes.data?.available_restaurants ?? []);
         setAvailableBranches(ctxRes.data?.available_branches ?? []);
-      })
-      .catch((err) => {
+      } catch (err) {
         if (seq !== requestSeqRef.current) return;
         setError(err instanceof Error ? err.message : 'Unable to load business context.');
-      })
-      .finally(() => {
+      } finally {
         if (seq === requestSeqRef.current) setLoading(false);
-      });
-  }, [status, accessToken]);
+      }
+    },
+    [status, accessToken, updateActiveOrganization],
+  );
+
+  useEffect(() => {
+    void refreshContext();
+  }, [refreshContext]);
 
   const switchOrganization = useCallback(
     async (organizationId: string) => {
@@ -102,7 +125,7 @@ export function OrganizationContextProvider({ children }: { children: ReactNode 
           organizationId,
         );
         if (seq !== requestSeqRef.current) return;
-        setActiveOrganization(res.data?.active_organization ?? null);
+        updateActiveOrganization(res.data?.active_organization ?? null);
         setAvailableRestaurants(res.data?.available_restaurants ?? []);
         setAvailableBranches(res.data?.available_branches ?? []);
       } catch (err) {
@@ -113,7 +136,7 @@ export function OrganizationContextProvider({ children }: { children: ReactNode 
         if (seq === requestSeqRef.current) setLoading(false);
       }
     },
-    [accessToken],
+    [accessToken, updateActiveOrganization],
   );
 
   const value = useMemo<OrganizationContextValue>(
@@ -127,6 +150,7 @@ export function OrganizationContextProvider({ children }: { children: ReactNode 
       loading,
       error,
       switchOrganization,
+      refreshContext,
       setSelectedRestaurantId,
       setSelectedBranchId,
     }),
@@ -140,6 +164,7 @@ export function OrganizationContextProvider({ children }: { children: ReactNode 
       loading,
       error,
       switchOrganization,
+      refreshContext,
     ],
   );
 
@@ -152,4 +177,8 @@ export function useOrganizationContext(): OrganizationContextValue {
     throw new Error('useOrganizationContext must be used within an OrganizationContextProvider.');
   }
   return ctx;
+}
+
+export function useOptionalOrganizationContext(): OrganizationContextValue | null {
+  return useContext(OrganizationContext);
 }

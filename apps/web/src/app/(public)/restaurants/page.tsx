@@ -15,6 +15,11 @@ import { apiConfig } from '@/config/api.config';
 interface PublishedRestaurantItem {
   public_slug: string;
   published_at?: string | null;
+  display_name?: string | null;
+  short_description?: string | null;
+  cuisine_type?: string | null;
+  price_range?: string | null;
+  enabled_services?: string[];
 }
 
 async function fetchPublishedRestaurants(): Promise<PublishedRestaurantItem[]> {
@@ -71,14 +76,35 @@ export default async function PublicRestaurantsPage() {
                         justifyContent: 'space-between',
                         alignItems: 'center',
                         gap: 8,
+                        flexWrap: 'wrap',
                       }}
                     >
-                      <CardTitle>{item.public_slug}</CardTitle>
+                      <CardTitle>{item.display_name || item.public_slug}</CardTitle>
                       <Badge variant="success">Published</Badge>
                     </div>
+                    {(item.cuisine_type || item.price_range) && (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                        {item.cuisine_type && <Badge variant="outline">{item.cuisine_type}</Badge>}
+                        {item.price_range && <Badge variant="outline">{item.price_range}</Badge>}
+                      </div>
+                    )}
                   </CardHeader>
                   <CardContent>
                     <Stack gap="md">
+                      {item.short_description && (
+                        <p style={{ margin: 0, fontSize: 14, color: 'var(--muted-foreground)' }}>
+                          {item.short_description}
+                        </p>
+                      )}
+                      {(item.enabled_services ?? []).length > 0 && (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {(item.enabled_services ?? []).map((svc) => (
+                            <Badge key={svc} variant="outline" size="sm">
+                              {svc.replace(/_/g, ' ')}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
                       {item.published_at && (
                         <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>
                           Updated {new Date(item.published_at).toLocaleDateString()}

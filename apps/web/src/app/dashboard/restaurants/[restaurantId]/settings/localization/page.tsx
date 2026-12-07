@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent, use } from 'react';
+import Link from 'next/link';
 import {
   Alert,
   Button,
@@ -13,6 +14,8 @@ import {
   Stack,
 } from '@menu-it/ui';
 import { PageContainer } from '@/components/shell';
+import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
+import { useOptionalAuth } from '@/hooks/useAuth';
 import { useToast } from '@/providers/ToastProvider';
 import { restaurantConfigApi, type LocalizationDTO } from '@/services/restaurant-config-api';
 
@@ -29,19 +32,30 @@ export default function LocalizationSettingsPage(props: {
   params: Promise<{ restaurantId: string }>;
 }) {
   const params = use(props.params);
+  const auth = useOptionalAuth();
+  const orgCtx = useOptionalActiveOrganization();
   const { notify } = useToast();
   const [config, setConfig] = useState<LocalizationDTO>(DEFAULT_LOCALIZATION);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const reqCtx = {
+    token: auth?.accessToken ?? undefined,
+    organizationId: orgCtx?.activeOrganization?.id,
+  };
+
   useEffect(() => {
+    if (auth && auth.status === 'loading') return;
+    if (auth && !auth.accessToken) return;
+    if (orgCtx && !orgCtx.activeOrganization) return;
+
     restaurantConfigApi
-      .getLocalization(params.restaurantId)
+      .getLocalization(params.restaurantId, reqCtx)
       .then((res) => {
         if (res.data) setConfig(res.data);
       })
       .catch(() => {});
-  }, [params.restaurantId]);
+  }, [params.restaurantId, auth?.status, auth?.accessToken, orgCtx?.activeOrganization?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -49,7 +63,7 @@ export default function LocalizationSettingsPage(props: {
     setSaving(true);
     setError(null);
     try {
-      await restaurantConfigApi.updateLocalization(params.restaurantId, config);
+      await restaurantConfigApi.updateLocalization(params.restaurantId, config, reqCtx);
       notify({ title: 'Localization settings saved', variant: 'success' });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save localization settings.');
@@ -68,6 +82,11 @@ export default function LocalizationSettingsPage(props: {
       ]}
     >
       <Stack gap="md">
+        {auth && auth.status === 'unauthenticated' && (
+          <Alert variant="info">
+            Please <Link href="/login">sign in</Link> to configure localization settings.
+          </Alert>
+        )}
         {error && <Alert variant="destructive">{error}</Alert>}
         <Card>
           <CardHeader>

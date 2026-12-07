@@ -26,6 +26,8 @@ export interface RestaurantBrandingDTO {
   alternate_logo_asset_id?: string | null;
   cover_asset_id?: string | null;
   favicon_asset_id?: string | null;
+  logo_url?: string | null;
+  cover_image_url?: string | null;
   primary_color?: string | null;
   secondary_color?: string | null;
   accent_color?: string | null;

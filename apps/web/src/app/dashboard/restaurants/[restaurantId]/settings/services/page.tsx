@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, use } from 'react';
+import Link from 'next/link';
 import {
   Alert,
   Button,
@@ -13,6 +14,9 @@ import {
 } from '@menu-it/ui';
 import type { ServiceType } from '@menu-it/shared-types';
 import { PageContainer } from '@/components/shell';
+import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
+import { useOptionalAuth } from '@/hooks/useAuth';
+import { useToast } from '@/providers/ToastProvider';
 import { restaurantConfigApi } from '@/services/restaurant-config-api';
 
 const SERVICE_TYPES: ServiceType[] = [
@@ -27,6 +31,9 @@ export default function RestaurantServicesSettingsPage(props: {
   params: Promise<{ restaurantId: string }>;
 }) {
   const params = use(props.params);
+  const auth = useOptionalAuth();
+  const orgCtx = useOptionalActiveOrganization();
+  const { notify } = useToast();
   const [enabledMap, setEnabledMap] = useState<Record<string, boolean>>({
     DINE_IN: true,
     TAKEAWAY: true,
@@ -38,10 +45,19 @@ export default function RestaurantServicesSettingsPage(props: {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
+  const reqCtx = {
+    token: auth?.accessToken ?? undefined,
+    organizationId: orgCtx?.activeOrganization?.id,
+  };
+
   useEffect(() => {
+    if (auth && auth.status === 'loading') return;
+    if (auth && !auth.accessToken) return;
+    if (orgCtx && !orgCtx.activeOrganization) return;
+
     setError(null);
     restaurantConfigApi
-      .getServices(params.restaurantId)
+      .getServices(params.restaurantId, reqCtx)
       .then((res) => {
         if (res.data && res.data.length > 0) {
           const next: Record<string, boolean> = {};
@@ -54,7 +70,7 @@ export default function RestaurantServicesSettingsPage(props: {
       .catch((err) =>
         setError(err instanceof Error ? err.message : 'Unable to load service modes.'),
       );
-  }, [params.restaurantId]);
+  }, [params.restaurantId, auth?.status, auth?.accessToken, orgCtx?.activeOrganization?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = async () => {
     if (saving) return;
@@ -69,8 +85,10 @@ export default function RestaurantServicesSettingsPage(props: {
           enabled: Boolean(enabledMap[st]),
           requires_customer_address: st === 'DELIVERY',
         })),
+        reqCtx,
       );
       setStatus('Service modes saved.');
+      notify({ title: 'Service modes updated', variant: 'success' });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save service modes.');
     } finally {
@@ -88,6 +106,11 @@ export default function RestaurantServicesSettingsPage(props: {
       ]}
     >
       <Stack gap="md">
+        {auth && auth.status === 'unauthenticated' && (
+          <Alert variant="info">
+            Please <Link href="/login">sign in</Link> to configure service modes.
+          </Alert>
+        )}
         {error && <Alert variant="destructive">{error}</Alert>}
         {status && <Alert variant="success">{status}</Alert>}
         <Card>

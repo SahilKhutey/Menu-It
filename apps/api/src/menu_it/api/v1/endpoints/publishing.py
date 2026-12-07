@@ -225,6 +225,35 @@ async def download_qr_svg(
     )
 
 
+@router.get(
+    "/restaurants/{restaurant_id}/qr-codes/{qr_id}/png",
+    tags=["Publishing QR Codes"],
+)
+async def download_qr_png(
+    restaurant_id: UUID,
+    qr_id: UUID,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    box_size: int = Query(default=10, ge=4, le=20),
+) -> Response:
+    _require_permission(tenant, Permission.RESTAURANT_READ)
+    svc = PublishingService(session)
+    try:
+        png_bytes = await svc.get_qr_png(
+            tenant.organization_id, restaurant_id, qr_id, box_size=box_size
+        )
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return Response(
+        content=png_bytes,
+        media_type="image/png",
+        headers={
+            "Cache-Control": "public, max-age=86400",
+            "Content-Disposition": f'attachment; filename="qr-{qr_id}.png"',
+        },
+    )
+
+
 @router.patch(
     "/restaurants/{restaurant_id}/qr-codes/{qr_id}",
     response_model=APIResponse[dict[str, Any]],

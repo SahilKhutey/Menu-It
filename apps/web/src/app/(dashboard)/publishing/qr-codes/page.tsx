@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import {
   Alert,
@@ -15,31 +15,46 @@ import {
   Select,
   Stack,
 } from '@menu-it/ui';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { PageContainer } from '@/components/shell';
-import { useActiveOrganization } from '@/hooks/useActiveOrganization';
-import { useAuth } from '@/hooks/useAuth';
+import { useRestaurantScope } from '@/hooks/useRestaurantScope';
+import { downloadBlobFile, downloadTextFile, slugify } from '@/lib/format';
 import { useToast } from '@/providers/ToastProvider';
 import { publishingApi, type QRCodeDTO } from '@/services/publishing-api';
 
 export default function QRCodesStudioPage() {
-  const { accessToken } = useAuth();
-  const { activeOrganization, availableRestaurants } = useActiveOrganization();
+  const {
+    accessToken,
+    activeOrganization,
+    availableRestaurants,
+    availableBranches,
+    activeRestaurant,
+    restaurantId,
+    setRestaurantId,
+  } = useRestaurantScope();
   const { notify } = useToast();
 
-  const [restaurantId, setRestaurantId] = useState('');
   const [qrCodes, setQrCodes] = useState<QRCodeDTO[]>([]);
   const [label, setLabel] = useState('');
   const [targetType, setTargetType] = useState('restaurant');
+  const [branchId, setBranchId] = useState('');
   const [tableNumber, setTableNumber] = useState('');
   const [previewSvg, setPreviewSvg] = useState<string | null>(null);
-  const [previewLabel, setPreviewLabel] = useState('');
+  const [previewQr, setPreviewQr] = useState<QRCodeDTO | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<QRCodeDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const restaurantBranches = useMemo(
+    () => availableBranches.filter((b) => b.restaurant_id === restaurantId),
+    [availableBranches, restaurantId],
+  );
+
   useEffect(() => {
-    if (!restaurantId && availableRestaurants.length > 0) {
-      setRestaurantId(availableRestaurants[0].id);
-    }
-  }, [availableRestaurants, restaurantId]);
+    setBranchId((current) => {
+      if (current && restaurantBranches.some((b) => b.id === current)) return current;
+      return restaurantBranches[0]?.id ?? '';
+    });
+  }, [restaurantBranches]);
 
   const loadQrCodes = useCallback(async () => {
     if (!accessToken || !activeOrganization || !restaurantId) return;
@@ -59,10 +74,12 @@ export default function QRCodesStudioPage() {
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     if (!accessToken || !activeOrganization || !restaurantId || !label.trim()) return;
+    setError(null);
     try {
       await publishingApi.createQrCode(accessToken, activeOrganization.id, restaurantId, {
         label: label.trim(),
         target_type: targetType,
+        branch_id: targetType === 'branch' || branchId ? branchId || null : null,
         table_number: targetType === 'table' ? tableNumber.trim() : null,
       });
       setLabel('');
@@ -70,11 +87,9 @@ export default function QRCodesStudioPage() {
       notify({ title: 'QR code created', variant: 'success' });
       await loadQrCodes();
     } catch (err) {
-      notify({
-        title: 'Create QR failed',
-        description: err instanceof Error ? err.message : 'Unable to create QR code.',
-        variant: 'error',
-      });
+      const message = err instanceof Error ? err.message : 'Unable to create QR code.';
+      setError(message);
+      notify({ title: 'Create QR failed', description: message, variant: 'error' });
     }
   }
 
@@ -88,7 +103,7 @@ export default function QRCodesStudioPage() {
         qr.id,
       );
       setPreviewSvg(svg);
-      setPreviewLabel(qr.label);
+      setPreviewQr(qr);
     } catch (err) {
       notify({
         title: 'SVG preview failed',
@@ -99,20 +114,57 @@ export default function QRCodesStudioPage() {
   }
 
   function handleDownloadSvg() {
-    if (!previewSvg) return;
-    const blob = new Blob([previewSvg], { type: 'image/svg+xml' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${(previewLabel || 'menu-qr').toLowerCase().replace(/\s+/g, '-')}.svg`;
-    link.click();
-    URL.revokeObjectURL(url);
+    if (!previewSvg || !previewQr) return;
+    const filename = `${slugify(previewQr.label || 'menu-qr') || 'menu-qr'}.svg`;
+    downloadTextFile(filename, previewSvg, 'image/svg+xml;charset=utf-8');
+  }
+
+  async function handleDownloadPng(qrId: string, qrLabel: string) {
+    if (!accessToken || !activeOrganization || !restaurantId) return;
+    try {
+      const blob = await publishingApi.fetchQrPng(
+        accessToken,
+        activeOrganization.id,
+        restaurantId,
+        qrId,
+      );
+      const filename = `${slugify(qrLabel || 'menu-qr') || 'menu-qr'}.png`;
+      downloadBlobFile(filename, blob);
+    } catch (err) {
+      notify({
+        title: 'PNG download failed',
+        description: err instanceof Error ? err.message : 'Unable to download QR PNG.',
+        variant: 'error',
+      });
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget || !accessToken || !activeOrganization || !restaurantId) return;
+    setError(null);
+    try {
+      await publishingApi.deleteQrCode(
+        accessToken,
+        activeOrganization.id,
+        restaurantId,
+        deleteTarget.id,
+      );
+      if (previewQr?.id === deleteTarget.id) {
+        setPreviewQr(null);
+        setPreviewSvg(null);
+      }
+      setDeleteTarget(null);
+      notify({ title: 'QR code deleted', variant: 'info' });
+      await loadQrCodes();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to delete QR code.');
+    }
   }
 
   return (
     <PageContainer
       title="QR Code Studio"
-      description="Generate, preview, and download scannable SVG QR codes for restaurants and tables."
+      description="Generate, preview, print, and download scannable SVG and PNG QR codes for restaurants, branches, and tables."
     >
       <Stack gap="lg">
         <div
@@ -163,10 +215,24 @@ export default function QRCodesStudioPage() {
                   onChange={(e) => setTargetType(e.target.value)}
                   options={[
                     { value: 'restaurant', label: 'Restaurant' },
+                    { value: 'branch', label: 'Branch' },
                     { value: 'table', label: 'Table' },
                   ]}
                 />
               </div>
+              {(targetType === 'branch' || restaurantBranches.length > 0) && (
+                <div style={{ minWidth: 180 }}>
+                  <Select
+                    label="Branch (optional)"
+                    value={branchId}
+                    onChange={(e) => setBranchId(e.target.value)}
+                    options={[
+                      { value: '', label: 'Main Storefront' },
+                      ...restaurantBranches.map((b) => ({ value: b.id, label: b.name })),
+                    ]}
+                  />
+                </div>
+              )}
               {targetType === 'table' && (
                 <div style={{ minWidth: 140 }}>
                   <Input
@@ -185,21 +251,64 @@ export default function QRCodesStudioPage() {
           </CardContent>
         </Card>
 
-        {previewSvg && (
+        {previewSvg && previewQr && (
           <Card>
             <CardHeader>
               <div
-                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                }}
               >
-                <CardTitle>QR Preview — {previewLabel}</CardTitle>
-                <Button onClick={handleDownloadSvg}>Download SVG</Button>
+                <CardTitle>Printable QR Card — {previewQr.label}</CardTitle>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <Button onClick={handleDownloadSvg}>Download SVG</Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => void handleDownloadPng(previewQr.id, previewQr.label)}
+                  >
+                    Download PNG
+                  </Button>
+                  <Button variant="outline" onClick={() => window.print()}>
+                    Print Sheet
+                  </Button>
+                </div>
               </div>
             </CardHeader>
             <CardContent>
               <div
-                style={{ maxWidth: 240, background: '#fff', padding: 12, borderRadius: 12 }}
-                dangerouslySetInnerHTML={{ __html: previewSvg }}
-              />
+                data-testid="printable-qr-card"
+                style={{
+                  maxWidth: 320,
+                  background: '#fff',
+                  color: '#111827',
+                  padding: 20,
+                  borderRadius: 12,
+                  border: '1px solid #d1d5db',
+                  textAlign: 'center',
+                  display: 'grid',
+                  gap: 10,
+                  justifyItems: 'center',
+                }}
+              >
+                <strong style={{ fontSize: '1rem' }}>
+                  {activeRestaurant?.name ?? 'Digital Menu'}
+                </strong>
+                <span style={{ fontSize: '0.875rem', fontWeight: 600 }}>{previewQr.label}</span>
+                {previewQr.table_number && (
+                  <Badge variant="outline">Table {previewQr.table_number}</Badge>
+                )}
+                <div
+                  style={{ width: 220, background: '#fff', padding: 8 }}
+                  dangerouslySetInnerHTML={{ __html: previewSvg }}
+                />
+                <span style={{ fontSize: '0.75rem', wordBreak: 'break-all', color: '#4b5563' }}>
+                  Scan to view menu · {previewQr.target_url}
+                </span>
+              </div>
             </CardContent>
           </Card>
         )}
@@ -207,7 +316,7 @@ export default function QRCodesStudioPage() {
         {qrCodes.length === 0 ? (
           <EmptyState
             title="No QR codes generated"
-            description="Create a restaurant or table QR code above to start distributing your digital menu."
+            description="Create a restaurant, branch, or table QR code above to start distributing your digital menu."
           />
         ) : (
           <div style={{ display: 'grid', gap: 12 }}>
@@ -224,7 +333,9 @@ export default function QRCodesStudioPage() {
                     }}
                   >
                     <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div
+                        style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+                      >
                         <strong>{qr.label}</strong>
                         <Badge variant={qr.is_active ? 'success' : 'outline'}>
                           {qr.is_active ? 'Active' : 'Paused'}
@@ -237,13 +348,20 @@ export default function QRCodesStudioPage() {
                         <code>{qr.target_url}</code> · {qr.scan_count} scans
                       </div>
                     </div>
-                    <div style={{ display: 'flex', gap: 8 }}>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                       <Button
                         variant="outline"
                         aria-label={`Preview SVG for QR code ${qr.label}`}
                         onClick={() => handlePreview(qr)}
                       >
                         Preview SVG
+                      </Button>
+                      <Button
+                        variant="outline"
+                        aria-label={`Download PNG for QR code ${qr.label}`}
+                        onClick={() => void handleDownloadPng(qr.id, qr.label)}
+                      >
+                        Download PNG
                       </Button>
                       <Button
                         variant="outline"
@@ -272,23 +390,7 @@ export default function QRCodesStudioPage() {
                       <Button
                         variant="outline"
                         aria-label={`Delete QR code ${qr.label}`}
-                        onClick={async () => {
-                          if (!accessToken || !activeOrganization) return;
-                          setError(null);
-                          try {
-                            await publishingApi.deleteQrCode(
-                              accessToken,
-                              activeOrganization.id,
-                              restaurantId,
-                              qr.id,
-                            );
-                            await loadQrCodes();
-                          } catch (err) {
-                            setError(
-                              err instanceof Error ? err.message : 'Unable to delete QR code.',
-                            );
-                          }
-                        }}
+                        onClick={() => setDeleteTarget(qr)}
                       >
                         Delete
                       </Button>
@@ -300,6 +402,16 @@ export default function QRCodesStudioPage() {
           </div>
         )}
       </Stack>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete QR Code"
+        description={`Permanently delete QR code "${deleteTarget?.label ?? ''}"? Existing printed scans pointing to it will stop resolving.`}
+        confirmLabel="Delete QR code"
+        destructive
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </PageContainer>
   );
 }

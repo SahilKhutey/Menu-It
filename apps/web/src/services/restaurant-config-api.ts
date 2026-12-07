@@ -6,7 +6,12 @@ import type {
   ServiceModeDTO,
   WeeklyHourRowDTO,
 } from '@menu-it/shared-types';
-import { apiRequest } from './api-client';
+import { apiRequest, type APIRequestOptions } from './api-client';
+
+export interface RestaurantConfigRequestContext {
+  token?: string;
+  organizationId?: string;
+}
 
 export interface MenuAppearanceDTO {
   layout: 'grid' | 'list' | 'editorial' | 'category_tabs' | 'compact' | 'featured';
@@ -33,6 +38,13 @@ export interface LocalizationDTO {
   direction: 'ltr' | 'rtl';
 }
 
+export interface ConfigurationRevisionDTO {
+  id: string;
+  revision_number: number;
+  change_summary?: string | null;
+  created_at: string;
+}
+
 export interface DraftPreviewDTO {
   preview_id: string;
   restaurant_id: string;
@@ -42,18 +54,44 @@ export interface DraftPreviewDTO {
     profile: { public_name: string; description: string | null };
     branding: {
       primary_color: string;
+      secondary_color?: string;
+      accent_color?: string;
       background_color: string;
       text_color: string;
       font_family: string;
+      border_radius?: string;
+      theme_preset?: string | null;
+      logo_url?: string | null;
+      cover_image_url?: string | null;
     };
     menu_appearance: MenuAppearanceDTO;
     localization: LocalizationDTO;
   };
 }
 
+function buildOptions(
+  ctx?: RestaurantConfigRequestContext,
+  init: APIRequestOptions = {},
+): APIRequestOptions {
+  const headers: Record<string, string> = {
+    ...(init.headers as Record<string, string> | undefined),
+  };
+  if (ctx?.organizationId) {
+    headers['X-Organization-ID'] = ctx.organizationId;
+  }
+  return {
+    ...init,
+    token: ctx?.token ?? init.token,
+    headers,
+  };
+}
+
 export const restaurantConfigApi = {
-  getProfile: (restaurantId: string) =>
-    apiRequest<RestaurantProfileConfigDTO>(`/api/v1/restaurants/${restaurantId}/profile`),
+  getProfile: (restaurantId: string, ctx?: RestaurantConfigRequestContext) =>
+    apiRequest<RestaurantProfileConfigDTO>(
+      `/restaurants/${restaurantId}/profile`,
+      buildOptions(ctx),
+    ),
 
   updateProfile: (
     restaurantId: string,
@@ -62,14 +100,18 @@ export const restaurantConfigApi = {
     > & {
       expected_version?: number;
     },
+    ctx?: RestaurantConfigRequestContext,
   ) =>
-    apiRequest<RestaurantProfileConfigDTO>(`/api/v1/restaurants/${restaurantId}/profile`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
+    apiRequest<RestaurantProfileConfigDTO>(
+      `/restaurants/${restaurantId}/profile`,
+      buildOptions(ctx, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    ),
 
-  getBranding: (restaurantId: string) =>
-    apiRequest<RestaurantBrandingDTO>(`/api/v1/restaurants/${restaurantId}/branding`),
+  getBranding: (restaurantId: string, ctx?: RestaurantConfigRequestContext) =>
+    apiRequest<RestaurantBrandingDTO>(`/restaurants/${restaurantId}/branding`, buildOptions(ctx)),
 
   updateBranding: (
     restaurantId: string,
@@ -78,14 +120,18 @@ export const restaurantConfigApi = {
     > & {
       expected_revision?: number;
     },
+    ctx?: RestaurantConfigRequestContext,
   ) =>
-    apiRequest<RestaurantBrandingDTO>(`/api/v1/restaurants/${restaurantId}/branding`, {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    }),
+    apiRequest<RestaurantBrandingDTO>(
+      `/restaurants/${restaurantId}/branding`,
+      buildOptions(ctx, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }),
+    ),
 
-  getHours: (restaurantId: string) =>
-    apiRequest<WeeklyHourRowDTO[]>(`/api/v1/restaurants/${restaurantId}/hours`),
+  getHours: (restaurantId: string, ctx?: RestaurantConfigRequestContext) =>
+    apiRequest<WeeklyHourRowDTO[]>(`/restaurants/${restaurantId}/hours`, buildOptions(ctx)),
 
   replaceHours: (
     restaurantId: string,
@@ -94,14 +140,18 @@ export const restaurantConfigApi = {
       is_closed: boolean;
       intervals: Array<{ opens_at: string; closes_at: string; closes_next_day?: boolean }>;
     }>,
+    ctx?: RestaurantConfigRequestContext,
   ) =>
-    apiRequest<WeeklyHourRowDTO[]>(`/api/v1/restaurants/${restaurantId}/hours`, {
-      method: 'PUT',
-      body: JSON.stringify({ days }),
-    }),
+    apiRequest<WeeklyHourRowDTO[]>(
+      `/restaurants/${restaurantId}/hours`,
+      buildOptions(ctx, {
+        method: 'PUT',
+        body: JSON.stringify({ days }),
+      }),
+    ),
 
-  getServices: (restaurantId: string) =>
-    apiRequest<ServiceModeDTO[]>(`/api/v1/restaurants/${restaurantId}/services`),
+  getServices: (restaurantId: string, ctx?: RestaurantConfigRequestContext) =>
+    apiRequest<ServiceModeDTO[]>(`/restaurants/${restaurantId}/services`, buildOptions(ctx)),
 
   updateServices: (
     restaurantId: string,
@@ -112,76 +162,133 @@ export const restaurantConfigApi = {
       accepts_scheduled_orders?: boolean;
       minimum_notice_minutes?: number;
     }>,
+    ctx?: RestaurantConfigRequestContext,
   ) =>
-    apiRequest<ServiceModeDTO[]>(`/api/v1/restaurants/${restaurantId}/services`, {
-      method: 'PUT',
-      body: JSON.stringify({ modes }),
-    }),
+    apiRequest<ServiceModeDTO[]>(
+      `/restaurants/${restaurantId}/services`,
+      buildOptions(ctx, {
+        method: 'PUT',
+        body: JSON.stringify({ modes }),
+      }),
+    ),
 
-  getOperations: (restaurantId: string) =>
-    apiRequest<OperationalSettingsDTO>(`/api/v1/restaurants/${restaurantId}/operations`),
+  getOperations: (restaurantId: string, ctx?: RestaurantConfigRequestContext) =>
+    apiRequest<OperationalSettingsDTO>(
+      `/restaurants/${restaurantId}/operations`,
+      buildOptions(ctx),
+    ),
 
   updateOperations: (
     restaurantId: string,
     payload: Omit<OperationalSettingsDTO, 'id' | 'revision'>,
+    ctx?: RestaurantConfigRequestContext,
   ) =>
-    apiRequest<OperationalSettingsDTO>(`/api/v1/restaurants/${restaurantId}/operations`, {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    }),
+    apiRequest<OperationalSettingsDTO>(
+      `/restaurants/${restaurantId}/operations`,
+      buildOptions(ctx, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }),
+    ),
 
   publishProfile: (
     restaurantId: string,
     payload: { public_slug?: string; change_summary?: string } = {},
+    ctx?: RestaurantConfigRequestContext,
   ) =>
-    apiRequest<RestaurantPublicationDTO>(`/api/v1/restaurants/${restaurantId}/publish`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    apiRequest<RestaurantPublicationDTO>(
+      `/restaurants/${restaurantId}/publish`,
+      buildOptions(ctx, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    ),
 
-  unpublishProfile: (restaurantId: string) =>
-    apiRequest<RestaurantPublicationDTO>(`/api/v1/restaurants/${restaurantId}/unpublish`, {
-      method: 'POST',
-    }),
+  unpublishProfile: (restaurantId: string, ctx?: RestaurantConfigRequestContext) =>
+    apiRequest<RestaurantPublicationDTO>(
+      `/restaurants/${restaurantId}/unpublish`,
+      buildOptions(ctx, {
+        method: 'POST',
+      }),
+    ),
 
-  getMenuAppearance: (restaurantId: string) =>
-    apiRequest<MenuAppearanceDTO>(`/api/v1/restaurants/${restaurantId}/menu-appearance`),
+  listPublications: (restaurantId: string, ctx?: RestaurantConfigRequestContext) =>
+    apiRequest<ConfigurationRevisionDTO[]>(
+      `/restaurants/${restaurantId}/publications`,
+      buildOptions(ctx),
+    ),
 
-  updateMenuAppearance: (restaurantId: string, payload: MenuAppearanceDTO) =>
-    apiRequest<MenuAppearanceDTO>(`/api/v1/restaurants/${restaurantId}/menu-appearance`, {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    }),
+  restorePublication: (
+    restaurantId: string,
+    revisionNumber: number,
+    ctx?: RestaurantConfigRequestContext,
+  ) =>
+    apiRequest<RestaurantPublicationDTO>(
+      `/restaurants/${restaurantId}/publications/${revisionNumber}/restore`,
+      buildOptions(ctx, { method: 'POST' }),
+    ),
 
-  getLocalization: (restaurantId: string) =>
-    apiRequest<LocalizationDTO>(`/api/v1/restaurants/${restaurantId}/localization`),
+  getMenuAppearance: (restaurantId: string, ctx?: RestaurantConfigRequestContext) =>
+    apiRequest<MenuAppearanceDTO>(
+      `/restaurants/${restaurantId}/menu-appearance`,
+      buildOptions(ctx),
+    ),
 
-  updateLocalization: (restaurantId: string, payload: LocalizationDTO) =>
-    apiRequest<LocalizationDTO>(`/api/v1/restaurants/${restaurantId}/localization`, {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    }),
+  updateMenuAppearance: (
+    restaurantId: string,
+    payload: MenuAppearanceDTO,
+    ctx?: RestaurantConfigRequestContext,
+  ) =>
+    apiRequest<MenuAppearanceDTO>(
+      `/restaurants/${restaurantId}/menu-appearance`,
+      buildOptions(ctx, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }),
+    ),
 
-  validateBranding: (restaurantId: string) =>
+  getLocalization: (restaurantId: string, ctx?: RestaurantConfigRequestContext) =>
+    apiRequest<LocalizationDTO>(`/restaurants/${restaurantId}/localization`, buildOptions(ctx)),
+
+  updateLocalization: (
+    restaurantId: string,
+    payload: LocalizationDTO,
+    ctx?: RestaurantConfigRequestContext,
+  ) =>
+    apiRequest<LocalizationDTO>(
+      `/restaurants/${restaurantId}/localization`,
+      buildOptions(ctx, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }),
+    ),
+
+  validateBranding: (restaurantId: string, ctx?: RestaurantConfigRequestContext) =>
     apiRequest<{
       valid: boolean;
       contrast: { ratio: number; passes_aa_normal: boolean; passes_aa_large: boolean };
       font_supported: boolean;
-    }>(`/api/v1/restaurants/${restaurantId}/branding/validate`, {
-      method: 'POST',
-    }),
-
-  resetBranding: (restaurantId: string) =>
-    apiRequest<{ reset: boolean; revision: number }>(
-      `/api/v1/restaurants/${restaurantId}/branding/reset`,
-      { method: 'POST' },
+    }>(
+      `/restaurants/${restaurantId}/branding/validate`,
+      buildOptions(ctx, {
+        method: 'POST',
+      }),
     ),
 
-  createPreview: (restaurantId: string) =>
-    apiRequest<DraftPreviewDTO>(`/api/v1/restaurants/${restaurantId}/preview`, {
-      method: 'POST',
-    }),
+  resetBranding: (restaurantId: string, ctx?: RestaurantConfigRequestContext) =>
+    apiRequest<{ reset: boolean; revision: number }>(
+      `/restaurants/${restaurantId}/branding/reset`,
+      buildOptions(ctx, { method: 'POST' }),
+    ),
+
+  createPreview: (restaurantId: string, ctx?: RestaurantConfigRequestContext) =>
+    apiRequest<DraftPreviewDTO>(
+      `/restaurants/${restaurantId}/preview`,
+      buildOptions(ctx, {
+        method: 'POST',
+      }),
+    ),
 
   getPublicProfile: (slug: string) =>
-    apiRequest<Record<string, unknown>>(`/api/v1/public/restaurants/${slug}`),
+    apiRequest<Record<string, unknown>>(`/public/restaurants/${slug}`, { skipAuth: true }),
 };

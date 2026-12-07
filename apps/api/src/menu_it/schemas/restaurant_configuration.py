@@ -4,7 +4,9 @@ from datetime import date, datetime, time
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from menu_it.platform.files.urls import public_file_content_url
 
 
 class RestaurantProfileConfigResponse(BaseModel):
@@ -46,6 +48,8 @@ class RestaurantBrandingResponse(BaseModel):
     alternate_logo_asset_id: UUID | None = None
     cover_asset_id: UUID | None = None
     favicon_asset_id: UUID | None = None
+    logo_url: str | None = None
+    cover_image_url: str | None = None
     primary_color: str | None = None
     secondary_color: str | None = None
     accent_color: str | None = None
@@ -56,6 +60,14 @@ class RestaurantBrandingResponse(BaseModel):
     theme_preset: str | None = None
     theme_settings: dict[str, Any] = Field(default_factory=dict)
     revision: int
+
+    @model_validator(mode="after")
+    def _populate_asset_urls(self) -> "RestaurantBrandingResponse":
+        if not self.logo_url and self.logo_asset_id:
+            self.logo_url = public_file_content_url(self.logo_asset_id, variant="display")
+        if not self.cover_image_url and self.cover_asset_id:
+            self.cover_image_url = public_file_content_url(self.cover_asset_id, variant="display")
+        return self
 
 
 class RestaurantBrandingUpdateRequest(BaseModel):

@@ -31,6 +31,7 @@ from menu_it.domain.publishing.rules import (
     QRTargetType,
     build_canonical_public_url,
     generate_qr_code_token,
+    generate_qr_png,
     generate_qr_svg,
     generate_verification_token,
     normalize_domain,
@@ -39,6 +40,7 @@ from menu_it.domain.publishing.rules import (
 from menu_it.domain.restaurant_configuration import PublicationStatus
 from menu_it.platform.cache.keys import public_key
 from menu_it.platform.cache.service import CacheService
+from menu_it.platform.files.urls import public_file_content_url
 from menu_it.services.menu_management import MenuManagementService
 from menu_it.services.restaurant_configuration import RestaurantConfigurationService
 
@@ -53,6 +55,21 @@ async def invalidate_public_storefront_cache(
     clean_slug = public_slug.strip().lower()
     await cache.delete_pattern(f"menu-it:v1:public:storefront:{clean_slug}_*")
     await cache.delete(public_key("storefront", clean_slug))
+
+
+async def invalidate_restaurant_storefront(
+    session: AsyncSession,
+    cache: CacheService | None,
+    organization_id: UUID,
+    restaurant_id: UUID,
+) -> None:
+    """Resolve effective public slug for a restaurant and clear storefront cache entries."""
+    if cache is None:
+        return
+    slug = await PublishingService(session, cache=cache)._get_effective_public_slug(
+        organization_id, restaurant_id
+    )
+    await invalidate_public_storefront_cache(cache, slug)
 
 
 class PublishingService:
@@ -123,6 +140,15 @@ class PublishingService:
             raise EntityNotFoundError(f"Public restaurant '{slug}' is unavailable.")
 
         snapshot = dict(pub.published_snapshot)
+        branding_snap = snapshot.get("branding")
+        if isinstance(branding_snap, dict):
+            snapshot["branding"] = {
+                **branding_snap,
+                "logo_url": branding_snap.get("logo_url")
+                or public_file_content_url(branding_snap.get("logo_asset_id"), variant="display"),
+                "cover_image_url": branding_snap.get("cover_image_url")
+                or public_file_content_url(branding_snap.get("cover_asset_id"), variant="display"),
+            }
         appearance = await self.config_service.get_menu_appearance(
             pub.organization_id, pub.restaurant_id
         )
@@ -206,9 +232,14 @@ class PublishingService:
         return payload
 
     async def list_published_slugs(self) -> list[dict[str, Any]]:
-        """Return all currently published restaurant slugs for sitemap generation."""
+        """Return all currently published restaurant slugs and directory metadata."""
         res = await self.session.execute(
-            select(RestaurantPublication.public_slug, RestaurantPublication.published_at)
+            select(
+                RestaurantPublication.public_slug,
+                RestaurantPublication.published_at,
+                RestaurantPublication.published_snapshot,
+                Restaurant.name,
+            )
             .join(
                 Restaurant,
                 Restaurant.id == RestaurantPublication.restaurant_id,
@@ -219,13 +250,22 @@ class PublishingService:
             )
             .order_by(RestaurantPublication.public_slug.asc())
         )
-        return [
-            {
-                "public_slug": row.public_slug,
-                "published_at": row.published_at.isoformat() if row.published_at else None,
-            }
-            for row in res.all()
-        ]
+        items: list[dict[str, Any]] = []
+        for row in res.all():
+            snapshot = row.published_snapshot if isinstance(row.published_snapshot, dict) else {}
+            items.append(
+                {
+                    "public_slug": row.public_slug,
+                    "published_at": row.published_at.isoformat() if row.published_at else None,
+                    "display_name": snapshot.get("display_name") or row.name,
+                    "short_description": snapshot.get("short_description")
+                    or snapshot.get("description"),
+                    "cuisine_type": snapshot.get("cuisine_type"),
+                    "price_range": snapshot.get("price_range"),
+                    "enabled_services": list(snapshot.get("enabled_services") or []),
+                }
+            )
+        return items
 
     # ------------------------------------------------------------------
     # Publishing Control Center Overview (P06-05)
@@ -415,14 +455,12 @@ class PublishingService:
         await self.session.flush()
         return qr
 
-    async def get_qr_svg(
+    async def _get_qr_record(
         self,
         organization_id: UUID,
         restaurant_id: UUID,
         qr_id: UUID,
-        *,
-        box_size: int = 10,
-    ) -> str:
+    ) -> RestaurantQRCode:
         res = await self.session.execute(
             select(RestaurantQRCode).where(
                 RestaurantQRCode.id == qr_id,
@@ -433,7 +471,29 @@ class PublishingService:
         qr = res.scalar_one_or_none()
         if qr is None:
             raise EntityNotFoundError("QR code not found.")
+        return qr
+
+    async def get_qr_svg(
+        self,
+        organization_id: UUID,
+        restaurant_id: UUID,
+        qr_id: UUID,
+        *,
+        box_size: int = 10,
+    ) -> str:
+        qr = await self._get_qr_record(organization_id, restaurant_id, qr_id)
         return generate_qr_svg(qr.target_url, box_size=box_size)
+
+    async def get_qr_png(
+        self,
+        organization_id: UUID,
+        restaurant_id: UUID,
+        qr_id: UUID,
+        *,
+        box_size: int = 10,
+    ) -> bytes:
+        qr = await self._get_qr_record(organization_id, restaurant_id, qr_id)
+        return generate_qr_png(qr.target_url, box_size=box_size)
 
     async def set_qr_active(
         self,

@@ -12,6 +12,7 @@ const ROUTES_TO_CHECK = [
   '/about',
   '/account',
   '/onboarding/organization',
+  '/dashboard',
   '/dashboard/organizations',
   '/analytics',
   '/billing',

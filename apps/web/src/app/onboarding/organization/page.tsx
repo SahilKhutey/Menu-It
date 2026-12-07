@@ -14,13 +14,27 @@ import {
   Input,
 } from '@menu-it/ui';
 import { PublicLayout } from '@/components/layout';
-import { createOrganization } from '@/services/org-api';
+import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
+import { useOptionalAuth } from '@/hooks/useAuth';
 import { APIClientError } from '@/services/api-client';
+import { createOrganization } from '@/services/org-api';
+
+function toSlug(value: string): string {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
 
 export default function OrganizationOnboardingPage() {
   const router = useRouter();
+  const auth = useOptionalAuth();
+  const orgCtx = useOptionalActiveOrganization();
+
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
+  const [slugTouched, setSlugTouched] = useState(false);
   const [currencyCode, setCurrencyCode] = useState('INR');
   const [timezone, setTimezone] = useState('Asia/Kolkata');
   const [countryCode, setCountryCode] = useState('IN');
@@ -37,14 +51,18 @@ export default function OrganizationOnboardingPage() {
 
     setSubmitting(true);
     try {
-      const res = await createOrganization({
-        name: name.trim(),
-        slug: slug.trim().toLowerCase(),
-        currency_code: currencyCode.trim().toUpperCase(),
-        timezone: timezone.trim(),
-        country_code: countryCode.trim().toUpperCase(),
-      });
+      const res = await createOrganization(
+        {
+          name: name.trim(),
+          slug: slug.trim().toLowerCase(),
+          currency_code: currencyCode.trim().toUpperCase(),
+          timezone: timezone.trim(),
+          country_code: countryCode.trim().toUpperCase(),
+        },
+        auth?.accessToken ?? undefined,
+      );
       if (res.data) {
+        await orgCtx?.refreshContext(res.data.id);
         router.push(`/dashboard/organizations/${res.data.id}`);
       }
     } catch (err) {
@@ -62,6 +80,11 @@ export default function OrganizationOnboardingPage() {
     <PublicLayout>
       <Container size="sm" style={{ padding: '48px 24px' }}>
         <h1 style={{ margin: '0 0 16px' }}>Create Your Organization</h1>
+        {auth && auth.status === 'unauthenticated' && (
+          <Alert variant="info" title="Sign in required" style={{ marginBottom: '16px' }}>
+            Please <Link href="/login">sign in</Link> before creating an organization.
+          </Alert>
+        )}
         <Card>
           <CardHeader>
             <CardTitle>Organization Details</CardTitle>
@@ -73,7 +96,13 @@ export default function OrganizationOnboardingPage() {
                 <span>Organization Name</span>
                 <Input
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    setName(nextName);
+                    if (!slugTouched) {
+                      setSlug(toSlug(nextName));
+                    }
+                  }}
                   placeholder="ABC Hospitality Pvt. Ltd."
                   required
                 />
@@ -82,7 +111,10 @@ export default function OrganizationOnboardingPage() {
                 <span>URL Slug</span>
                 <Input
                   value={slug}
-                  onChange={(e) => setSlug(e.target.value)}
+                  onChange={(e) => {
+                    setSlugTouched(true);
+                    setSlug(e.target.value);
+                  }}
                   placeholder="abc-hospitality"
                   required
                 />
@@ -118,7 +150,7 @@ export default function OrganizationOnboardingPage() {
               </label>
               <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
                 <Link href="/dashboard/organizations">Cancel</Link>
-                <Button type="submit" disabled={submitting}>
+                <Button type="submit" disabled={submitting || auth?.status === 'unauthenticated'}>
                   {submitting ? 'Creating...' : 'Create Organization'}
                 </Button>
               </div>

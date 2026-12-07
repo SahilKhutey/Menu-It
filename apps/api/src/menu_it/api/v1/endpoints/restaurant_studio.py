@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,7 +24,9 @@ from menu_it.domain.restaurant_configuration.phase04_config import (
     MenuAppearanceConfig,
     check_wcag_contrast,
 )
+from menu_it.platform.files.urls import public_file_content_url
 from menu_it.schemas.common import APIResponse, ResponseMetadata
+from menu_it.services.publishing import invalidate_restaurant_storefront
 
 router = APIRouter(tags=["Restaurant Studio (Phase 04)"])
 
@@ -137,6 +139,7 @@ async def get_menu_appearance(
 async def update_menu_appearance(
     restaurant_id: UUID,
     payload: MenuAppearanceConfig,
+    request: Request,
     tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
@@ -148,6 +151,12 @@ async def update_menu_appearance(
     branding.theme_settings = settings
     branding.revision += 1
     await session.commit()
+    await invalidate_restaurant_storefront(
+        session,
+        getattr(request.app.state, "cache", None),
+        tenant.organization_id,
+        restaurant_id,
+    )
     return APIResponse(success=True, data=payload, meta=_meta(x_request_id))
 
 
@@ -186,6 +195,7 @@ async def get_localization(
 async def update_localization(
     restaurant_id: UUID,
     payload: LocalizationConfig,
+    request: Request,
     tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
@@ -197,6 +207,12 @@ async def update_localization(
     branding.theme_settings = settings
     branding.revision += 1
     await session.commit()
+    await invalidate_restaurant_storefront(
+        session,
+        getattr(request.app.state, "cache", None),
+        tenant.organization_id,
+        restaurant_id,
+    )
     return APIResponse(success=True, data=payload, meta=_meta(x_request_id))
 
 
@@ -236,6 +252,7 @@ async def validate_branding(
 )
 async def reset_branding(
     restaurant_id: UUID,
+    request: Request,
     tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
@@ -251,6 +268,12 @@ async def reset_branding(
     branding.border_radius = "medium"
     branding.revision += 1
     await session.commit()
+    await invalidate_restaurant_storefront(
+        session,
+        getattr(request.app.state, "cache", None),
+        tenant.organization_id,
+        restaurant_id,
+    )
     return APIResponse(
         success=True,
         data={"reset": True, "revision": branding.revision},
@@ -296,6 +319,16 @@ async def create_draft_preview(
                     "description": profile.description if profile else None,
                 },
                 "branding": {
+                    "logo_asset_id": str(branding.logo_asset_id)
+                    if branding.logo_asset_id
+                    else None,
+                    "cover_asset_id": str(branding.cover_asset_id)
+                    if branding.cover_asset_id
+                    else None,
+                    "logo_url": public_file_content_url(branding.logo_asset_id, variant="display"),
+                    "cover_image_url": public_file_content_url(
+                        branding.cover_asset_id, variant="display"
+                    ),
                     "primary_color": branding.primary_color or "#2563eb",
                     "background_color": branding.background_color or "#ffffff",
                     "text_color": branding.text_color or "#171717",

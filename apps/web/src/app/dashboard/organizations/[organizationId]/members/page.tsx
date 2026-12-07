@@ -15,10 +15,12 @@ import {
   Container,
   Input,
 } from '@menu-it/ui';
+import { useOptionalAuth } from '@/hooks/useAuth';
 import { createOrgInvitation, listOrgInvitations, listOrgMembers } from '@/services/org-api';
 
 export default function OrganizationMembersPage() {
   const params = useParams<{ organizationId: string }>();
+  const auth = useOptionalAuth();
   const [members, setMembers] = useState<OrganizationMemberDTO[]>([]);
   const [invitations, setInvitations] = useState<OrganizationInvitationDTO[]>([]);
   const [inviteEmail, setInviteEmail] = useState('');
@@ -29,14 +31,18 @@ export default function OrganizationMembersPage() {
 
   const loadData = useCallback(async () => {
     if (!params.organizationId) return;
+    if (auth && auth.status === 'loading') return;
+    if (auth && !auth.accessToken) return;
+
     setError(null);
+    const token = auth?.accessToken ?? undefined;
     const [mRes, iRes] = await Promise.all([
-      listOrgMembers(params.organizationId),
-      listOrgInvitations(params.organizationId),
+      listOrgMembers(params.organizationId, token),
+      listOrgInvitations(params.organizationId, token),
     ]);
     setMembers(mRes.data ?? []);
     setInvitations(iRes.data ?? []);
-  }, [params.organizationId]);
+  }, [params.organizationId, auth?.status, auth?.accessToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     loadData().catch((err) =>
@@ -51,7 +57,11 @@ export default function OrganizationMembersPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await createOrgInvitation(params.organizationId, { email: inviteEmail, role: inviteRole });
+      await createOrgInvitation(
+        params.organizationId,
+        { email: inviteEmail, role: inviteRole },
+        auth?.accessToken ?? undefined,
+      );
       setInviteEmail('');
       setMessage('Invitation sent.');
       await loadData();

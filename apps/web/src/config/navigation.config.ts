@@ -10,6 +10,13 @@ export interface NavigationItem {
 
 export const navigationItems: NavigationItem[] = [
   {
+    id: 'dashboard',
+    label: 'Dashboard',
+    href: '/dashboard',
+    group: 'Overview',
+    description: 'Restaurant status, launch readiness, and quick menu controls',
+  },
+  {
     id: 'organizations',
     label: 'Organizations',
     href: '/dashboard/organizations',
@@ -161,8 +168,8 @@ export function filterNavigationItems(
 }
 
 export function isRouteActive(pathname: string, href: string): boolean {
-  if (href === '/') {
-    return pathname === '/';
+  if (href === '/' || href === '/dashboard') {
+    return pathname === href;
   }
   return pathname === href || pathname.startsWith(`${href}/`);
 }

@@ -652,12 +652,34 @@ class TableQRAssignmentService(_TableOpsBase):
         qr = await self.session.get(RestaurantQRCode, assignment.qr_code_id)
         if qr is not None:
             qr.scan_count += 1
+        session_res = await self.session.execute(
+            select(DiningSession.id)
+            .join(DiningSessionTable, DiningSessionTable.session_id == DiningSession.id)
+            .where(
+                DiningSessionTable.table_id == table.id,
+                DiningSessionTable.released_at.is_(None),
+                DiningSession.branch_id == branch.id,
+                DiningSession.session_status.in_(
+                    [
+                        DiningSessionStatus.OPEN.value,
+                        DiningSessionStatus.ACTIVE.value,
+                        DiningSessionStatus.BILLING.value,
+                    ]
+                ),
+            )
+            .limit(1)
+        )
+        active_dining_session_id = session_res.scalar_one_or_none()
         await self.session.flush()
         return {
             "public_slug": slug.strip().lower(),
             "branch_slug": branch.slug,
+            "table_id": str(table.id),
             "table_code": table.table_code,
             "display_name": table.display_name,
+            "dining_session_id": str(active_dining_session_id)
+            if active_dining_session_id
+            else None,
         }
 
 
