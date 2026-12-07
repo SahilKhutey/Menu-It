@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import '@menu-it/design-tokens/index.css';
 import './globals.css';
 import { ThemeProvider } from '@menu-it/theme-engine';
+import { AdminAuthProvider } from '@/components/AdminAuthProvider';
 
 export const metadata: Metadata = {
   title: {
@@ -29,7 +30,9 @@ export default function AdminRootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body>
-        <ThemeProvider defaultMode="system">{children}</ThemeProvider>
+        <ThemeProvider defaultMode="system">
+          <AdminAuthProvider>{children}</AdminAuthProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

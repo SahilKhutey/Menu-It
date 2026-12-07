@@ -17,8 +17,10 @@ import {
   Stack,
 } from '@menu-it/ui';
 import { analyticsAdminApi } from '@/lib/api/analytics-admin';
+import { useOptionalAuth } from '@/hooks/useAuth';
 
 export default function PlatformAdminPage() {
+  const auth = useOptionalAuth();
   const [overview, setOverview] = useState<Record<string, number> | null>(null);
   const [tenants, setTenants] = useState<Array<Record<string, unknown>>>([]);
   const [incidents, setIncidents] = useState<Array<Record<string, unknown>>>([]);
@@ -35,16 +37,27 @@ export default function PlatformAdminPage() {
       analyticsAdminApi.listIncidents(),
       analyticsAdminApi.listPlatformAudit(),
     ]);
-    if (ov.status === 'fulfilled') setOverview(ov.value);
-    else setAuthError(true);
+    if (ov.status === 'fulfilled') {
+      setOverview(ov.value);
+      setAuthError(false);
+    } else {
+      setAuthError(true);
+    }
     if (tn.status === 'fulfilled') setTenants(tn.value);
     if (inc.status === 'fulfilled') setIncidents(inc.value);
     if (aud.status === 'fulfilled') setAuditEvents(aud.value);
   }, []);
 
   useEffect(() => {
+    if (auth) {
+      if (auth.status === 'loading') return;
+      if (!auth.accessToken) {
+        setAuthError(true);
+        return;
+      }
+    }
     void loadPlatformData();
-  }, [loadPlatformData]);
+  }, [auth?.status, auth?.accessToken, loadPlatformData]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleTenantAction(
     tenantId: string,

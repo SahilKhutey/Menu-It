@@ -36,6 +36,7 @@ function shouldAttachOrganizationHeader(path: string): boolean {
     clean.startsWith('/addon-groups') ||
     clean.startsWith('/branches') ||
     clean.startsWith('/restaurant/') ||
+    clean.startsWith('/engagement/') ||
     clean.startsWith('/roles') ||
     clean.startsWith('/permissions') ||
     clean.startsWith('/kitchen') ||

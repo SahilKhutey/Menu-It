@@ -56,3 +56,20 @@ export function useRestaurantScope() {
     refreshContext,
   };
 }
+
+/** Resolve optional auth + organization request headers cleanly without provider crashes in isolated unit tests. */
+export function resolveOptionalWorkspaceContext(
+  auth: { accessToken: string | null } | null,
+  orgCtx: { activeOrganization: { id: string } | null } | null,
+) {
+  const isPending = Boolean(
+    (auth && !auth.accessToken) || (orgCtx && !orgCtx.activeOrganization?.id),
+  );
+  return {
+    reqCtx: {
+      token: auth?.accessToken ?? undefined,
+      organizationId: orgCtx?.activeOrganization?.id,
+    },
+    isPending,
+  };
+}

@@ -16,6 +16,7 @@ import type { ServiceType } from '@menu-it/shared-types';
 import { PageContainer } from '@/components/shell';
 import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useOptionalAuth } from '@/hooks/useAuth';
+import { resolveOptionalWorkspaceContext } from '@/hooks/useRestaurantScope';
 import { useToast } from '@/providers/ToastProvider';
 import { restaurantConfigApi } from '@/services/restaurant-config-api';
 
@@ -45,10 +46,7 @@ export default function RestaurantServicesSettingsPage(props: {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
-  const reqCtx = {
-    token: auth?.accessToken ?? undefined,
-    organizationId: orgCtx?.activeOrganization?.id,
-  };
+  const { reqCtx, isPending } = resolveOptionalWorkspaceContext(auth, orgCtx);
 
   useEffect(() => {
     if (auth && auth.status === 'loading') return;
@@ -73,7 +71,7 @@ export default function RestaurantServicesSettingsPage(props: {
   }, [params.restaurantId, auth?.status, auth?.accessToken, orgCtx?.activeOrganization?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = async () => {
-    if (saving) return;
+    if (saving || isPending) return;
     setSaving(true);
     setError(null);
     setStatus(null);
@@ -135,7 +133,7 @@ export default function RestaurantServicesSettingsPage(props: {
                 </div>
               ))}
               <div>
-                <Button onClick={handleSave} loading={saving}>
+                <Button onClick={handleSave} loading={saving} disabled={isPending}>
                   Save Service Modes
                 </Button>
               </div>

@@ -197,6 +197,7 @@ class BranchConfigurationResetRequest(BaseModel):
 
     reset_schedule: bool = True
     reset_services: bool = True
+    reset_menus: bool = True
 
 
 class EffectiveConfigurationResponse(BaseModel):
@@ -210,6 +211,12 @@ class EffectiveConfigurationResponse(BaseModel):
     enabled_services: list[str]
     operational_settings: dict[str, Any]
     revision: int
+    display_name_override: str | None = None
+    public_phone_override: str | None = None
+    schedule_override_enabled: bool = False
+    service_override_enabled: bool = False
+    settings: dict[str, Any] = Field(default_factory=dict)
+    weekly_hours: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
 
 
 class PublishProfileRequest(BaseModel):

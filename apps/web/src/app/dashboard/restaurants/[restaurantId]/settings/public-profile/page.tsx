@@ -17,6 +17,7 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { PageContainer } from '@/components/shell';
 import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useOptionalAuth } from '@/hooks/useAuth';
+import { resolveOptionalWorkspaceContext } from '@/hooks/useRestaurantScope';
 import { useToast } from '@/providers/ToastProvider';
 import { publishingApi } from '@/services/publishing-api';
 import {
@@ -41,10 +42,7 @@ export default function RestaurantPublicProfilePage(props: {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  const reqCtx = {
-    token: auth?.accessToken ?? undefined,
-    organizationId: orgCtx?.activeOrganization?.id,
-  };
+  const { reqCtx, isPending } = resolveOptionalWorkspaceContext(auth, orgCtx);
 
   const loadPublicationState = useCallback(async () => {
     if (!auth?.accessToken || !orgCtx?.activeOrganization?.id) return;
@@ -76,7 +74,7 @@ export default function RestaurantPublicProfilePage(props: {
   }, [loadPublicationState]);
 
   const handlePublish = async () => {
-    if (saving) return;
+    if (saving || isPending) return;
     setSaving(true);
     setError(null);
     setMessage(null);
@@ -187,7 +185,7 @@ export default function RestaurantPublicProfilePage(props: {
                 </p>
               )}
               <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                <Button onClick={handlePublish} loading={saving}>
+                <Button onClick={handlePublish} loading={saving} disabled={isPending}>
                   Publish Profile
                 </Button>
                 <Button

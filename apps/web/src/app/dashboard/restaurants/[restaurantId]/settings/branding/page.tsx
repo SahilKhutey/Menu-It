@@ -36,6 +36,7 @@ import {
 import { PageContainer } from '@/components/shell';
 import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useOptionalAuth } from '@/hooks/useAuth';
+import { resolveOptionalWorkspaceContext } from '@/hooks/useRestaurantScope';
 import { restaurantConfigApi, type MenuAppearanceDTO } from '@/services/restaurant-config-api';
 
 interface ColorFieldProps {
@@ -98,10 +99,7 @@ export default function RestaurantBrandingSettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
-  const reqCtx = {
-    token: auth?.accessToken ?? undefined,
-    organizationId: orgCtx?.activeOrganization?.id,
-  };
+  const { reqCtx, isPending } = resolveOptionalWorkspaceContext(auth, orgCtx);
 
   const hydrateBranding = useCallback(async () => {
     if (!params.restaurantId) return;
@@ -166,7 +164,7 @@ export default function RestaurantBrandingSettingsPage() {
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    if (saving) return;
+    if (saving || isPending) return;
     setSaving(true);
     setError(null);
     setStatus(null);
@@ -406,7 +404,7 @@ export default function RestaurantBrandingSettingsPage() {
                 </Grid>
 
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                  <Button type="submit" loading={saving}>
+                  <Button type="submit" loading={saving} disabled={isPending}>
                     Save Branding
                   </Button>
                   <Button type="button" variant="outline" onClick={handleValidateServer}>

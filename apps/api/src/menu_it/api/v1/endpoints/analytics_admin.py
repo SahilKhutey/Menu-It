@@ -28,9 +28,11 @@ from menu_it.database.models.analytics_admin import (
     WebhookEndpoint,
 )
 from menu_it.database.models.audit import OrganizationAuditEvent
+from menu_it.database.models.branch import Branch
 from menu_it.database.models.organization import Organization, OrganizationStatus
 from menu_it.database.models.payments import Subscription, SubscriptionPlan
 from menu_it.database.models.platform import PlatformMembership, PlatformMembershipStatus
+from menu_it.database.models.restaurant import Restaurant
 from menu_it.database.models.security_audit import SecurityAuditEventModel
 from menu_it.database.session import get_db_session
 from menu_it.services.analytics_admin import (
@@ -514,6 +516,72 @@ async def list_platform_tenants(
                 "created_at": o.created_at.isoformat(),
             }
             for o in orgs
+        ],
+        request_id=get_request_id(request),
+    )
+
+
+@router.get("/platform-admin/restaurants", response_model=APIResponse[list[dict[str, Any]]])
+async def list_platform_restaurants(
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[list[dict[str, Any]]]:
+    await _require_platform_admin(principal, session)
+    rows = list(
+        (
+            await session.execute(
+                select(Restaurant).order_by(Restaurant.created_at.desc()).limit(100)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return success_response(
+        data=[
+            {
+                "id": str(r.id),
+                "organization_id": str(r.organization_id),
+                "name": r.name,
+                "slug": r.slug,
+                "cuisine_type": r.cuisine_type,
+                "timezone": r.timezone,
+                "status": r.status.value,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in rows
+        ],
+        request_id=get_request_id(request),
+    )
+
+
+@router.get("/platform-admin/branches", response_model=APIResponse[list[dict[str, Any]]])
+async def list_platform_branches(
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[list[dict[str, Any]]]:
+    await _require_platform_admin(principal, session)
+    rows = list(
+        (await session.execute(select(Branch).order_by(Branch.created_at.desc()).limit(100)))
+        .scalars()
+        .all()
+    )
+    return success_response(
+        data=[
+            {
+                "id": str(b.id),
+                "organization_id": str(b.organization_id),
+                "restaurant_id": str(b.restaurant_id),
+                "name": b.name,
+                "slug": b.slug,
+                "city": b.city,
+                "country_code": b.country_code,
+                "timezone": b.timezone,
+                "status": b.status.value,
+                "created_at": b.created_at.isoformat(),
+            }
+            for b in rows
         ],
         request_id=get_request_id(request),
     )

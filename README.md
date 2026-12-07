@@ -109,10 +109,10 @@ The engineering specifications of ModularMenu are formally documented in the 12-
 | **ARC-06**       | [Data Architecture](documentation/03_System_Architecture/ARC-06_Data_Architecture.md)                                                | **Approved & Implemented** | Relational schema, composite FKs, 30+ SQLAlchemy models, immutable published snapshots, 199 tests.                 |
 | **ARC-07**       | [API & Integration Architecture](documentation/03_System_Architecture/ARC-07_API_Integration_Architecture.md)                        | **Approved & Implemented** | REST API (/api/v1), 66 endpoints, OpenAPI 3.1, TypeScript SDK, server-derived tenancy, outbox webhooks, 274 tests. |
 | **ARC-08**       | [Theme & Customization Architecture](documentation/03_System_Architecture/ARC-08_Theme_Customization_Architecture.md)                | **Approved & Implemented** | Configuration-driven, token taxonomy, 6 themes, 4 layouts, 13 components, dual-editor parity, 378 tests.           |
-| **ARC-09**       | Menu Rendering Architecture                                                                                                          | _Roadmap_                  | Mobile webview optimization, category jump scrolling, and SSR caching.                                             |
-| **ARC-10**       | Publishing & Versioning Lifecycle                                                                                                    | _Roadmap_                  | Snapshot compiling, SHA-256 digest validation, and zero-downtime rollback.                                         |
-| **ARC-11**       | Infrastructure & Deployment                                                                                                          | _Roadmap_                  | Docker compose, multi-profile environment handling, and backup/restore.                                            |
-| **ARC-12**       | Security, Scalability & Reliability                                                                                                  | _Roadmap_                  | Threat modeling, penetration verification, rate limiting, and failover.                                            |
+| **ARC-09**       | Menu Rendering Architecture                                                                                                          | **Approved & Implemented** | Mobile webview optimization, category navigation, theme tokens, and SSR storefront fetching.                       |
+| **ARC-10**       | Publishing & Versioning Lifecycle                                                                                                    | **Approved & Implemented** | Snapshot compiling, SHA-256 digest validation, QR PNG/SVG distribution, and zero-downtime rollback.                |
+| **ARC-11**       | Infrastructure & Deployment                                                                                                          | **Approved & Implemented** | Docker compose (`compose.yaml`), multi-profile environment config, and backup/smoke scripts.                       |
+| **ARC-12**       | Security, Scalability & Reliability                                                                                                  | **Approved & Implemented** | Cross-tenant isolation, RBAC, asset visibility scoping, rate limiting, and health probes.                          |
 
 ---
 
@@ -192,20 +192,23 @@ pnpm dev:admin
 ```
 
 - **Public Restaurant Directory:** [http://localhost:3000/restaurants](http://localhost:3000/restaurants)
-- **Customer Digital Menu & Ordering:** [http://localhost:3000/r/saffron-kitchen](http://localhost:3000/r/saffron-kitchen)
+- **Customer Digital Menu & Ordering (seeded demo):** [http://localhost:3000/r/pilot-bistro](http://localhost:3000/r/pilot-bistro)
 - **Restaurant Operator Dashboard:** [http://localhost:3000/dashboard](http://localhost:3000/dashboard)
 - **Platform Admin Portal:** [http://localhost:3001](http://localhost:3001)
-- **FastAPI OpenAPI Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
-- **Health Probe:** [http://localhost:8000/health](http://localhost:8000/health)
+- **FastAPI OpenAPI Docs:** [http://localhost:8000/api/v1/docs](http://localhost:8000/api/v1/docs)
+- **Health Probe:** [http://localhost:8000/api/v1/health](http://localhost:8000/api/v1/health)
 
 ---
 
 ## 🧪 Automated Quality Gates & Verification
 
-### 1. Backend Quality Checks (`apps/api`)
+See [`docs/mvp/phase-08-verification-report.md`](docs/mvp/phase-08-verification-report.md) for the verified MVP Phase 00–09 test, Playwright E2E, and security audit results.
+
+### 1. Database Migrations & Backend Quality Checks (`apps/api`)
 
 ```bash
 cd apps/api
+alembic upgrade head
 ruff format --check src tests
 ruff check src tests
 python -m pytest tests -v

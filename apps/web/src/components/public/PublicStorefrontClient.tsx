@@ -150,9 +150,22 @@ export interface PublicStorefrontData {
     id: string;
     name: string;
     slug: string;
+    display_name_override?: string | null;
+    public_phone_override?: string | null;
     address_line_1?: string | null;
     city?: string | null;
+    service_override_enabled?: boolean;
+    schedule_override_enabled?: boolean;
+    enabled_services?: string[];
+    weekly_hours?: Record<
+      string,
+      Array<{ opens_at: string; closes_at: string; closes_next_day?: boolean }>
+    > | null;
   } | null;
+  weekly_hours?: Record<
+    string,
+    Array<{ opens_at: string; closes_at: string; closes_next_day?: boolean }>
+  >;
   menus?: PublicMenuSnapshot[];
 }
 
@@ -367,7 +380,33 @@ export function PublicStorefrontClient({
     storefront.localization?.locale || storefront.localization?.default_language || 'en-US';
   const direction = storefront.localization?.direction === 'rtl' ? 'rtl' : 'ltr';
   const restaurantTitle =
-    storefront.display_name || storefront.public_name || storefront.public_slug;
+    storefront.active_branch?.display_name_override ||
+    storefront.display_name ||
+    storefront.public_name ||
+    storefront.public_slug;
+  const effectiveServices =
+    storefront.active_branch?.service_override_enabled && storefront.active_branch.enabled_services
+      ? storefront.active_branch.enabled_services
+      : (storefront.enabled_services ?? []);
+  const effectiveWeeklyHours =
+    storefront.active_branch?.schedule_override_enabled && storefront.active_branch.weekly_hours
+      ? storefront.active_branch.weekly_hours
+      : storefront.weekly_hours;
+  const hasWeeklyHours = Boolean(
+    effectiveWeeklyHours && Object.keys(effectiveWeeklyHours).length > 0,
+  );
+  const [showWeeklyHours, setShowWeeklyHours] = useState(false);
+  const weekdayNames = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
+  const todayPythonDow = String((new Date().getDay() + 6) % 7);
+  const todayIntervals = effectiveWeeklyHours?.[todayPythonDow] ?? [];
 
   useEffect(() => {
     sendAnalyticsEvent(storefront.public_slug, 'menu_view', {
@@ -514,12 +553,84 @@ export function PublicStorefrontClient({
                 {storefront.price_range && (
                   <Badge variant="outline">{storefront.price_range}</Badge>
                 )}
-                {(storefront.enabled_services ?? []).map((svc) => (
+                {storefront.active_branch && (
+                  <Badge variant="primary" data-testid="active-branch-badge">
+                    {storefront.active_branch.name}
+                    {storefront.active_branch.city ? ` (${storefront.active_branch.city})` : ''}
+                  </Badge>
+                )}
+                {storefront.active_branch?.public_phone_override && (
+                  <Badge variant="outline">{storefront.active_branch.public_phone_override}</Badge>
+                )}
+                {effectiveServices.map((svc) => (
                   <Badge key={svc} variant="outline">
                     {svc.replace('_', ' ')}
                   </Badge>
                 ))}
+                {hasWeeklyHours && (
+                  <Badge variant="outline" data-testid="today-hours-badge">
+                    {todayIntervals.length > 0
+                      ? `Hours today: ${todayIntervals.map((iv) => `${iv.opens_at}-${iv.closes_at}`).join(', ')}`
+                      : 'Closed today'}
+                  </Badge>
+                )}
               </div>
+              {hasWeeklyHours && (
+                <div style={{ marginTop: 10 }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowWeeklyHours((prev) => !prev)}
+                    aria-expanded={showWeeklyHours}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      padding: 0,
+                      fontSize: 13,
+                      fontWeight: 600,
+                      color: 'var(--foreground)',
+                      cursor: 'pointer',
+                      textDecoration: 'underline',
+                    }}
+                  >
+                    {showWeeklyHours ? 'Hide weekly hours' : 'View weekly hours'}
+                  </button>
+                  {showWeeklyHours && effectiveWeeklyHours && (
+                    <div
+                      data-testid="weekly-hours-panel"
+                      style={{
+                        marginTop: 8,
+                        padding: 12,
+                        borderRadius: 10,
+                        border: '1px solid var(--border)',
+                        background: 'var(--background)',
+                        display: 'grid',
+                        gap: 4,
+                        maxWidth: 420,
+                        fontSize: 13,
+                      }}
+                    >
+                      {weekdayNames.map((label, idx) => {
+                        const intervals = effectiveWeeklyHours[String(idx)] ?? [];
+                        return (
+                          <div
+                            key={label}
+                            style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}
+                          >
+                            <span style={{ fontWeight: 500 }}>{label}</span>
+                            <span style={{ color: 'var(--muted-foreground)' }}>
+                              {intervals.length > 0
+                                ? intervals
+                                    .map((iv) => `${iv.opens_at} - ${iv.closes_at}`)
+                                    .join(', ')
+                                : 'Closed'}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {(storefront.branches ?? []).length > 0 && (

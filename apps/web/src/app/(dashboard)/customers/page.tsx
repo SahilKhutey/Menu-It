@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Badge, Button, Card, EmptyState, Input } from '@menu-it/ui';
 import { PageContainer } from '@/components/shell';
 import { useActiveOrganization } from '@/hooks/useActiveOrganization';
+import { useOptionalAuth } from '@/hooks/useAuth';
 import {
   customerExperienceApi,
   type LoyaltyProgramDTO,
@@ -16,8 +17,14 @@ import {
 type TabKey = 'directory' | 'reviews' | 'loyalty' | 'promotions' | 'support';
 
 export default function CustomersModulePage() {
-  const { selectedRestaurantId, availableRestaurants } = useActiveOrganization();
+  const { selectedRestaurantId, availableRestaurants, activeOrganization } =
+    useActiveOrganization();
+  const auth = useOptionalAuth();
+  const authStatus = auth?.status;
+  const authToken = auth?.accessToken;
+  const hasAuthProvider = Boolean(auth);
   const restaurantId = selectedRestaurantId ?? availableRestaurants[0]?.id;
+  const organizationId = activeOrganization?.id ?? '';
   const [tab, setTab] = useState<TabKey>('directory');
   const [customers, setCustomers] = useState<MerchantCustomerSummary[]>([]);
   const [reviews, setReviews] = useState<MerchantReviewDTO[]>([]);
@@ -31,7 +38,8 @@ export default function CustomersModulePage() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!restaurantId) return;
+    if (!restaurantId || !organizationId) return;
+    if (hasAuthProvider && (authStatus === 'loading' || !authToken)) return;
     let mounted = true;
     Promise.allSettled([
       customerExperienceApi.listMerchantCustomers(restaurantId),
@@ -52,7 +60,7 @@ export default function CustomersModulePage() {
     return () => {
       mounted = false;
     };
-  }, [restaurantId]);
+  }, [restaurantId, organizationId, hasAuthProvider, authStatus, authToken]);
 
   if (!restaurantId) {
     return (

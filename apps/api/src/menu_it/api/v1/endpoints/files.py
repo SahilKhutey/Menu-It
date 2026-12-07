@@ -162,7 +162,9 @@ async def upload_file(
             visibility=visibility,
             correlation_id=x_request_id,
         )
+        await session.commit()
     except FileValidationError as exc:
+        await session.rollback()
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(exc),
@@ -275,9 +277,12 @@ async def delete_file(
             current_user_id=principal.user_id,
             correlation_id=x_request_id,
         )
+        await session.commit()
     except FileNotFoundException as exc:
+        await session.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except FileAccessDeniedError as exc:
+        await session.rollback()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
 
     return APIResponse(

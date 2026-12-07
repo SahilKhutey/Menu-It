@@ -6,6 +6,7 @@ import { Alert, Button, Card, CardContent, CardHeader, CardTitle, Input, Stack }
 import { PageContainer } from '@/components/shell';
 import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useOptionalAuth } from '@/hooks/useAuth';
+import { resolveOptionalWorkspaceContext } from '@/hooks/useRestaurantScope';
 import { useToast } from '@/providers/ToastProvider';
 import { restaurantConfigApi } from '@/services/restaurant-config-api';
 
@@ -24,10 +25,7 @@ export default function RestaurantOperationsSettingsPage(props: {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
-  const reqCtx = {
-    token: auth?.accessToken ?? undefined,
-    organizationId: orgCtx?.activeOrganization?.id,
-  };
+  const { reqCtx, isPending } = resolveOptionalWorkspaceContext(auth, orgCtx);
 
   useEffect(() => {
     if (auth && auth.status === 'loading') return;
@@ -52,7 +50,7 @@ export default function RestaurantOperationsSettingsPage(props: {
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    if (saving) return;
+    if (saving || isPending) return;
     setSaving(true);
     setError(null);
     setStatus(null);
@@ -127,7 +125,7 @@ export default function RestaurantOperationsSettingsPage(props: {
                   onChange={(e) => setMaxConcurrent(e.target.value)}
                 />
                 <div>
-                  <Button type="submit" loading={saving}>
+                  <Button type="submit" loading={saving} disabled={isPending}>
                     Save Operational Preferences
                   </Button>
                 </div>

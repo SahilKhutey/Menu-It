@@ -1,9 +1,11 @@
 import type {
+  EffectiveConfigurationDTO,
   OperationalSettingsDTO,
   RestaurantBrandingDTO,
   RestaurantProfileConfigDTO,
   RestaurantPublicationDTO,
   ServiceModeDTO,
+  ServiceType,
   WeeklyHourRowDTO,
 } from '@menu-it/shared-types';
 import { apiRequest, type APIRequestOptions } from './api-client';
@@ -44,6 +46,116 @@ export interface ConfigurationRevisionDTO {
   change_summary?: string | null;
   created_at: string;
 }
+
+function branchRequestOptions(ctx?: RestaurantConfigRequestContext): APIRequestOptions {
+  return {
+    token: ctx?.token,
+    headers: ctx?.organizationId ? { 'X-Organization-ID': ctx.organizationId } : undefined,
+  };
+}
+
+export const branchConfigApi = {
+  getConfiguration(branchId: string, restaurantId: string, ctx?: RestaurantConfigRequestContext) {
+    return apiRequest<EffectiveConfigurationDTO>(
+      `/branches/${branchId}/configuration?restaurant_id=${encodeURIComponent(restaurantId)}`,
+      branchRequestOptions(ctx),
+    );
+  },
+
+  updateConfiguration(
+    branchId: string,
+    restaurantId: string,
+    payload: {
+      display_name_override?: string | null;
+      public_phone_override?: string | null;
+      schedule_override_enabled?: boolean | null;
+      service_override_enabled?: boolean | null;
+      settings?: Record<string, unknown> | null;
+    },
+    ctx?: RestaurantConfigRequestContext,
+  ) {
+    return apiRequest<{
+      id: string;
+      branch_id: string;
+      display_name_override?: string | null;
+      public_phone_override?: string | null;
+      schedule_override_enabled: boolean;
+      service_override_enabled: boolean;
+      settings: Record<string, unknown>;
+      revision: number;
+    }>(`/branches/${branchId}/configuration?restaurant_id=${encodeURIComponent(restaurantId)}`, {
+      ...branchRequestOptions(ctx),
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateServices(
+    branchId: string,
+    restaurantId: string,
+    modes: Array<{
+      service_type: ServiceType;
+      enabled: boolean;
+      requires_customer_address?: boolean;
+      accepts_scheduled_orders?: boolean;
+      minimum_notice_minutes?: number;
+    }>,
+    ctx?: RestaurantConfigRequestContext,
+  ) {
+    return apiRequest<ServiceModeDTO[]>(
+      `/branches/${branchId}/services?restaurant_id=${encodeURIComponent(restaurantId)}`,
+      {
+        ...branchRequestOptions(ctx),
+        method: 'PUT',
+        body: JSON.stringify({ modes }),
+      },
+    );
+  },
+
+  replaceHours(
+    branchId: string,
+    restaurantId: string,
+    days: Array<{
+      day_of_week: number;
+      is_closed: boolean;
+      intervals: Array<{ opens_at: string; closes_at: string; closes_next_day?: boolean }>;
+    }>,
+    ctx?: RestaurantConfigRequestContext,
+  ) {
+    return apiRequest<WeeklyHourRowDTO[]>(
+      `/branches/${branchId}/hours?restaurant_id=${encodeURIComponent(restaurantId)}`,
+      {
+        ...branchRequestOptions(ctx),
+        method: 'PUT',
+        body: JSON.stringify({ days }),
+      },
+    );
+  },
+
+  resetConfiguration(
+    branchId: string,
+    restaurantId: string,
+    payload: {
+      reset_schedule?: boolean;
+      reset_services?: boolean;
+      reset_menus?: boolean;
+    } = {},
+    ctx?: RestaurantConfigRequestContext,
+  ) {
+    return apiRequest<{ branch_id: string; revision: number; reset: boolean }>(
+      `/branches/${branchId}/configuration/reset?restaurant_id=${encodeURIComponent(restaurantId)}`,
+      {
+        ...branchRequestOptions(ctx),
+        method: 'POST',
+        body: JSON.stringify({
+          reset_schedule: payload.reset_schedule ?? true,
+          reset_services: payload.reset_services ?? true,
+          reset_menus: payload.reset_menus ?? true,
+        }),
+      },
+    );
+  },
+};
 
 export interface DraftPreviewDTO {
   preview_id: string;

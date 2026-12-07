@@ -245,7 +245,12 @@ export default function QRCodesStudioPage() {
                 </div>
               )}
               <div style={{ alignSelf: 'flex-end' }}>
-                <Button type="submit">Generate QR</Button>
+                <Button
+                  type="submit"
+                  disabled={!accessToken || !activeOrganization || !restaurantId}
+                >
+                  Generate QR
+                </Button>
               </div>
             </form>
           </CardContent>

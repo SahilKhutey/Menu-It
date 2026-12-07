@@ -109,6 +109,12 @@ describe('Dashboard Overview Page (D-09)', () => {
         daily: [],
       },
     });
+    vi.spyOn(menuApi, 'listMenus').mockResolvedValue({
+      success: true,
+      data: [],
+      error: null,
+      meta: { request_id: 'm0', timestamp: '' },
+    });
 
     await act(async () => {
       render(
@@ -123,7 +129,7 @@ describe('Dashboard Overview Page (D-09)', () => {
     });
 
     expect(await screen.findByText('Saffron Bistro Overview')).toBeTruthy();
-    expect(screen.getByText('LIVE')).toBeTruthy();
+    expect(await screen.findByText('LIVE')).toBeTruthy();
     expect(screen.getByText('At least one menu published')).toBeTruthy();
     expect(screen.getByText('Operating hours configured')).toBeTruthy();
     expect(screen.getByText('Action Needed')).toBeTruthy();

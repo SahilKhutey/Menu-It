@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Alert, Badge, Button, Card, Container, EmptyState, Input, Stack } from '@menu-it/ui';
 import { PublicLayout } from '@/components/layout';
+import { useOptionalAuth } from '@/hooks/useAuth';
 import {
   customerExperienceApi,
   type CustomerProfileDTO,
@@ -10,6 +12,10 @@ import {
 } from '@/lib/api/customer-experience';
 
 export default function CustomerAccountPage() {
+  const auth = useOptionalAuth();
+  const authStatus = auth?.status;
+  const authToken = auth?.accessToken;
+  const hasAuthProvider = Boolean(auth);
   const [profile, setProfile] = useState<CustomerProfileDTO | null>(null);
   const [orders, setOrders] = useState<Array<Record<string, unknown>>>([]);
   const [loyalty, setLoyalty] = useState<Array<Record<string, unknown>>>([]);
@@ -21,6 +27,7 @@ export default function CustomerAccountPage() {
   } | null>(null);
 
   useEffect(() => {
+    if (hasAuthProvider && (authStatus === 'loading' || !authToken)) return;
     Promise.allSettled([
       customerExperienceApi.getProfile(),
       customerExperienceApi.listOrders(),
@@ -32,7 +39,7 @@ export default function CustomerAccountPage() {
       if (l.status === 'fulfilled') setLoyalty(l.value);
       if (t.status === 'fulfilled') setTickets(t.value);
     });
-  }, []);
+  }, [hasAuthProvider, authStatus, authToken]);
 
   async function handleClaimGuestOrder() {
     if (!claimToken.trim()) return;
@@ -62,6 +69,12 @@ export default function CustomerAccountPage() {
                 : 'Customer self-service portal'}
             </p>
           </div>
+          {auth && auth.status === 'unauthenticated' && !auth.accessToken && (
+            <Alert variant="warning">
+              Please <Link href="/login">sign in</Link> to manage your saved orders, loyalty
+              balances, and support tickets.
+            </Alert>
+          )}
 
           {statusMessage && <Alert variant={statusMessage.variant}>{statusMessage.text}</Alert>}
 

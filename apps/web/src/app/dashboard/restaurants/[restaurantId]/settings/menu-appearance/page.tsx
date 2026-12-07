@@ -25,6 +25,7 @@ import {
 import { PageContainer } from '@/components/shell';
 import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useOptionalAuth } from '@/hooks/useAuth';
+import { resolveOptionalWorkspaceContext } from '@/hooks/useRestaurantScope';
 import { useToast } from '@/providers/ToastProvider';
 import { restaurantConfigApi, type MenuAppearanceDTO } from '@/services/restaurant-config-api';
 
@@ -54,10 +55,7 @@ export default function MenuAppearanceSettingsPage() {
   const [snapshotStatus, setSnapshotStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const reqCtx = {
-    token: auth?.accessToken ?? undefined,
-    organizationId: orgCtx?.activeOrganization?.id,
-  };
+  const { reqCtx, isPending } = resolveOptionalWorkspaceContext(auth, orgCtx);
 
   useEffect(() => {
     if (!params.restaurantId) return;
@@ -302,7 +300,7 @@ export default function MenuAppearanceSettingsPage() {
                 </Grid>
 
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                  <Button type="submit" loading={saving}>
+                  <Button type="submit" loading={saving} disabled={isPending}>
                     Save appearance draft
                   </Button>
                   <Button type="button" variant="outline" onClick={handleDraftPreviewSnapshot}>

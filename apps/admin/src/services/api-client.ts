@@ -1,6 +1,15 @@
 import type { APIErrorDetail, APIResponse, ErrorCode } from '@menu-it/shared-types';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:8000/api/v1';
+export function getAdminApiBaseUrl(): string {
+  const configured = process.env.API_BASE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL;
+  if (configured) {
+    return configured;
+  }
+  if (typeof window !== 'undefined' && window.location?.hostname === '127.0.0.1') {
+    return 'http://127.0.0.1:8000/api/v1';
+  }
+  return 'http://localhost:8000/api/v1';
+}
 
 export interface APIRequestOptions extends RequestInit {
   idempotencyKey?: string;
@@ -43,11 +52,12 @@ export async function apiRequest<T>(
     headers['Content-Type'] = 'application/json';
   }
 
-  const url = path.startsWith('http') ? path : `${API_BASE_URL}${path}`;
+  const url = path.startsWith('http') ? path : `${getAdminApiBaseUrl()}${path}`;
 
   const response = await fetch(url, {
     ...restInit,
     headers,
+    credentials: 'include',
     cache: 'no-store',
   });
 

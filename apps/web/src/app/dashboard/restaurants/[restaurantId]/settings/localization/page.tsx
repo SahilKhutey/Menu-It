@@ -16,6 +16,7 @@ import {
 import { PageContainer } from '@/components/shell';
 import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useOptionalAuth } from '@/hooks/useAuth';
+import { resolveOptionalWorkspaceContext } from '@/hooks/useRestaurantScope';
 import { useToast } from '@/providers/ToastProvider';
 import { restaurantConfigApi, type LocalizationDTO } from '@/services/restaurant-config-api';
 
@@ -39,10 +40,7 @@ export default function LocalizationSettingsPage(props: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const reqCtx = {
-    token: auth?.accessToken ?? undefined,
-    organizationId: orgCtx?.activeOrganization?.id,
-  };
+  const { reqCtx, isPending } = resolveOptionalWorkspaceContext(auth, orgCtx);
 
   useEffect(() => {
     if (auth && auth.status === 'loading') return;
@@ -59,7 +57,7 @@ export default function LocalizationSettingsPage(props: {
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    if (saving) return;
+    if (saving || isPending) return;
     setSaving(true);
     setError(null);
     try {
@@ -146,7 +144,7 @@ export default function LocalizationSettingsPage(props: {
                   ]}
                 />
                 <div>
-                  <Button type="submit" loading={saving}>
+                  <Button type="submit" loading={saving} disabled={isPending}>
                     Save localization
                   </Button>
                 </div>

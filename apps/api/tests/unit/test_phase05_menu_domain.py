@@ -139,6 +139,16 @@ def test_effective_availability_resolution() -> None:
     assert (
         resolve_product_availability(
             lifecycle_status="ACTIVE",
+            manual_availability="OUT_OF_STOCK",
+            stock_mode="UNTRACKED",
+            stock_quantity=None,
+            schedule_active=True,
+        )
+        is False
+    )
+    assert (
+        resolve_product_availability(
+            lifecycle_status="ACTIVE",
             manual_availability="AVAILABLE",
             stock_mode="TRACKED",
             stock_quantity=0,

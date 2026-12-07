@@ -114,14 +114,13 @@ async def test_qr_png_svg_downloads_and_storefront_cache_invalidation(
         headers=headers,
         json={"name": "Mains"},
     ).json()["data"]
-    assert (
-        authed_client.post(
-            f"/api/v1/categories/{cat['id']}/products",
-            headers=headers,
-            json={"name": "Pasta", "slug": "pasta", "base_price_minor": 28000},
-        ).status_code
-        == 201
+    pasta_res = authed_client.post(
+        f"/api/v1/categories/{cat['id']}/products",
+        headers=headers,
+        json={"name": "Pasta", "slug": "pasta", "base_price_minor": 28000},
     )
+    assert pasta_res.status_code == 201
+    pasta = pasta_res.json()["data"]
     assert (
         authed_client.post(f"/api/v1/menus/{menu['id']}/activate", headers=headers).status_code
         == 200
@@ -184,5 +183,19 @@ async def test_qr_png_svg_downloads_and_storefront_cache_invalidation(
         )
         assert app_res.status_code == 200
         assert cache_key not in stub_cache.store
+
+        # 3. Verify live item availability update invalidates cache & updates public menu
+        stub_cache.store[cache_key] = {"stale": True}
+        avail_res = authed_client.patch(
+            f"/api/v1/products/{pasta['id']}/availability",
+            headers=headers,
+            json={"manual_availability": "OUT_OF_STOCK"},
+        )
+        assert avail_res.status_code == 200
+        assert cache_key not in stub_cache.store
+        pub_sf = authed_client.get(f"/api/v1/public/storefront/{rest.slug}")
+        assert pub_sf.status_code == 200
+        pub_items = pub_sf.json()["data"]["menus"][0]["snapshot"]["categories"][0]["products"]
+        assert pub_items[0]["available"] is False
     finally:
         authed_client.app.state.cache = orig_cache

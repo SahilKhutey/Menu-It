@@ -80,6 +80,9 @@ export function ProductEditorCard({
     product?.ingredient_description ?? '',
   );
   const [imageUrl, setImageUrl] = useState<string | null>(product?.image_url ?? null);
+  const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(
+    product?.thumbnail_url ?? product?.image_url ?? null,
+  );
   const [mediaRowId, setMediaRowId] = useState<string | null>(product?.media?.[0]?.id ?? null);
   const [pendingAssetId, setPendingAssetId] = useState<string | null>(null);
 
@@ -204,7 +207,28 @@ export function ProductEditorCard({
         ingredient_description: ingredientDescription.trim() || null,
       });
       let finalProduct = dietaryRes.data ?? created;
-      if (!isEditing && pendingAssetId) {
+      if (isEditing && product) {
+        finalProduct = {
+          ...finalProduct,
+          image_url: imageUrl,
+          thumbnail_url: thumbnailUrl,
+          alt_text: imageUrl ? cleanName : null,
+          media:
+            imageUrl && mediaRowId
+              ? [
+                  {
+                    id: mediaRowId,
+                    media_asset_id: product.media?.[0]?.media_asset_id ?? pendingAssetId ?? '',
+                    media_role: 'primary',
+                    display_order: 0,
+                    alt_text: cleanName,
+                    image_url: imageUrl,
+                    thumbnail_url: thumbnailUrl,
+                  },
+                ]
+              : [],
+        };
+      } else if (!isEditing && pendingAssetId) {
         const mediaRes = await menuApi.attachProductMedia(token, organizationId, created.id, {
           media_asset_id: pendingAssetId,
           media_role: 'primary',
@@ -430,10 +454,15 @@ export function ProductEditorCard({
                   alt_text: name.trim() || product.name,
                 });
                 setImageUrl(res.data?.image_url ?? uploaded.content_url);
+                setThumbnailUrl(
+                  res.data?.thumbnail_url ?? uploaded.thumbnail_url ?? uploaded.content_url,
+                );
                 setMediaRowId(res.data?.id ?? null);
+                setPendingAssetId(uploaded.id);
               } else {
                 setPendingAssetId(uploaded.id);
                 setImageUrl(uploaded.content_url);
+                setThumbnailUrl(uploaded.thumbnail_url ?? uploaded.content_url);
               }
             }}
             onRemove={async () => {
@@ -443,6 +472,7 @@ export function ProductEditorCard({
               setPendingAssetId(null);
               setMediaRowId(null);
               setImageUrl(null);
+              setThumbnailUrl(null);
             }}
           />
 

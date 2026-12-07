@@ -1,5 +1,6 @@
 """Phase 05 Menu Management application service (P05-01 through P05-15)."""
 
+import copy
 import csv
 import hashlib
 import io
@@ -1264,15 +1265,51 @@ class MenuManagementService:
             )
             .order_by(Menu.display_order.asc())
         )
+        active_menus = list(menus_res.scalars().all())
+        live_availability: dict[str, bool] = {}
+        if active_menus:
+            prod_rows = (
+                await self.session.execute(
+                    select(
+                        MenuProduct.id,
+                        MenuProduct.status,
+                        MenuProduct.manual_availability,
+                        MenuProduct.stock_mode,
+                        MenuProduct.stock_quantity,
+                    ).where(MenuProduct.restaurant_id == restaurant.id)
+                )
+            ).all()
+            live_availability = {
+                str(row.id): resolve_product_availability(
+                    lifecycle_status=row.status,
+                    manual_availability=row.manual_availability,
+                    stock_mode=row.stock_mode,
+                    stock_quantity=row.stock_quantity,
+                )
+                for row in prod_rows
+            }
+
         results: list[dict[str, Any]] = []
-        for m in menus_res.scalars().all():
+        for m in active_menus:
             ver = await self.session.get(MenuVersion, m.published_version_id)
             if ver:
+                snapshot = copy.deepcopy(ver.snapshot_json)
+                if isinstance(snapshot, dict):
+                    for cat in snapshot.get("categories") or []:
+                        if not isinstance(cat, dict):
+                            continue
+                        for prod in cat.get("products") or []:
+                            if not isinstance(prod, dict):
+                                continue
+                            pid = str(prod.get("id") or "")
+                            if pid in live_availability:
+                                prod["available"] = live_availability[pid]
                 results.append(
                     {
+                        "menu_id": str(m.id),
                         "version_id": str(ver.id),
                         "version_number": ver.version_number,
-                        "snapshot": ver.snapshot_json,
+                        "snapshot": snapshot,
                     }
                 )
         return results

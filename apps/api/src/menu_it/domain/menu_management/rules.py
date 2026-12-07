@@ -185,7 +185,7 @@ def resolve_product_availability(
     """Compute effective customer-facing availability without conflating distinct states."""
     if lifecycle_status.lower() != "active":
         return False
-    if manual_availability.lower() in {"unavailable", "sold_out", "paused"}:
+    if manual_availability.lower() in {"unavailable", "sold_out", "out_of_stock", "paused"}:
         return False
     if stock_mode.lower() == "tracked" and (stock_quantity is None or stock_quantity <= 0):
         return False

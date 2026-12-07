@@ -21,6 +21,7 @@ from menu_it.database.models.restaurant import Restaurant, RestaurantStatus
 from menu_it.database.models.restaurant_configuration import (
     BranchConfiguration,
     BranchServiceConfiguration,
+    BranchWeeklyHour,
     RestaurantPublication,
 )
 from menu_it.domain.base.errors import BusinessRuleViolationError, EntityNotFoundError
@@ -41,7 +42,7 @@ from menu_it.domain.restaurant_configuration import PublicationStatus
 from menu_it.platform.cache.keys import public_key
 from menu_it.platform.cache.service import CacheService
 from menu_it.platform.files.urls import public_file_content_url
-from menu_it.services.menu_management import MenuManagementService
+from menu_it.services.menu_management import MenuManagementService, MenuNotFoundError
 from menu_it.services.restaurant_configuration import RestaurantConfigurationService
 
 
@@ -173,12 +174,16 @@ class PublishingService:
                 "name": b.name,
                 "slug": b.slug,
                 "city": getattr(b, "city", None),
-                "country": getattr(b, "country", None),
+                "country": getattr(b, "country_code", None) or getattr(b, "country", None),
             }
             for b in branches
         ]
 
+        base_enabled_services = list(snapshot.get("enabled_services") or [])
         active_branch_payload: dict[str, Any] | None = None
+        selected_menu_ids: list[str] | None = None
+        default_menu_id: str | None = None
+
         if clean_branch:
             matched_branch = next((b for b in branches if b.slug.lower() == clean_branch), None)
             if matched_branch is not None:
@@ -196,16 +201,66 @@ class PublishingService:
                     )
                 )
                 bs_rows = list(bs_res.scalars().all())
+                branch_settings = dict((bc.settings if bc else None) or {})
+                raw_menu_ids = branch_settings.get("menu_ids")
+                if isinstance(raw_menu_ids, list):
+                    selected_menu_ids = [str(mid) for mid in raw_menu_ids if mid]
+                raw_default_menu_id = branch_settings.get("default_menu_id")
+                if raw_default_menu_id:
+                    default_menu_id = str(raw_default_menu_id)
+
+                effective_branch_services = base_enabled_services
+                if bc is not None and bc.service_override_enabled:
+                    svc_set = set(base_enabled_services)
+                    for row in bs_rows:
+                        if row.enabled:
+                            svc_set.add(row.service_type)
+                        else:
+                            svc_set.discard(row.service_type)
+                    effective_branch_services = sorted(svc_set)
+
+                branch_weekly_hours: dict[str, list[dict[str, Any]]] | None = None
+                if bc is not None and bc.schedule_override_enabled:
+                    b_hr_res = await self.session.execute(
+                        select(BranchWeeklyHour)
+                        .where(
+                            BranchWeeklyHour.organization_id == pub.organization_id,
+                            BranchWeeklyHour.branch_id == matched_branch.id,
+                        )
+                        .order_by(
+                            BranchWeeklyHour.day_of_week.asc(), BranchWeeklyHour.opens_at.asc()
+                        )
+                    )
+                    branch_weekly_hours = {}
+                    for h_row in b_hr_res.scalars().all():
+                        if not h_row.is_closed and h_row.opens_at and h_row.closes_at:
+                            branch_weekly_hours.setdefault(str(h_row.day_of_week), []).append(
+                                {
+                                    "opens_at": h_row.opens_at.strftime("%H:%M"),
+                                    "closes_at": h_row.closes_at.strftime("%H:%M"),
+                                    "closes_next_day": h_row.closes_next_day,
+                                }
+                            )
+
                 active_branch_payload = {
                     "id": str(matched_branch.id),
                     "name": matched_branch.name,
                     "slug": matched_branch.slug,
-                    "override_phone": bc.override_phone if bc else None,
-                    "override_email": bc.override_email if bc else None,
-                    "address_line_1": bc.address_line_1 if bc else None,
-                    "city": bc.city if bc else None,
+                    "display_name_override": bc.display_name_override if bc else None,
+                    "public_phone_override": (
+                        bc.public_phone_override
+                        if bc and bc.public_phone_override
+                        else matched_branch.phone
+                    ),
+                    "address_line_1": matched_branch.address_line_1,
+                    "city": matched_branch.city,
+                    "service_override_enabled": bc.service_override_enabled if bc else False,
+                    "schedule_override_enabled": bc.schedule_override_enabled if bc else False,
+                    "enabled_services": effective_branch_services,
+                    "settings": branch_settings,
+                    "weekly_hours": branch_weekly_hours,
                     "services": [
-                        {"service_type": row.service_type, "is_enabled": row.is_enabled}
+                        {"service_type": row.service_type, "enabled": row.enabled}
                         for row in bs_rows
                     ],
                 }
@@ -213,8 +268,33 @@ class PublishingService:
         # Published Phase 05 menus
         try:
             menus = await self.menu_service.get_public_menus_by_restaurant_slug(rest.slug)
-        except Exception:
+        except MenuNotFoundError:
             menus = []
+
+        if active_branch_payload is not None:
+            if selected_menu_ids is not None:
+                allowed_ids = set(selected_menu_ids)
+                menus = [
+                    m
+                    for m in menus
+                    if str(m.get("menu_id") or (m.get("snapshot") or {}).get("id") or "")
+                    in allowed_ids
+                ]
+            if default_menu_id and len(menus) > 1:
+                primary = [
+                    m
+                    for m in menus
+                    if str(m.get("menu_id") or (m.get("snapshot") or {}).get("id") or "")
+                    == default_menu_id
+                ]
+                secondary = [
+                    m
+                    for m in menus
+                    if str(m.get("menu_id") or (m.get("snapshot") or {}).get("id") or "")
+                    != default_menu_id
+                ]
+                if primary:
+                    menus = primary + secondary
 
         payload: dict[str, Any] = {
             **snapshot,
@@ -226,6 +306,16 @@ class PublishingService:
             "active_branch": active_branch_payload,
             "menus": menus,
         }
+        if active_branch_payload is not None and active_branch_payload.get(
+            "service_override_enabled"
+        ):
+            payload["enabled_services"] = active_branch_payload["enabled_services"]
+        if (
+            active_branch_payload is not None
+            and active_branch_payload.get("schedule_override_enabled")
+            and active_branch_payload.get("weekly_hours") is not None
+        ):
+            payload["weekly_hours"] = active_branch_payload["weekly_hours"]
 
         if self.cache is not None:
             await self.cache.set_json(cache_key, payload, ttl_seconds=300)
