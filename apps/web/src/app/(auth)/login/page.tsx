@@ -1,14 +1,22 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { Suspense, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Alert, Button, Input, Stack } from '@menu-it/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/providers/ToastProvider';
 
-export default function LoginPage() {
+function resolveSafeNextPath(rawNext: string | null): string {
+  if (!rawNext || !rawNext.startsWith('/') || rawNext.startsWith('//')) {
+    return '/dashboard/organizations';
+  }
+  return rawNext;
+}
+
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { login } = useAuth();
   const { notify } = useToast();
 
@@ -26,7 +34,7 @@ export default function LoginPage() {
     try {
       await login({ email: email.trim(), password });
       notify({ title: 'Welcome back', variant: 'success' });
-      router.push('/dashboard/organizations');
+      router.push(resolveSafeNextPath(searchParams.get('next')));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in.');
     } finally {
@@ -75,5 +83,13 @@ export default function LoginPage() {
         </div>
       </Stack>
     </form>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<p>Loading sign in...</p>}>
+      <LoginForm />
+    </Suspense>
   );
 }

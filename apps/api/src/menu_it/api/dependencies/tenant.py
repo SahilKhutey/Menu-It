@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from menu_it.auth.dependencies import get_current_principal
 from menu_it.auth.principal import AuthenticatedPrincipal
 from menu_it.database.session import get_db_session
+from menu_it.database.tenant_scope import set_database_tenant_context
 from menu_it.tenancy.context import TenantContext
 from menu_it.tenancy.dependencies import (
     get_restaurant_tenant_context,
@@ -71,11 +72,13 @@ async def get_tenant_context_from_request(
     """Resolve active TenantContext from query parameter or header."""
     resolver = TenantResolver(session)
     try:
-        return await resolver.resolve(
+        ctx = await resolver.resolve(
             principal=principal,
             organization_id=organization_id,
             correlation_id=x_request_id,
         )
+        await set_database_tenant_context(session, ctx.organization_id)
+        return ctx
     except TenantNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

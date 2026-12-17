@@ -55,11 +55,15 @@ services:
       APP_ENV: development
       APP_DEBUG: 'true'
       DATABASE_URL: postgresql+asyncpg://menu_it:${POSTGRES_PASSWORD:-devpassword123}@postgres:5432/menu_it
-      SECRET_KEY: dev-jwt-super-secret-key-32-chars-long
-      FRONTEND_URL: http://localhost:3000
-      BACKEND_URL: http://localhost:8000
-      STORAGE_BACKEND: local
-      LOCAL_STORAGE_PATH: /app/storage
+      AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:-dev-jwt-super-secret-key-32-chars-long}
+      PUBLIC_WEB_BASE_URL: http://localhost:3000
+      CORS_ORIGINS: http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001
+      FILE_STORAGE_BACKEND: local
+      FILE_STORAGE_ROOT: /app/storage
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      NOTIFICATION_EMAIL_ENABLED: ${NOTIFICATION_EMAIL_ENABLED:-false}
+      NOTIFICATION_EMAIL_PROVIDER: ${NOTIFICATION_EMAIL_PROVIDER:-console}
+      PAYMENT_GATEWAY_MODE: ${PAYMENT_GATEWAY_MODE:-sandbox}
     volumes:
       - ./apps/api/src:/app/src
       - menu_it_media:/app/storage
@@ -75,6 +79,32 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: apps/api
+      dockerfile: Dockerfile
+    command: ['python', '-m', 'menu_it.worker']
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_ENV: development
+      APP_DEBUG: 'true'
+      DATABASE_URL: postgresql+asyncpg://menu_it:${POSTGRES_PASSWORD:-devpassword123}@postgres:5432/menu_it
+      AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:-dev-jwt-super-secret-key-32-chars-long}
+      FILE_STORAGE_BACKEND: local
+      FILE_STORAGE_ROOT: /app/storage
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      NOTIFICATION_EMAIL_ENABLED: ${NOTIFICATION_EMAIL_ENABLED:-false}
+      NOTIFICATION_EMAIL_PROVIDER: ${NOTIFICATION_EMAIL_PROVIDER:-console}
+    volumes:
+      - ./apps/api/src:/app/src
+      - menu_it_media:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
   postgres:

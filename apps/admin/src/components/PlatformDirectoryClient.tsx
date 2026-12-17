@@ -115,6 +115,24 @@ export function PlatformDirectoryClient({
     }
   };
 
+  const handleVerifyOrg = async (
+    tenant: PlatformTenantSummary,
+    decision: 'VERIFIED' | 'REJECTED',
+  ) => {
+    if (!accessToken || busyTenantId) return;
+    setBusyTenantId(tenant.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await platformAdminApi.verifyOrganization(accessToken, tenant.id, decision);
+      setNotice(`Organization ${tenant.name} marked ${decision}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update verification status.');
+    } finally {
+      setBusyTenantId(null);
+    }
+  };
+
   const q = searchQuery.trim().toLowerCase();
   const filteredTenants = useMemo(
     () =>
@@ -205,7 +223,7 @@ export function PlatformDirectoryClient({
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="admin@menu-it.local"
+                      placeholder="platform-admin@menuit.dev"
                     />
                     <Input
                       label="Password"
@@ -280,6 +298,15 @@ export function PlatformDirectoryClient({
                             onClick={() => void handleToggleTenant(tenant)}
                           >
                             {tenant.status === 'active' ? 'Suspend' : 'Reactivate'}
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busyTenantId === tenant.id}
+                            aria-label={`Verify organization ${tenant.name}`}
+                            onClick={() => void handleVerifyOrg(tenant, 'VERIFIED')}
+                          >
+                            Verify
                           </Button>
                         </div>
                       </div>

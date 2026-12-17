@@ -14,48 +14,49 @@ function VerifyEmailContent() {
   const [resendEmail, setResendEmail] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [resending, setResending] = useState(false);
 
   useEffect(() => {
     if (!initialToken) return;
-    setSubmitting(true);
+    setVerifying(true);
     authService
       .verifyEmail(initialToken)
       .then(() => setStatusMessage('Email verified successfully. You can now sign in.'))
       .catch((err) =>
         setError(err instanceof Error ? err.message : 'Verification token is invalid or expired.'),
       )
-      .finally(() => setSubmitting(false));
+      .finally(() => setVerifying(false));
   }, [initialToken]);
 
   const handleVerify = async (e: FormEvent) => {
     e.preventDefault();
-    if (submitting || !token.trim()) return;
+    if (verifying || !token.trim()) return;
     setError(null);
     setStatusMessage(null);
-    setSubmitting(true);
+    setVerifying(true);
     try {
       await authService.verifyEmail(token.trim());
       setStatusMessage('Email verified successfully. You can now sign in.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to verify email.');
     } finally {
-      setSubmitting(false);
+      setVerifying(false);
     }
   };
 
   const handleResend = async (e: FormEvent) => {
     e.preventDefault();
-    if (submitting || !resendEmail.trim()) return;
+    if (resending || !resendEmail.trim()) return;
     setError(null);
-    setSubmitting(true);
+    setResending(true);
     try {
       const res = await authService.resendVerification(resendEmail.trim());
       setStatusMessage(res.data?.message ?? 'Verification email sent if account is eligible.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to resend verification email.');
     } finally {
-      setSubmitting(false);
+      setResending(false);
     }
   };
 
@@ -74,7 +75,7 @@ function VerifyEmailContent() {
             onChange={(e) => setToken(e.target.value)}
             placeholder="Paste verification token"
           />
-          <Button type="submit" loading={submitting}>
+          <Button type="submit" loading={verifying}>
             Verify email
           </Button>
         </Stack>
@@ -89,7 +90,7 @@ function VerifyEmailContent() {
             onChange={(e) => setResendEmail(e.target.value)}
             placeholder="you@example.com"
           />
-          <Button type="submit" variant="outline" loading={submitting}>
+          <Button type="submit" variant="outline" loading={resending}>
             Resend verification email
           </Button>
         </Stack>

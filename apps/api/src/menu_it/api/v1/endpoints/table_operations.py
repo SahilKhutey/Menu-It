@@ -37,6 +37,7 @@ from menu_it.domain.base.errors import (
     EntityNotFoundError,
 )
 from menu_it.domain.table_operations.rules import DiningSessionStatus, ReservationStatus
+from menu_it.platform.realtime.broker import branch_event_broker
 from menu_it.services.table_operations import (
     DiningSessionService,
     FloorService,
@@ -349,12 +350,17 @@ async def update_floor(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> dict[str, Any]:
     try:
+        existing = await session.get(RestaurantFloor, floor_id)
+        if existing is None or existing.organization_id != tenant.organization_id:
+            raise EntityNotFoundError("Floor not found.")
+        await _require_branch_permission(
+            session, tenant, existing.branch_id, Permission.FLOOR_MANAGE
+        )
         floor = await FloorService(session).update_floor(
             organization_id=tenant.organization_id,
             floor_id=floor_id,
             **payload.model_dump(),
         )
-        await _require_branch_permission(session, tenant, floor.branch_id, Permission.FLOOR_MANAGE)
         await session.commit()
     except Exception as exc:
         _handle_error(exc)
@@ -392,12 +398,15 @@ async def create_section(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> dict[str, Any]:
     try:
+        floor = await session.get(RestaurantFloor, floor_id)
+        if floor is None or floor.organization_id != tenant.organization_id:
+            raise EntityNotFoundError("Floor not found.")
+        await _require_branch_permission(session, tenant, floor.branch_id, Permission.FLOOR_MANAGE)
         sec = await FloorService(session).create_section(
             organization_id=tenant.organization_id,
             floor_id=floor_id,
             **payload.model_dump(),
         )
-        await _require_branch_permission(session, tenant, sec.branch_id, Permission.FLOOR_MANAGE)
         await session.commit()
     except Exception as exc:
         _handle_error(exc)
@@ -471,13 +480,18 @@ async def update_table(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> dict[str, Any]:
     try:
+        existing = await session.get(DiningTable, table_id)
+        if existing is None or existing.organization_id != tenant.organization_id:
+            raise EntityNotFoundError("Table not found.")
+        await _require_branch_permission(
+            session, tenant, existing.branch_id, Permission.TABLE_UPDATE
+        )
         tbl = await TableService(session).update_table(
             organization_id=tenant.organization_id,
             table_id=table_id,
             actor_id=tenant.user_id,
             **payload.model_dump(exclude_unset=True),
         )
-        await _require_branch_permission(session, tenant, tbl.branch_id, Permission.TABLE_UPDATE)
         await session.commit()
     except Exception as exc:
         _handle_error(exc)
@@ -497,6 +511,12 @@ async def change_table_status(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> dict[str, Any]:
     try:
+        existing = await session.get(DiningTable, table_id)
+        if existing is None or existing.organization_id != tenant.organization_id:
+            raise EntityNotFoundError("Table not found.")
+        await _require_branch_permission(
+            session, tenant, existing.branch_id, Permission.TABLE_STATUS_MANAGE
+        )
         tbl = await TableStatusService(session).transition_status(
             organization_id=tenant.organization_id,
             table_id=table_id,
@@ -506,10 +526,13 @@ async def change_table_status(
             expected_version=payload.expected_version,
             held_minutes=payload.held_minutes,
         )
-        await _require_branch_permission(
-            session, tenant, tbl.branch_id, Permission.TABLE_STATUS_MANAGE
-        )
         await session.commit()
+        await branch_event_broker.publish(
+            "floor",
+            tbl.branch_id,
+            "table_updated",
+            {"table_id": str(tbl.id), "status": tbl.status},
+        )
     except Exception as exc:
         _handle_error(exc)
     return success_response(data=_ser_table(tbl), request_id=get_request_id(request))
@@ -638,14 +661,17 @@ async def confirm_reservation(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> dict[str, Any]:
     try:
+        existing = await session.get(Reservation, reservation_id)
+        if existing is None or existing.organization_id != tenant.organization_id:
+            raise EntityNotFoundError("Reservation not found.")
+        await _require_branch_permission(
+            session, tenant, existing.branch_id, Permission.RESERVATION_UPDATE
+        )
         row = await ReservationService(session).transition_reservation(
             organization_id=tenant.organization_id,
             reservation_id=reservation_id,
             target_status=ReservationStatus.CONFIRMED.value,
             actor_id=tenant.user_id,
-        )
-        await _require_branch_permission(
-            session, tenant, row.branch_id, Permission.RESERVATION_UPDATE
         )
         await session.commit()
     except Exception as exc:
@@ -665,14 +691,17 @@ async def check_in_reservation(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> dict[str, Any]:
     try:
+        existing = await session.get(Reservation, reservation_id)
+        if existing is None or existing.organization_id != tenant.organization_id:
+            raise EntityNotFoundError("Reservation not found.")
+        await _require_branch_permission(
+            session, tenant, existing.branch_id, Permission.RESERVATION_UPDATE
+        )
         row = await ReservationService(session).transition_reservation(
             organization_id=tenant.organization_id,
             reservation_id=reservation_id,
             target_status=ReservationStatus.CHECKED_IN.value,
             actor_id=tenant.user_id,
-        )
-        await _require_branch_permission(
-            session, tenant, row.branch_id, Permission.RESERVATION_UPDATE
         )
         await session.commit()
     except Exception as exc:
@@ -692,14 +721,17 @@ async def cancel_reservation(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> dict[str, Any]:
     try:
+        existing = await session.get(Reservation, reservation_id)
+        if existing is None or existing.organization_id != tenant.organization_id:
+            raise EntityNotFoundError("Reservation not found.")
+        await _require_branch_permission(
+            session, tenant, existing.branch_id, Permission.RESERVATION_CANCEL
+        )
         row = await ReservationService(session).transition_reservation(
             organization_id=tenant.organization_id,
             reservation_id=reservation_id,
             target_status=ReservationStatus.CANCELLED.value,
             actor_id=tenant.user_id,
-        )
-        await _require_branch_permission(
-            session, tenant, row.branch_id, Permission.RESERVATION_CANCEL
         )
         await session.commit()
     except Exception as exc:
@@ -719,14 +751,17 @@ async def mark_reservation_no_show(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> dict[str, Any]:
     try:
+        existing = await session.get(Reservation, reservation_id)
+        if existing is None or existing.organization_id != tenant.organization_id:
+            raise EntityNotFoundError("Reservation not found.")
+        await _require_branch_permission(
+            session, tenant, existing.branch_id, Permission.RESERVATION_UPDATE
+        )
         row = await ReservationService(session).transition_reservation(
             organization_id=tenant.organization_id,
             reservation_id=reservation_id,
             target_status=ReservationStatus.NO_SHOW.value,
             actor_id=tenant.user_id,
-        )
-        await _require_branch_permission(
-            session, tenant, row.branch_id, Permission.RESERVATION_UPDATE
         )
         await session.commit()
     except Exception as exc:
@@ -867,16 +902,25 @@ async def complete_session(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> dict[str, Any]:
     try:
+        existing = await session.get(DiningSession, session_id)
+        if existing is None or existing.organization_id != tenant.organization_id:
+            raise EntityNotFoundError("Dining session not found.")
+        await _require_branch_permission(
+            session, tenant, existing.branch_id, Permission.SESSION_COMPLETE
+        )
         row = await DiningSessionService(session).transition_session(
             organization_id=tenant.organization_id,
             session_id=session_id,
             target_status=DiningSessionStatus.COMPLETED.value,
             actor_id=tenant.user_id,
         )
-        await _require_branch_permission(
-            session, tenant, row.branch_id, Permission.SESSION_COMPLETE
-        )
         await session.commit()
+        await branch_event_broker.publish(
+            "floor",
+            row.branch_id,
+            "session_updated",
+            {"session_id": str(row.id), "status": row.status},
+        )
     except Exception as exc:
         _handle_error(exc)
     return success_response(data=_ser_session(row), request_id=get_request_id(request))
@@ -1036,9 +1080,13 @@ async def stream_live_branch_events(
             tenant.organization_id, branch_id
         )
         yield f"event: snapshot\ndata: {json.dumps(snapshot)}\n\n"
-        while not await request.is_disconnected():
-            await asyncio.sleep(5)
-            yield f"event: heartbeat\ndata: {json.dumps({'branch_id': str(branch_id)})}\n\n"
+        async with branch_event_broker.subscribe("floor", branch_id) as queue:
+            while not await request.is_disconnected():
+                try:
+                    msg = await asyncio.wait_for(queue.get(), timeout=5.0)
+                    yield f"event: {msg['event']}\ndata: {json.dumps(msg['data'])}\n\n"
+                except TimeoutError:
+                    yield f"event: heartbeat\ndata: {json.dumps({'branch_id': str(branch_id)})}\n\n"
 
     return StreamingResponse(
         event_stream(),

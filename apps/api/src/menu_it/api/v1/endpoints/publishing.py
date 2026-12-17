@@ -67,7 +67,7 @@ class RegisterCustomDomainRequest(BaseModel):
 
 
 class VerifyCustomDomainRequest(BaseModel):
-    txt_records: list[str] | None = None
+    """Empty/optional request body — DNS TXT records are resolved server-side."""
 
 
 class CustomDomainResponse(BaseModel):
@@ -363,11 +363,11 @@ async def register_custom_domain(
 async def verify_custom_domain(
     restaurant_id: UUID,
     domain_id: UUID,
-    payload: VerifyCustomDomainRequest,
     request: Request,
     tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> dict[str, Any]:
+    """Verify domain ownership by querying authoritative DNS TXT records server-side."""
     _require_permission(tenant, Permission.RESTAURANT_UPDATE)
     svc = PublishingService(session, cache=_get_cache(request))
     try:
@@ -375,7 +375,6 @@ async def verify_custom_domain(
             organization_id=tenant.organization_id,
             restaurant_id=restaurant_id,
             domain_id=domain_id,
-            txt_records=payload.txt_records,
         )
         await session.commit()
     except EntityNotFoundError as exc:

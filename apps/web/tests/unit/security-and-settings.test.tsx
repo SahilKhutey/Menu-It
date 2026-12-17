@@ -133,6 +133,9 @@ describe('Security & Organization Members Hardening', () => {
     ]);
     vi.spyOn(analyticsAdminApi, 'listIncidents').mockResolvedValue([]);
     vi.spyOn(analyticsAdminApi, 'listPlatformAudit').mockResolvedValue([]);
+    vi.spyOn(analyticsAdminApi, 'getPlatformSubscriptions').mockResolvedValue({
+      mrr_minor_by_currency: { INR: 99900 },
+    });
     vi.spyOn(analyticsAdminApi, 'suspendTenant').mockRejectedValue(
       new Error('Insufficient platform role'),
     );

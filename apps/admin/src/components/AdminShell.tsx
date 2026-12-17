@@ -10,6 +10,8 @@ const ADMIN_NAV_ITEMS = [
   { href: '/organizations', label: 'Organizations' },
   { href: '/restaurants', label: 'Restaurants' },
   { href: '/branches', label: 'Branches' },
+  { href: '/users', label: 'Users' },
+  { href: '/governance', label: 'Governance' },
 ] as const;
 
 export interface AdminShellProps {
@@ -53,7 +55,9 @@ export function AdminShell({
               </Link>
             );
           })}
-          <Badge variant="outline">DEVELOPMENT</Badge>
+          <Badge variant="outline">
+            {process.env.NEXT_PUBLIC_APP_ENV?.toUpperCase() || 'CONSOLE'}
+          </Badge>
         </nav>
       </header>
 

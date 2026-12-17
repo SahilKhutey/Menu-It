@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Alert, Badge, Button, Card, EmptyState, Input } from '@menu-it/ui';
+import { Alert, Badge, Button, Card, EmptyState, Input, Stack } from '@menu-it/ui';
 import { PageContainer } from '@/components/shell';
 import { useActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useOptionalAuth } from '@/hooks/useAuth';
@@ -16,6 +16,22 @@ import {
 
 type TabKey = 'directory' | 'reviews' | 'loyalty' | 'promotions' | 'support';
 
+const kpiGridStyle = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+  gap: 16,
+};
+
+const rowStyle = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 12,
+  padding: '12px 0',
+  borderBottom: '1px solid var(--border)',
+  flexWrap: 'wrap' as const,
+};
+
 export default function CustomersModulePage() {
   const { selectedRestaurantId, availableRestaurants, activeOrganization } =
     useActiveOrganization();
@@ -25,6 +41,7 @@ export default function CustomersModulePage() {
   const hasAuthProvider = Boolean(auth);
   const restaurantId = selectedRestaurantId ?? availableRestaurants[0]?.id;
   const organizationId = activeOrganization?.id ?? '';
+
   const [tab, setTab] = useState<TabKey>('directory');
   const [customers, setCustomers] = useState<MerchantCustomerSummary[]>([]);
   const [reviews, setReviews] = useState<MerchantReviewDTO[]>([]);
@@ -35,7 +52,10 @@ export default function CustomersModulePage() {
   const [promoCode, setPromoCode] = useState('');
   const [promoTitle, setPromoTitle] = useState('');
   const [promoValue, setPromoValue] = useState('1000');
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [minRedeemInput, setMinRedeemInput] = useState('50');
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   useEffect(() => {
     if (!restaurantId || !organizationId) return;
@@ -50,12 +70,25 @@ export default function CustomersModulePage() {
       customerExperienceApi.getEngagementSummary(restaurantId),
     ]).then(([c, r, l, p, t, s]) => {
       if (!mounted) return;
+      const failures: string[] = [];
       if (c.status === 'fulfilled') setCustomers(c.value);
+      else failures.push('customers');
       if (r.status === 'fulfilled') setReviews(r.value);
-      if (l.status === 'fulfilled') setLoyalty(l.value);
+      else failures.push('reviews');
+      if (l.status === 'fulfilled') {
+        setLoyalty(l.value);
+        if (l.value?.min_redeem_points != null) {
+          setMinRedeemInput(String(l.value.min_redeem_points));
+        }
+      }
       if (p.status === 'fulfilled') setPromotions(p.value);
+      else failures.push('promotions');
       if (t.status === 'fulfilled') setTickets(t.value);
+      else failures.push('tickets');
       if (s.status === 'fulfilled') setSummary(s.value);
+      if (failures.length > 0) {
+        setActionError(`Some customer sections failed to load: ${failures.join(', ')}.`);
+      }
     });
     return () => {
       mounted = false;
@@ -79,6 +112,7 @@ export default function CustomersModulePage() {
   async function handleCreatePromo() {
     if (!restaurantId || !promoCode.trim() || !promoTitle.trim()) return;
     setActionError(null);
+    setActionSuccess(null);
     try {
       const created = await customerExperienceApi.createPromotion(restaurantId, {
         code: promoCode.trim().toUpperCase(),
@@ -89,8 +123,64 @@ export default function CustomersModulePage() {
       setPromotions((prev) => [created, ...prev]);
       setPromoCode('');
       setPromoTitle('');
+      setActionSuccess(`Coupon ${created.code} created.`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to create promotion.');
+    }
+  }
+
+  async function handleModerateReview(reviewId: string, status: 'APPROVED' | 'HIDDEN') {
+    if (!restaurantId) return;
+    setActionError(null);
+    try {
+      await customerExperienceApi.moderateReview(reviewId, status);
+      setReviews((prev) =>
+        prev.map((r) => (r.id === reviewId ? { ...r, moderation_status: status } : r)),
+      );
+      setActionSuccess(`Review marked ${status}.`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to moderate review.');
+    }
+  }
+
+  async function handleReplyReview(reviewId: string) {
+    if (!restaurantId) return;
+    const text = (replyDrafts[reviewId] ?? '').trim();
+    if (!text) return;
+    setActionError(null);
+    try {
+      await customerExperienceApi.replyToReview(reviewId, text);
+      setReplyDrafts((prev) => ({ ...prev, [reviewId]: '' }));
+      setActionSuccess('Reply posted.');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to post reply.');
+    }
+  }
+
+  async function handleUpdateLoyalty(isActive: boolean) {
+    if (!restaurantId) return;
+    setActionError(null);
+    try {
+      const updated = await customerExperienceApi.updateLoyaltyProgram(restaurantId, {
+        is_active: isActive,
+        min_redeem_points: Math.max(1, Number(minRedeemInput) || 50),
+      });
+      setLoyalty(updated);
+      setActionSuccess('Loyalty program updated.');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update loyalty program.');
+    }
+  }
+
+  async function handleUpdateTicket(ticketId: string, status: 'OPEN' | 'RESOLVED') {
+    if (!restaurantId) return;
+    setActionError(null);
+    try {
+      await customerExperienceApi.updateTicketStatus(ticketId, status);
+      setTickets((prev) => prev.map((t) => (t.id === ticketId ? { ...t, status } : t)));
+      setActionSuccess(`Ticket marked ${status}.`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update ticket status.');
     }
   }
 
@@ -99,174 +189,281 @@ export default function CustomersModulePage() {
       title="Customers & Engagement"
       description="Customer directory, verified reviews, loyalty rewards, coupon campaigns, and support."
     >
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <Card className="p-4">
-          <div className="text-xs text-slate-500">Unique Customers</div>
-          <div className="mt-1 text-2xl font-semibold">
-            {String(summary?.unique_customers ?? customers.length)}
-          </div>
-        </Card>
-        <Card className="p-4">
-          <div className="text-xs text-slate-500">Average Rating</div>
-          <div className="mt-1 text-2xl font-semibold">
-            {String(summary?.average_rating ?? '0.00')}
-          </div>
-        </Card>
-        <Card className="p-4">
-          <div className="text-xs text-slate-500">Loyalty Members</div>
-          <div className="mt-1 text-2xl font-semibold">{String(summary?.loyalty_members ?? 0)}</div>
-        </Card>
-        <Card className="p-4">
-          <div className="text-xs text-slate-500">Open Tickets</div>
-          <div className="mt-1 text-2xl font-semibold">
-            {String(summary?.open_support_tickets ?? 0)}
-          </div>
-        </Card>
-      </div>
-
-      {actionError && (
-        <div className="mt-4">
-          <Alert variant="destructive">{actionError}</Alert>
+      <Stack gap="lg">
+        <div style={kpiGridStyle}>
+          <Card style={{ padding: 16 }}>
+            <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>Unique Customers</div>
+            <div style={{ marginTop: 4, fontSize: '1.5rem', fontWeight: 700 }}>
+              {String(summary?.unique_customers ?? customers.length)}
+            </div>
+          </Card>
+          <Card style={{ padding: 16 }}>
+            <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>Average Rating</div>
+            <div style={{ marginTop: 4, fontSize: '1.5rem', fontWeight: 700 }}>
+              {String(summary?.average_rating ?? '0.00')}
+            </div>
+          </Card>
+          <Card style={{ padding: 16 }}>
+            <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>Loyalty Members</div>
+            <div style={{ marginTop: 4, fontSize: '1.5rem', fontWeight: 700 }}>
+              {String(summary?.loyalty_members ?? 0)}
+            </div>
+          </Card>
+          <Card style={{ padding: 16 }}>
+            <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>Open Tickets</div>
+            <div style={{ marginTop: 4, fontSize: '1.5rem', fontWeight: 700 }}>
+              {String(summary?.open_support_tickets ?? 0)}
+            </div>
+          </Card>
         </div>
-      )}
 
-      <div className="mt-6 flex flex-wrap gap-2" role="tablist" aria-label="Customer sections">
-        {(['directory', 'reviews', 'loyalty', 'promotions', 'support'] as TabKey[]).map((key) => (
-          <Button
-            key={key}
-            role="tab"
-            aria-selected={tab === key}
-            variant={tab === key ? 'primary' : 'secondary'}
-            onClick={() => setTab(key)}
-          >
-            {key.charAt(0).toUpperCase() + key.slice(1)}
-          </Button>
-        ))}
-      </div>
+        {actionError && <Alert variant="destructive">{actionError}</Alert>}
+        {actionSuccess && <Alert variant="success">{actionSuccess}</Alert>}
 
-      <div className="mt-6" role="tabpanel">
-        {tab === 'directory' && (
-          <Card className="p-4">
-            {customers.length === 0 ? (
-              <EmptyState
-                title="No registered customers yet"
-                description="Customers who place orders while signed in will appear here."
-              />
-            ) : (
-              <div className="divide-y">
-                {customers.map((c) => (
-                  <div key={c.user_id} className="flex items-center justify-between py-3">
-                    <div>
-                      <div className="font-medium">{c.display_name}</div>
-                      <div className="text-xs text-slate-500">{c.email ?? c.user_id}</div>
-                    </div>
-                    <div className="flex items-center gap-3 text-sm">
-                      <span>{c.order_count} orders</span>
-                      <Badge>{c.loyalty_tier}</Badge>
-                      <span>{c.loyalty_points} pts</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-        )}
+        <div
+          style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}
+          role="tablist"
+          aria-label="Customer sections"
+        >
+          {(['directory', 'reviews', 'loyalty', 'promotions', 'support'] as TabKey[]).map((key) => (
+            <Button
+              key={key}
+              role="tab"
+              aria-selected={tab === key}
+              variant={tab === key ? 'primary' : 'secondary'}
+              onClick={() => setTab(key)}
+            >
+              {key.charAt(0).toUpperCase() + key.slice(1)}
+            </Button>
+          ))}
+        </div>
 
-        {tab === 'reviews' && (
-          <Card className="p-4">
-            {reviews.length === 0 ? (
-              <EmptyState title="No reviews yet" description="Customer reviews will appear here." />
-            ) : (
-              <div className="space-y-4">
-                {reviews.map((r) => (
-                  <div key={r.id} className="rounded border p-3">
-                    <div className="flex items-center justify-between">
-                      <div className="font-medium">
-                        {r.rating}/5 {r.title ? `— ${r.title}` : ''}
+        <div role="tabpanel">
+          {tab === 'directory' && (
+            <Card style={{ padding: 20 }}>
+              {customers.length === 0 ? (
+                <EmptyState
+                  title="No registered customers yet"
+                  description="Customers who place orders while signed in will appear here."
+                />
+              ) : (
+                <div>
+                  {customers.map((c) => (
+                    <div key={c.user_id} style={rowStyle}>
+                      <div>
+                        <div style={{ fontWeight: 600 }}>{c.display_name}</div>
+                        <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                          {c.email ?? c.user_id}
+                        </div>
                       </div>
-                      <Badge>{r.moderation_status}</Badge>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 14 }}>
+                        <span>{c.order_count} orders</span>
+                        <Badge>{c.loyalty_tier}</Badge>
+                        <span>{c.loyalty_points} pts</span>
+                      </div>
                     </div>
-                    {r.comment && <p className="mt-1 text-sm text-slate-600">{r.comment}</p>}
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-        )}
-
-        {tab === 'loyalty' && (
-          <Card className="p-4">
-            <h2 className="text-base font-semibold">{loyalty?.name ?? 'Rewards Club'}</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Status: {loyalty?.is_active ? 'Active' : 'Inactive'} · Min redeem:{' '}
-              {loyalty?.min_redeem_points ?? 50} pts
-            </p>
-          </Card>
-        )}
-
-        {tab === 'promotions' && (
-          <Card className="space-y-4 p-4">
-            <div className="flex flex-wrap items-end gap-2">
-              <Input
-                label="Coupon code"
-                placeholder="Code (e.g. WELCOME10)"
-                value={promoCode}
-                onChange={(e) => setPromoCode(e.target.value)}
-              />
-              <Input
-                label="Campaign title"
-                placeholder="Campaign title"
-                value={promoTitle}
-                onChange={(e) => setPromoTitle(e.target.value)}
-              />
-              <Input
-                label="Discount (basis points)"
-                placeholder="Bps (1000 = 10%)"
-                value={promoValue}
-                onChange={(e) => setPromoValue(e.target.value)}
-              />
-              <Button onClick={handleCreatePromo}>Create Coupon</Button>
-            </div>
-            <div className="divide-y">
-              {promotions.map((p) => (
-                <div key={p.id} className="flex items-center justify-between py-2">
-                  <div>
-                    <span className="font-mono font-semibold">{p.code}</span> — {p.title}
-                  </div>
-                  <Badge>{p.is_active ? 'ACTIVE' : 'INACTIVE'}</Badge>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </Card>
-        )}
+              )}
+            </Card>
+          )}
 
-        {tab === 'support' && (
-          <Card className="p-4">
-            {tickets.length === 0 ? (
-              <EmptyState
-                title="No support tickets"
-                description="Customer support tickets will appear here."
-              />
-            ) : (
-              <div className="divide-y">
-                {tickets.map((t) => (
-                  <div key={t.id} className="flex items-center justify-between py-3">
-                    <div>
-                      <div className="font-medium">
-                        {t.ticket_number}: {t.subject}
+          {tab === 'reviews' && (
+            <Card style={{ padding: 20 }}>
+              {reviews.length === 0 ? (
+                <EmptyState
+                  title="No reviews yet"
+                  description="Customer reviews will appear here."
+                />
+              ) : (
+                <Stack gap="md">
+                  {reviews.map((r) => (
+                    <div
+                      key={r.id}
+                      style={{
+                        border: '1px solid var(--border)',
+                        borderRadius: 8,
+                        padding: 14,
+                      }}
+                    >
+                      <Stack gap="sm">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                          <div style={{ fontWeight: 600 }}>
+                            {r.rating}/5 {r.title ? `— ${r.title}` : ''}
+                          </div>
+                          <Badge>{r.moderation_status}</Badge>
+                        </div>
+                        {r.comment && (
+                          <p style={{ margin: 0, fontSize: 14, color: 'var(--muted-foreground)' }}>
+                            {r.comment}
+                          </p>
+                        )}
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void handleModerateReview(r.id, 'APPROVED')}
+                          >
+                            Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void handleModerateReview(r.id, 'HIDDEN')}
+                          >
+                            Hide
+                          </Button>
+                        </div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: 8,
+                            alignItems: 'flex-end',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div style={{ flex: '1 1 240px' }}>
+                            <Input
+                              label="Owner reply"
+                              placeholder="Write a public reply"
+                              value={replyDrafts[r.id] ?? ''}
+                              onChange={(e) =>
+                                setReplyDrafts((prev) => ({ ...prev, [r.id]: e.target.value }))
+                              }
+                            />
+                          </div>
+                          <Button size="sm" onClick={() => void handleReplyReview(r.id)}>
+                            Post Reply
+                          </Button>
+                        </div>
+                      </Stack>
+                    </div>
+                  ))}
+                </Stack>
+              )}
+            </Card>
+          )}
+
+          {tab === 'loyalty' && (
+            <Card style={{ padding: 20 }}>
+              <Stack gap="md">
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '1.125rem' }}>
+                    {loyalty?.name ?? 'Rewards Club'}
+                  </h2>
+                  <p style={{ margin: '4px 0 0', fontSize: 14, color: 'var(--muted-foreground)' }}>
+                    Status: {loyalty?.is_active ? 'Active' : 'Inactive'} · Min redeem:{' '}
+                    {loyalty?.min_redeem_points ?? 50} pts
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                  <div style={{ width: 200 }}>
+                    <Input
+                      label="Min redeem points"
+                      type="number"
+                      value={minRedeemInput}
+                      onChange={(e) => setMinRedeemInput(e.target.value)}
+                    />
+                  </div>
+                  <Button onClick={() => void handleUpdateLoyalty(true)}>Save &amp; Enable</Button>
+                  {loyalty?.is_active && (
+                    <Button variant="outline" onClick={() => void handleUpdateLoyalty(false)}>
+                      Pause Program
+                    </Button>
+                  )}
+                </div>
+              </Stack>
+            </Card>
+          )}
+
+          {tab === 'promotions' && (
+            <Card style={{ padding: 20 }}>
+              <Stack gap="md">
+                <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                  <Input
+                    label="Coupon code"
+                    placeholder="WELCOME10"
+                    value={promoCode}
+                    onChange={(e) => setPromoCode(e.target.value)}
+                  />
+                  <Input
+                    label="Campaign title"
+                    placeholder="Campaign title"
+                    value={promoTitle}
+                    onChange={(e) => setPromoTitle(e.target.value)}
+                  />
+                  <Input
+                    label="Discount (basis points)"
+                    placeholder="1000 = 10%"
+                    value={promoValue}
+                    onChange={(e) => setPromoValue(e.target.value)}
+                  />
+                  <Button onClick={() => void handleCreatePromo()}>Create Coupon</Button>
+                </div>
+                <div>
+                  {promotions.map((p) => (
+                    <div key={p.id} style={rowStyle}>
+                      <div>
+                        <strong>{p.code}</strong> — {p.title}{' '}
+                        <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                          ({p.discount_type}: {p.discount_value})
+                        </span>
                       </div>
-                      <div className="text-xs text-slate-500">
-                        {t.category} · {t.priority}
+                      <Badge>{p.is_active ? 'ACTIVE' : 'INACTIVE'}</Badge>
+                    </div>
+                  ))}
+                </div>
+              </Stack>
+            </Card>
+          )}
+
+          {tab === 'support' && (
+            <Card style={{ padding: 20 }}>
+              {tickets.length === 0 ? (
+                <EmptyState
+                  title="No support tickets"
+                  description="Customer support tickets will appear here."
+                />
+              ) : (
+                <div>
+                  {tickets.map((t) => (
+                    <div key={t.id} style={rowStyle}>
+                      <div>
+                        <div style={{ fontWeight: 600 }}>
+                          {t.ticket_number}: {t.subject}
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                          {t.category} · {t.priority}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <Badge>{t.status}</Badge>
+                        {t.status !== 'RESOLVED' ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void handleUpdateTicket(t.id, 'RESOLVED')}
+                          >
+                            Resolve
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void handleUpdateTicket(t.id, 'OPEN')}
+                          >
+                            Reopen
+                          </Button>
+                        )}
                       </div>
                     </div>
-                    <Badge>{t.status}</Badge>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-        )}
-      </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
+        </div>
+      </Stack>
     </PageContainer>
   );
 }

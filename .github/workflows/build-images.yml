@@ -85,6 +85,8 @@ jobs:
           context: .
           file: apps/web/Dockerfile
           push: true
+          build-args: |
+            NEXT_PUBLIC_API_BASE_URL=${{ vars.PROD_API_BASE_URL }}
           tags: |
             ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-web:${{ steps.vars.outputs.sha_full }}
             ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-web:${{ steps.vars.outputs.sha_short }}
@@ -109,6 +111,8 @@ jobs:
           context: .
           file: apps/admin/Dockerfile
           push: true
+          build-args: |
+            NEXT_PUBLIC_API_BASE_URL=${{ vars.PROD_API_BASE_URL }}
           tags: |
             ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-admin:${{ steps.vars.outputs.sha_full }}
             ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-admin:${{ steps.vars.outputs.sha_short }}

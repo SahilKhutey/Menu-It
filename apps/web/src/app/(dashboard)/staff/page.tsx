@@ -43,6 +43,7 @@ export default function StaffManagementPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [lastInviteLink, setLastInviteLink] = useState<string | null>(null);
 
   const loadStaff = useCallback(async () => {
     if (!organizationId) return;
@@ -75,15 +76,22 @@ export default function StaffManagementPage() {
     setSubmitting(true);
     setError(null);
     setMessage(null);
+    setLastInviteLink(null);
     try {
-      await createOrgInvitation(
+      const res = await createOrgInvitation(
         organizationId,
         { email: inviteEmail.trim(), role: inviteRole },
         accessToken || undefined,
       );
+      const token = (res.data as { invitation_token?: string } | undefined)?.invitation_token;
+      if (token && typeof window !== 'undefined') {
+        setLastInviteLink(
+          `${window.location.origin}/accept-invitation?token=${encodeURIComponent(token)}`,
+        );
+      }
       setInviteEmail('');
-      setMessage('Team invitation sent.');
-      notify({ title: 'Invitation sent', variant: 'success' });
+      setMessage('Team invitation created.');
+      notify({ title: 'Invitation created', variant: 'success' });
       await loadStaff();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to send invitation.');
@@ -118,6 +126,12 @@ export default function StaffManagementPage() {
       <Stack gap="lg">
         {error && <Alert variant="destructive">{error}</Alert>}
         {message && <Alert variant="success">{message}</Alert>}
+        {lastInviteLink && (
+          <Alert variant="info">
+            Share this invitation link directly if email delivery is disabled:{' '}
+            <code style={{ wordBreak: 'break-all' }}>{lastInviteLink}</code>
+          </Alert>
+        )}
 
         {isUnauthenticated ? (
           <EmptyState
@@ -228,13 +242,20 @@ export default function StaffManagementPage() {
                             }}
                           >
                             <div>
-                              <div style={{ fontWeight: 600 }}>User {member.user_id}</div>
+                              <div style={{ fontWeight: 600 }}>
+                                {member.user_display_name ||
+                                  member.user_email ||
+                                  `User ${member.user_id}`}
+                              </div>
                               <div
                                 style={{
                                   fontSize: 'var(--text-sm)',
                                   color: 'var(--muted-foreground)',
                                 }}
                               >
+                                {member.user_email && member.user_display_name
+                                  ? `${member.user_email} · `
+                                  : ''}
                                 {member.joined_at
                                   ? `Joined ${new Date(member.joined_at).toLocaleDateString()}`
                                   : 'Organization member'}

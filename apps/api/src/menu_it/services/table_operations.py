@@ -1425,6 +1425,32 @@ class LiveOperationsService(_TableOpsBase):
         for t in tables:
             status_counts[t.operational_status] = status_counts.get(t.operational_status, 0) + 1
 
+        qr_urls_by_table: dict[UUID, str] = {}
+        if tables:
+            qr_res = await self.session.execute(
+                select(TableQRAssignment).where(
+                    TableQRAssignment.organization_id == organization_id,
+                    TableQRAssignment.branch_id == branch_id,
+                    TableQRAssignment.revoked_at.is_(None),
+                )
+            )
+            active_qrs = list(qr_res.scalars().all())
+            if active_qrs:
+                pub_svc = PublishingService(self.session)
+                base = settings.public_web_base_url.rstrip("/")
+                slug_cache: dict[UUID, str] = {}
+                for assignment in active_qrs:
+                    if assignment.restaurant_id not in slug_cache:
+                        slug_cache[
+                            assignment.restaurant_id
+                        ] = await pub_svc._get_effective_public_slug(
+                            organization_id, assignment.restaurant_id
+                        )
+                    slug = slug_cache[assignment.restaurant_id]
+                    qr_urls_by_table[assignment.table_id] = (
+                        f"{base}/r/{slug}/t/{assignment.public_table_token}"
+                    )
+
         return {
             "branch_id": str(branch_id),
             "generated_at": datetime.now(UTC).isoformat(),
@@ -1458,6 +1484,7 @@ class LiveOperationsService(_TableOpsBase):
                     "operational_status": t.operational_status,
                     "is_active": t.is_active,
                     "version": t.version,
+                    "qr_public_url": qr_urls_by_table.get(t.id),
                 }
                 for t in tables
             ],

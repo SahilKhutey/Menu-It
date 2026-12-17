@@ -33,6 +33,8 @@ async def _run_smoke_async(in_process: bool) -> bool:
 
     endpoints = [
         ("/api/v1/health", [200], "API Liveness & Health"),
+        ("/api/v1/health/live", [200], "API Liveness Probe"),
+        ("/api/v1/health/platform", [200], "Platform Component Health"),
         ("/api/v1/database/health", [200, 503], "Database Connectivity Probe"),
         ("/api/v1/system/info", [200], "System Information"),
         ("/api/v1/metrics", [200], "Telemetry Metrics"),

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { DashboardLayout } from '@/components/layout';
 import { OrganizationSwitcher } from '@/components/shell/OrganizationSwitcher';
+import { UnauthNotice } from '@/components/shell/UnauthNotice';
 import { UserMenu } from '@/components/shell/UserMenu';
 
 export default function DashboardRootLayout({
@@ -14,6 +15,7 @@ export default function DashboardRootLayout({
       contextSelector={<OrganizationSwitcher />}
       userMenuSlot={<UserMenu />}
     >
+      <UnauthNotice />
       {children}
     </DashboardLayout>
   );

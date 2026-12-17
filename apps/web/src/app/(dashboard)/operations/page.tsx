@@ -215,7 +215,10 @@ export default function LiveOperationsPage() {
             <CardContent>
               <Stack gap="md">
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {selectedTable.operational_status === 'CLEANING' && (
+                  {(selectedTable.operational_status === 'CLEANING' ||
+                    selectedTable.operational_status === 'OUT_OF_SERVICE' ||
+                    selectedTable.operational_status === 'HELD' ||
+                    selectedTable.operational_status === 'RESERVED') && (
                     <Button
                       onClick={async () => {
                         if (!accessToken || !activeOrganization) return;
@@ -227,7 +230,7 @@ export default function LiveOperationsPage() {
                             selectedTable.id,
                             'AVAILABLE',
                             selectedTable.version,
-                            'Cleaning confirmed',
+                            'Marked available by staff',
                           );
                           await loadSnapshot();
                           setSelectedTable(null);
@@ -266,6 +269,65 @@ export default function LiveOperationsPage() {
                       Hold Table
                     </Button>
                   )}
+                  {selectedTable.operational_status === 'OCCUPIED' && (
+                    <Button
+                      variant="outline"
+                      onClick={async () => {
+                        if (!accessToken || !activeOrganization) return;
+                        setError(null);
+                        try {
+                          await tableOpsApi.changeTableStatus(
+                            accessToken,
+                            activeOrganization.id,
+                            selectedTable.id,
+                            'CLEANING',
+                            selectedTable.version,
+                            'Table marked for cleaning',
+                          );
+                          await loadSnapshot();
+                          setSelectedTable(null);
+                        } catch (err) {
+                          setError(
+                            err instanceof Error ? err.message : 'Unable to mark table cleaning.',
+                          );
+                        }
+                      }}
+                    >
+                      Mark Cleaning
+                    </Button>
+                  )}
+                  {(selectedTable.operational_status === 'AVAILABLE' ||
+                    selectedTable.operational_status === 'HELD' ||
+                    selectedTable.operational_status === 'RESERVED' ||
+                    selectedTable.operational_status === 'CLEANING') && (
+                    <Button
+                      variant="outline"
+                      onClick={async () => {
+                        if (!accessToken || !activeOrganization) return;
+                        setError(null);
+                        try {
+                          await tableOpsApi.changeTableStatus(
+                            accessToken,
+                            activeOrganization.id,
+                            selectedTable.id,
+                            'OUT_OF_SERVICE',
+                            selectedTable.version,
+                            'Marked out of service',
+                          );
+                          await loadSnapshot();
+                          setSelectedTable(null);
+                        } catch (err) {
+                          setError(
+                            err instanceof Error
+                              ? err.message
+                              : 'Unable to mark table out of service.',
+                          );
+                        }
+                      }}
+                    >
+                      Out of Service
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     onClick={async () => {
@@ -277,11 +339,15 @@ export default function LiveOperationsPage() {
                           activeOrganization.id,
                           selectedTable.id,
                         );
+                        setSelectedTable((prev) =>
+                          prev ? { ...prev, qr_public_url: res.data.public_url } : prev,
+                        );
                         notify({
                           title: 'Table QR assigned',
                           description: res.data.public_url,
                           variant: 'success',
                         });
+                        await loadSnapshot();
                       } catch (err) {
                         setError(err instanceof Error ? err.message : 'Unable to assign table QR.');
                       }
@@ -290,6 +356,42 @@ export default function LiveOperationsPage() {
                     Generate / Refresh QR
                   </Button>
                 </div>
+
+                {selectedTable.qr_public_url && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: 10,
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      padding: 10,
+                      border: '1px solid var(--border)',
+                      borderRadius: 8,
+                      fontSize: 13,
+                    }}
+                  >
+                    <span style={{ wordBreak: 'break-all' }}>
+                      <strong>Table QR URL:</strong>{' '}
+                      <a href={selectedTable.qr_public_url} target="_blank" rel="noreferrer">
+                        {selectedTable.qr_public_url}
+                      </a>
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(selectedTable.qr_public_url || '');
+                          notify({ title: 'QR link copied', variant: 'success' });
+                        } catch {
+                          notify({ title: 'Copy failed', variant: 'error' });
+                        }
+                      }}
+                    >
+                      Copy URL
+                    </Button>
+                  </div>
+                )}
 
                 {selectedTable.operational_status === 'AVAILABLE' && (
                   <form

@@ -53,6 +53,8 @@ export interface OrganizationMemberDTO {
   user_id: UUID;
   role: OrganizationRole;
   status: MembershipStatus;
+  user_display_name?: string | null;
+  user_email?: string | null;
   joined_at?: ISO8601String | null;
   created_at: ISO8601String;
   updated_at: ISO8601String;
@@ -64,6 +66,7 @@ export interface OrganizationInvitationDTO {
   email: string;
   role: OrganizationRole;
   status: InvitationStatus;
+  invitation_token?: string;
   expires_at: ISO8601String;
   created_at: ISO8601String;
 }

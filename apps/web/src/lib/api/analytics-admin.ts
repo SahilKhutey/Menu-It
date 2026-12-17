@@ -1,4 +1,4 @@
-import { apiRequest } from '@/services/api-client';
+import { apiBlobRequest, apiRequest } from '@/services/api-client';
 
 const apiClient = {
   async get<T>(path: string): Promise<T> {
@@ -7,6 +7,10 @@ const apiClient = {
   },
   async post<T>(path: string, body: unknown): Promise<T> {
     const res = await apiRequest<T>(path, { method: 'POST', body: JSON.stringify(body) });
+    return res.data as T;
+  },
+  async del<T>(path: string): Promise<T> {
+    const res = await apiRequest<T>(path, { method: 'DELETE' });
     return res.data as T;
   },
 };
@@ -53,6 +57,7 @@ export interface WebhookEndpointDTO {
   name: string;
   target_url: string;
   status: string;
+  signing_secret?: string;
 }
 
 export interface ExportJobDTO {
@@ -72,9 +77,20 @@ export const analyticsAdminApi = {
   listWebhooks: () => apiClient.get<WebhookEndpointDTO[]>('/restaurant/webhooks'),
   createWebhook: (payload: { name: string; target_url: string; events: string[] }) =>
     apiClient.post<WebhookEndpointDTO>('/restaurant/webhooks', payload),
+  deleteWebhook: (endpointId: string) =>
+    apiClient.del<{ deleted: boolean }>(`/restaurant/webhooks/${endpointId}`),
+  testWebhook: (endpointId: string) =>
+    apiClient.post<{
+      id: string;
+      status: string;
+      response_status_code?: number | null;
+      last_error?: string | null;
+    }>(`/restaurant/webhooks/${endpointId}/test`, {}),
   listExports: () => apiClient.get<ExportJobDTO[]>('/restaurant/reports/exports'),
   createExport: (report_type = 'DAILY_SALES', format = 'CSV') =>
     apiClient.post<ExportJobDTO>('/restaurant/reports/exports', { report_type, format }),
+  downloadExportBlob: (exportId: string) =>
+    apiBlobRequest(`/restaurant/reports/exports/${exportId}/download`),
 
   // Platform Admin
   getPlatformOverview: () => apiClient.get<Record<string, number>>('/platform-admin/overview'),

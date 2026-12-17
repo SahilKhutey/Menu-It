@@ -166,6 +166,67 @@ class KitchenStationService(_KitchenBase):
         await self.session.flush()
         return route
 
+    async def update_station(
+        self,
+        *,
+        organization_id: UUID,
+        station_id: UUID,
+        name: str | None = None,
+        station_type: str | None = None,
+        description: str | None = None,
+        is_default: bool | None = None,
+    ) -> KitchenStation:
+        station = await self.session.get(KitchenStation, station_id)
+        if station is None or station.organization_id != organization_id or not station.is_active:
+            raise EntityNotFoundError("Kitchen station not found.")
+        if name is not None and name.strip():
+            station.name = name.strip()
+        if station_type is not None and station_type.strip():
+            station.station_type = station_type.strip()
+        if description is not None:
+            station.description = description
+        if is_default is not None:
+            station.is_default = is_default
+        await self.session.flush()
+        return station
+
+    async def delete_station(self, *, organization_id: UUID, station_id: UUID) -> None:
+        station = await self.session.get(KitchenStation, station_id)
+        if station is None or station.organization_id != organization_id or not station.is_active:
+            raise EntityNotFoundError("Kitchen station not found.")
+        station.is_active = False
+        station.is_default = False
+        await self.session.flush()
+
+    async def list_routes(
+        self, *, organization_id: UUID, station_id: UUID
+    ) -> list[KitchenStationRoute]:
+        station = await self.session.get(KitchenStation, station_id)
+        if station is None or station.organization_id != organization_id or not station.is_active:
+            raise EntityNotFoundError("Kitchen station not found.")
+        res = await self.session.execute(
+            select(KitchenStationRoute)
+            .where(
+                KitchenStationRoute.organization_id == organization_id,
+                KitchenStationRoute.station_id == station_id,
+            )
+            .order_by(KitchenStationRoute.created_at.asc())
+        )
+        return list(res.scalars().all())
+
+    async def delete_route(
+        self, *, organization_id: UUID, station_id: UUID, route_id: UUID
+    ) -> None:
+        route = await self.session.get(KitchenStationRoute, route_id)
+        if (
+            route is None
+            or route.organization_id != organization_id
+            or route.station_id != station_id
+        ):
+            raise EntityNotFoundError("Kitchen station route not found.")
+        await self.session.delete(route)
+        await self.session.flush()
+
     async def resolve_station_for_product(
         self, branch_id: UUID, product_id: UUID
     ) -> tuple[UUID | None, int]:

@@ -28,6 +28,7 @@ from menu_it.domain.base.errors import (
     EntityNotFoundError,
 )
 from menu_it.domain.kitchen.rules import KitchenItemStatus, KitchenTicketStatus
+from menu_it.platform.realtime.broker import branch_event_broker
 from menu_it.services.kitchen import (
     KitchenFulfillmentService,
     KitchenLifecycleService,
@@ -81,6 +82,13 @@ class StationCreateRequest(BaseModel):
     station_type: str = "HOT_KITCHEN"
     description: str | None = None
     is_default: bool = False
+
+
+class StationUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    station_type: str | None = None
+    description: str | None = None
+    is_default: bool | None = None
 
 
 class StationRouteRequest(BaseModel):
@@ -150,9 +158,13 @@ async def stream_kitchen_events(
             tenant.organization_id, branch_id
         )
         yield f"event: snapshot\ndata: {json.dumps(snapshot)}\n\n"
-        while not await request.is_disconnected():
-            await asyncio.sleep(5)
-            yield f"event: heartbeat\ndata: {json.dumps({'branch_id': str(branch_id)})}\n\n"
+        async with branch_event_broker.subscribe("kitchen", branch_id) as queue:
+            while not await request.is_disconnected():
+                try:
+                    msg = await asyncio.wait_for(queue.get(), timeout=5.0)
+                    yield f"event: {msg['event']}\ndata: {json.dumps(msg['data'])}\n\n"
+                except TimeoutError:
+                    yield f"event: heartbeat\ndata: {json.dumps({'branch_id': str(branch_id)})}\n\n"
 
     return StreamingResponse(
         event_stream(),
@@ -179,6 +191,16 @@ async def ingest_accepted_order(
             organization_id=tenant.organization_id, order_id=order_id
         )
         await session.commit()
+        await branch_event_broker.publish(
+            "kitchen",
+            ticket.branch_id,
+            "ticket_ingested",
+            {
+                "ticket_id": str(ticket.id),
+                "ticket_number": ticket.ticket_number,
+                "status": ticket.status,
+            },
+        )
     except Exception as exc:
         _handle_error(exc)
     return success_response(
@@ -220,6 +242,12 @@ async def _transition_ticket_endpoint(
             reason=payload.reason,
         )
         await session.commit()
+        await branch_event_broker.publish(
+            "kitchen",
+            ticket.branch_id,
+            "ticket_updated",
+            {"ticket_id": str(ticket.id), "status": ticket.status, "version": ticket.version},
+        )
     except Exception as exc:
         _handle_error(exc)
     return success_response(
@@ -388,6 +416,12 @@ async def update_ticket_priority(
             reason=payload.reason,
         )
         await session.commit()
+        await branch_event_broker.publish(
+            "kitchen",
+            ticket.branch_id,
+            "ticket_updated",
+            {"ticket_id": str(ticket.id), "status": ticket.status, "version": ticket.version},
+        )
     except Exception as exc:
         _handle_error(exc)
     return success_response(
@@ -455,6 +489,12 @@ async def _transition_item_endpoint(
             reason=payload.reason,
         )
         await session.commit()
+        await branch_event_broker.publish(
+            "kitchen",
+            item.branch_id,
+            "item_updated",
+            {"item_id": str(item.id), "status": item.status, "version": item.version},
+        )
     except Exception as exc:
         _handle_error(exc)
     return success_response(
@@ -599,6 +639,128 @@ async def add_station_route(
         _handle_error(exc)
     return success_response(
         data={"id": str(route.id), "station_id": str(route.station_id)},
+        request_id=get_request_id(request),
+    )
+
+
+@router.patch(
+    "/kitchen/stations/{station_id}",
+    response_model=APIResponse[dict[str, Any]],
+    tags=["Kitchen — Stations"],
+)
+async def update_station(
+    station_id: UUID,
+    payload: StationUpdateRequest,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> dict[str, Any]:
+    _require_permission(tenant, Permission.KITCHEN_STATION_MANAGE)
+    try:
+        st = await KitchenStationService(session).update_station(
+            organization_id=tenant.organization_id,
+            station_id=station_id,
+            **payload.model_dump(exclude_unset=True),
+        )
+        await session.commit()
+    except Exception as exc:
+        _handle_error(exc)
+    return success_response(
+        data={
+            "id": str(st.id),
+            "name": st.name,
+            "code": st.code,
+            "station_type": st.station_type,
+            "is_default": st.is_default,
+        },
+        request_id=get_request_id(request),
+    )
+
+
+@router.delete(
+    "/kitchen/stations/{station_id}",
+    response_model=APIResponse[dict[str, Any]],
+    tags=["Kitchen — Stations"],
+)
+async def delete_station(
+    station_id: UUID,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> dict[str, Any]:
+    _require_permission(tenant, Permission.KITCHEN_STATION_MANAGE)
+    try:
+        await KitchenStationService(session).delete_station(
+            organization_id=tenant.organization_id,
+            station_id=station_id,
+        )
+        await session.commit()
+    except Exception as exc:
+        _handle_error(exc)
+    return success_response(
+        data={"deleted": True, "id": str(station_id)},
+        request_id=get_request_id(request),
+    )
+
+
+@router.get(
+    "/kitchen/stations/{station_id}/routes",
+    response_model=APIResponse[list[dict[str, Any]]],
+    tags=["Kitchen — Stations"],
+)
+async def list_station_routes(
+    station_id: UUID,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> dict[str, Any]:
+    _require_permission(tenant, Permission.KITCHEN_DASHBOARD_READ)
+    try:
+        routes = await KitchenStationService(session).list_routes(
+            organization_id=tenant.organization_id,
+            station_id=station_id,
+        )
+    except Exception as exc:
+        _handle_error(exc)
+    return success_response(
+        data=[
+            {
+                "id": str(r.id),
+                "station_id": str(r.station_id),
+                "product_id": str(r.product_id) if r.product_id else None,
+                "category_id": str(r.category_id) if r.category_id else None,
+                "default_prep_seconds": r.default_prep_seconds,
+            }
+            for r in routes
+        ],
+        request_id=get_request_id(request),
+    )
+
+
+@router.delete(
+    "/kitchen/stations/{station_id}/routes/{route_id}",
+    response_model=APIResponse[dict[str, Any]],
+    tags=["Kitchen — Stations"],
+)
+async def delete_station_route(
+    station_id: UUID,
+    route_id: UUID,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> dict[str, Any]:
+    _require_permission(tenant, Permission.KITCHEN_STATION_MANAGE)
+    try:
+        await KitchenStationService(session).delete_route(
+            organization_id=tenant.organization_id,
+            station_id=station_id,
+            route_id=route_id,
+        )
+        await session.commit()
+    except Exception as exc:
+        _handle_error(exc)
+    return success_response(
+        data={"deleted": True, "id": str(route_id)},
         request_id=get_request_id(request),
     )
 

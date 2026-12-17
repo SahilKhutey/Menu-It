@@ -248,7 +248,37 @@ export function PublicStorefrontClient({
   const [itemNotes, setItemNotes] = useState('');
   const [cart, setCart] = useState<CartSummaryDTO | null>(null);
   const [guestToken, setGuestToken] = useState<string | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'razorpay'>('cash');
   const [cartOpen, setCartOpen] = useState(false);
+
+  const cartStorageKey = `menu-it:cart:${storefront.public_slug}:${storefront.active_branch?.id || storefront.branches?.[0]?.id || 'default'}`;
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = window.sessionStorage.getItem(cartStorageKey);
+      if (!saved) return;
+      const parsed = JSON.parse(saved) as { cart?: CartSummaryDTO; guestToken?: string | null };
+      if (parsed.cart?.id && Array.isArray(parsed.cart.items) && parsed.cart.items.length > 0) {
+        setCart(parsed.cart);
+        if (parsed.guestToken) setGuestToken(parsed.guestToken);
+      }
+    } catch {
+      // Ignore corrupt session storage
+    }
+  }, [cartStorageKey]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (cart && cart.items.length > 0) {
+        window.sessionStorage.setItem(cartStorageKey, JSON.stringify({ cart, guestToken }));
+      } else {
+        window.sessionStorage.removeItem(cartStorageKey);
+      }
+    } catch {
+      // Ignore quota errors
+    }
+  }, [cart, guestToken, cartStorageKey]);
   const availableOrderTypes = useMemo(() => {
     const enabled = new Set((storefront.enabled_services ?? []).map((s) => s.toUpperCase()));
     const modes: Array<'DINE_IN' | 'TAKEAWAY' | 'DELIVERY'> = [];
@@ -538,7 +568,6 @@ export function PublicStorefrontClient({
                   />
                 )}
                 <h1 style={{ fontSize: '2rem', fontWeight: 700, margin: 0 }}>{restaurantTitle}</h1>
-                <Badge variant="outline">{templateId.toUpperCase()}</Badge>
                 {tableNumber && <Badge variant="success">Table {tableNumber}</Badge>}
               </div>
               {(storefront.short_description || storefront.description) && (
@@ -1752,6 +1781,24 @@ export function PublicStorefrontClient({
                     border: '1px solid var(--border)',
                   }}
                 />
+                <label htmlFor="checkout-payment-method" style={{ fontSize: 13, fontWeight: 600 }}>
+                  Payment method
+                </label>
+                <select
+                  id="checkout-payment-method"
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value as 'cash' | 'razorpay')}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    border: '1px solid var(--border)',
+                    background: 'var(--background)',
+                    color: 'var(--foreground)',
+                  }}
+                >
+                  <option value="cash">Pay at restaurant (Cash / Counter)</option>
+                  <option value="razorpay">Pay online (Razorpay)</option>
+                </select>
                 {cartMessage && <Alert variant="destructive">{cartMessage}</Alert>}
                 <button
                   type="button"
@@ -1796,6 +1843,29 @@ export function PublicStorefrontClient({
                             }
                           : {}),
                       });
+                      if (paymentMethod === 'razorpay') {
+                        try {
+                          await fetch(`${apiConfig.baseUrl}/orders/${res.data.order_id}/payments`, {
+                            method: 'POST',
+                            headers: {
+                              'Content-Type': 'application/json',
+                              'Idempotency-Key': crypto.randomUUID(),
+                              ...(guestToken ? { 'X-Guest-Token': guestToken } : {}),
+                              'X-Tracking-Token': res.data.tracking_token,
+                            },
+                            body: JSON.stringify({
+                              method_category: 'ONLINE',
+                              provider: 'razorpay',
+                              return_url: `${window.location.origin}/orders/${res.data.order_id}?token=${encodeURIComponent(res.data.tracking_token)}`,
+                            }),
+                          });
+                        } catch {
+                          // Proceed to tracking page even if online gateway is unavailable
+                        }
+                      }
+                      if (typeof window !== 'undefined') {
+                        window.sessionStorage.removeItem(cartStorageKey);
+                      }
                       window.location.href = `/orders/${res.data.order_id}?token=${encodeURIComponent(res.data.tracking_token)}`;
                     } catch (err) {
                       setCartMessage(

@@ -178,4 +178,17 @@ export const paymentsApi = {
   listSubscriptionInvoices(accessToken: string, organizationId: string) {
     return requestJson<SubscriptionInvoiceDTO[]>('/billing/invoices', accessToken, organizationId);
   },
+
+  confirmSubscriptionInvoicePayment(
+    accessToken: string,
+    organizationId: string,
+    invoiceId: string,
+  ) {
+    return requestJson<{ id: string; invoice_number: string; status: string }>(
+      `/billing/invoices/${invoiceId}/confirm-payment`,
+      accessToken,
+      organizationId,
+      { method: 'POST' },
+    );
+  },
 };

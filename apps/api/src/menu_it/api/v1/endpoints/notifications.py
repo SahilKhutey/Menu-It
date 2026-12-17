@@ -6,11 +6,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from menu_it.api.dependencies.authentication import get_authenticated_principal
 from menu_it.api.dependencies.tenant import get_optional_organization_id
 from menu_it.api.schemas.common import APIResponse, ResponseMeta
 from menu_it.auth.principal import AuthenticatedPrincipal
+from menu_it.database.session import get_db_session
 from menu_it.platform.notifications.application.service import NotificationService
 from menu_it.platform.notifications.dependencies import get_notification_service
 
@@ -80,6 +82,7 @@ async def mark_notification_read(
     notification_id: UUID,
     service: Annotated[NotificationService, Depends(get_notification_service)],
     principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
     x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
 ) -> APIResponse[dict[str, str]]:
     """Mark an in-app notification as read for the authenticated recipient."""
@@ -92,6 +95,7 @@ async def mark_notification_read(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Notification '{notification_id}' not found or already read.",
         )
+    await session.commit()
 
     return APIResponse(
         success=True,

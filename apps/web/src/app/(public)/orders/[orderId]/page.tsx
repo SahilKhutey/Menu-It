@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -17,7 +17,25 @@ import {
 import { PublicLayout } from '@/components/layout';
 import { orderingApi, type OrderTrackingDTO } from '@/services/ordering-api';
 
+const TERMINAL_ORDER_STATUSES = new Set(['COMPLETED', 'CANCELLED', 'REJECTED']);
+
 export default function OrderTrackingPage() {
+  return (
+    <Suspense
+      fallback={
+        <PublicLayout>
+          <Container size="md" style={{ padding: '40px 20px' }}>
+            <p>Loading order tracking...</p>
+          </Container>
+        </PublicLayout>
+      }
+    >
+      <OrderTrackingContent />
+    </Suspense>
+  );
+}
+
+function OrderTrackingContent() {
   const params = useParams<{ orderId: string }>();
   const searchParams = useSearchParams();
   const token = searchParams.get('token') || '';
@@ -41,9 +59,12 @@ export default function OrderTrackingPage() {
 
   useEffect(() => {
     void loadTracking();
-    const timer = setInterval(() => void loadTracking(), 10000);
+    const timer = setInterval(() => {
+      if (tracking && TERMINAL_ORDER_STATUSES.has(tracking.order_status)) return;
+      void loadTracking();
+    }, 10000);
     return () => clearInterval(timer);
-  }, [loadTracking]);
+  }, [loadTracking, tracking]);
 
   return (
     <PublicLayout>
@@ -107,9 +128,14 @@ export default function OrderTrackingPage() {
                       ))}
                     </Stack>
                   </div>
-                  <Link href="/restaurants">
-                    <Button variant="outline">Back to Restaurants</Button>
-                  </Link>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <Link href="/restaurants">
+                      <Button variant="outline">Back to Restaurants</Button>
+                    </Link>
+                    <Link href="/account">
+                      <Button variant="secondary">Claim Order in Account</Button>
+                    </Link>
+                  </div>
                 </Stack>
               </CardContent>
             </Card>

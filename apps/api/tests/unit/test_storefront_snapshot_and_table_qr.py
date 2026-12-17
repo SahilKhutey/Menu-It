@@ -39,7 +39,7 @@ async def test_published_menu_snapshot_includes_variants_and_addons_for_cart_che
         )
     ).scalar_one()
     owner = (
-        await db_session.execute(select(User).where(User.email == "pilot-owner@menu-it.local"))
+        await db_session.execute(select(User).where(User.email == "pilot-owner@menuit.dev"))
     ).scalar_one()
     branch = (
         await db_session.execute(select(Branch).where(Branch.slug == "main-branch"))
@@ -125,7 +125,7 @@ async def test_public_table_qr_resolution_exposes_open_dining_session_for_dine_i
         )
     ).scalar_one()
     owner = (
-        await db_session.execute(select(User).where(User.email == "pilot-owner@menu-it.local"))
+        await db_session.execute(select(User).where(User.email == "pilot-owner@menuit.dev"))
     ).scalar_one()
     restaurant = (
         await db_session.execute(select(Restaurant).where(Restaurant.slug == "pilot-bistro"))

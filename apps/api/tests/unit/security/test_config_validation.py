@@ -36,6 +36,8 @@ def test_validator_passes_on_hardened_settings() -> None:
         cors_origins_raw="https://app.menu-it.com,https://admin.menu-it.com",
         database_url="postgresql+asyncpg://app_user:StrongRandomPass123!@db.prod.internal:5432/menu_it_prod",
         auth_jwt_algorithm="HS256",
+        payment_gateway_mode="disabled",
+        payment_webhook_secret="Strong_Random_Webhook_Secret_2026_Prod!",
     )
     violations = validate_production_config(settings)
     assert violations == []

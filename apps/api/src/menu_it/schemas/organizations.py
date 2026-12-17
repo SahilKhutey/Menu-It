@@ -89,6 +89,8 @@ class OrganizationMemberResponse(BaseModel):
     user_id: UUID
     role: str
     status: str
+    user_display_name: str | None = None
+    user_email: str | None = None
     joined_at: datetime | None = None
     created_at: datetime
     updated_at: datetime

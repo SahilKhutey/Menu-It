@@ -39,6 +39,14 @@ export interface KitchenStationDTO {
   is_default: boolean;
 }
 
+export interface KitchenStationRouteDTO {
+  id: string;
+  station_id: string;
+  product_id?: string | null;
+  category_id?: string | null;
+  default_prep_seconds: number;
+}
+
 async function requestJson<T>(
   path: string,
   accessToken: string,
@@ -159,6 +167,68 @@ export const kitchenApi = {
         method: 'POST',
         body: JSON.stringify(payload),
       },
+    );
+  },
+
+  updateStation(
+    accessToken: string,
+    organizationId: string,
+    stationId: string,
+    payload: { name?: string; station_type?: string; is_default?: boolean },
+  ) {
+    return requestJson<KitchenStationDTO>(
+      `/kitchen/stations/${stationId}`,
+      accessToken,
+      organizationId,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  deleteStation(accessToken: string, organizationId: string, stationId: string) {
+    return requestJson<{ deleted: boolean; id: string }>(
+      `/kitchen/stations/${stationId}`,
+      accessToken,
+      organizationId,
+      { method: 'DELETE' },
+    );
+  },
+
+  listStationRoutes(accessToken: string, organizationId: string, stationId: string) {
+    return requestJson<KitchenStationRouteDTO[]>(
+      `/kitchen/stations/${stationId}/routes`,
+      accessToken,
+      organizationId,
+    );
+  },
+
+  addStationRoute(
+    accessToken: string,
+    organizationId: string,
+    stationId: string,
+    payload: { product_id?: string; category_id?: string; default_prep_seconds?: number },
+  ) {
+    return requestJson<{ id: string; station_id: string }>(
+      `/kitchen/stations/${stationId}/routes`,
+      accessToken,
+      organizationId,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+
+  deleteStationRoute(
+    accessToken: string,
+    organizationId: string,
+    stationId: string,
+    routeId: string,
+  ) {
+    return requestJson<{ deleted: boolean; id: string }>(
+      `/kitchen/stations/${stationId}/routes/${routeId}`,
+      accessToken,
+      organizationId,
+      { method: 'DELETE' },
     );
   },
 };

@@ -81,7 +81,7 @@ services:
       DOCS_ENABLED: "false"
       AUTH_COOKIE_SECURE: "true"
       AUTH_COOKIE_SAMESITE: "lax"
-      FILE_STORAGE_BACKEND: local
+      FILE_STORAGE_BACKEND: ${FILE_STORAGE_BACKEND:-local}
       FILE_STORAGE_ROOT: /app/storage
       LOG_LEVEL: INFO
       LOG_FORMAT: json
@@ -119,7 +119,31 @@ services:
       PYTHONPATH: src
       APP_ENV: ${APP_ENV:-production}
       APP_DEBUG: "false"
-      FILE_STORAGE_BACKEND: local
+      FILE_STORAGE_BACKEND: ${FILE_STORAGE_BACKEND:-local}
+      FILE_STORAGE_ROOT: /app/storage
+      LOG_LEVEL: INFO
+      LOG_FORMAT: json
+    volumes:
+      - menu_it_storage:/app/storage
+    networks:
+      - database
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  outbox-worker:
+    image: ghcr.io/sahilkhutey/menu-it-api:${IMAGE_TAG:?IMAGE_TAG is required}
+    restart: unless-stopped
+    command: ["python", "-m", "menu_it.worker"]
+    env_file:
+      - ${RUNTIME_ENV_FILE:-/opt/menu-it/.env.production}
+    environment:
+      PYTHONPATH: src
+      APP_ENV: ${APP_ENV:-production}
+      APP_DEBUG: "false"
+      FILE_STORAGE_BACKEND: ${FILE_STORAGE_BACKEND:-local}
       FILE_STORAGE_ROOT: /app/storage
       LOG_LEVEL: INFO
       LOG_FORMAT: json

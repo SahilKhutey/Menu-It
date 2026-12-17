@@ -3,8 +3,9 @@ function resolveDefaultApiBaseUrl(): string {
   if (configured) {
     return configured;
   }
-  if (typeof window !== 'undefined' && window.location?.hostname === '127.0.0.1') {
-    return 'http://127.0.0.1:8000/api/v1';
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
+    return `${protocol}//${window.location.hostname}:8000/api/v1`;
   }
   return 'http://localhost:8000/api/v1';
 }

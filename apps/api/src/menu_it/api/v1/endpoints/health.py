@@ -118,33 +118,47 @@ async def platform_health_check(request: Request) -> PlatformHealthResponse:
         except Exception:
             storage_status = "unhealthy"
 
-    # 3. Notification & Jobs Check (verified against DB tables, never hardcoded)
-    notif_status = "operational"
-    jobs_status = "operational"
+    # 3. Notification & Jobs Check (reflect real provider and queue configuration)
+    if settings.notification_email_enabled and settings.notification_email_provider == "smtp":
+        notif_status = "operational" if settings.smtp_host.strip() else "misconfigured"
+    else:
+        notif_status = "console_only"
+
+    jobs_status = "degraded"
     try:
         async with AsyncSessionFactory() as session:
             await session.execute(text("SELECT 1 FROM notifications LIMIT 1"))
             await session.execute(text("SELECT 1 FROM background_jobs LIMIT 1"))
+        jobs_status = "operational" if settings.worker_enabled else "disabled"
     except Exception:
         notif_status = "degraded"
         jobs_status = "degraded"
 
-    # 4. Redis & Cache Check
-    redis_status = "operational"
-    if services and hasattr(services, "cache_service"):
+    # 4. Redis & Cache Check (probe actual backend without swallowing failures)
+    redis_status = "in_memory"
+    if services and services.cache_backend_type == "redis":
         try:
-            await services.cache_service.exists("__health_probe__")
+            backend = services.cache_service.backend
+            client = getattr(backend, "client", None) or getattr(backend, "_client", None)
+            if client is not None and hasattr(client, "ping"):
+                await client.ping()
+                redis_status = "operational"
+            else:
+                await backend.exists("__health_probe__")
+                redis_status = "operational"
         except Exception:
-            redis_status = "degraded"
+            redis_status = "unavailable"
+    elif not settings.cache_enabled:
+        redis_status = "disabled"
 
     overall_status = "healthy"
     if db_status != "healthy":
         overall_status = "unhealthy"
     elif (
         storage_status != "healthy"
-        or redis_status != "operational"
-        or notif_status != "operational"
-        or jobs_status != "operational"
+        or redis_status in {"unavailable", "degraded"}
+        or notif_status in {"misconfigured", "degraded"}
+        or jobs_status == "degraded"
     ):
         overall_status = "degraded"
 

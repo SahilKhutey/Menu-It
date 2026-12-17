@@ -313,7 +313,6 @@ export default function PublishingControlCenterPage() {
                                 activeOrganization.id,
                                 restaurantId,
                                 dom.id,
-                                [dom.verification_token],
                               );
                               await loadData();
                             } catch (err) {

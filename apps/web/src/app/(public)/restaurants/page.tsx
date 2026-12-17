@@ -54,8 +54,8 @@ export default async function PublicRestaurantsPage() {
               title="No Published Restaurants Yet"
               description="Public restaurant storefronts and digital QR menus will appear here once a restaurant publishes its menu."
               action={
-                <Link href="/dashboard/organizations" className="primary-button">
-                  Open Workspace
+                <Link href="/" className="primary-button">
+                  Back to Home
                 </Link>
               }
             />

@@ -37,6 +37,7 @@ def require_permission(
 
     async def _dependency(
         tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+        session: Annotated[AsyncSession, Depends(get_db_session)],
     ) -> TenantContext:
         # Check organization authority
         try:
@@ -52,6 +53,20 @@ def require_permission(
                 return tenant
             except PermissionDeniedError:
                 pass
+
+        # Evaluate custom DB-backed RBAC role assignments
+        from menu_it.authorization.rbac_service import AccessRequest, PermissionService
+
+        allowed = await PermissionService(session).has_permission(
+            AccessRequest(
+                user_id=tenant.user_id,
+                permission=permission.value,
+                organization_id=tenant.organization_id,
+                restaurant_id=tenant.restaurant_id,
+            )
+        )
+        if allowed:
+            return tenant
 
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

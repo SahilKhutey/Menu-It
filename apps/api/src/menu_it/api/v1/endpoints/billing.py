@@ -177,3 +177,46 @@ async def list_subscription_invoices(
         ],
         request_id=get_request_id(request),
     )
+
+
+@router.post(
+    "/billing/invoices/{invoice_id}/confirm-payment",
+    response_model=APIResponse[dict[str, Any]],
+    tags=["SaaS Billing"],
+)
+async def confirm_subscription_invoice_payment(
+    invoice_id: str,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> dict[str, Any]:
+    """Confirm invoice settlement in sandbox mode; production requires admin or gateway webhook."""
+    from uuid import UUID
+
+    from menu_it.core.config import get_settings
+
+    _require_permission(tenant, Permission.BILLING_MANAGE)
+    cfg = get_settings()
+    if cfg.app_env == "production" or cfg.payment_gateway_mode == "live":
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=(
+                "Invoice settlement requires verified payment gateway confirmation "
+                "or platform admin approval."
+            ),
+        )
+    try:
+        inv = await SubscriptionBillingService(session).settle_invoice(
+            UUID(invoice_id), organization_id=tenant.organization_id
+        )
+        await session.commit()
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+    return success_response(
+        data={"id": str(inv.id), "invoice_number": inv.invoice_number, "status": inv.status},
+        request_id=get_request_id(request),
+    )

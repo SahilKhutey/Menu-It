@@ -22,6 +22,11 @@ from menu_it.database.models.organization_membership import (
     OrganizationMembership,
     OrganizationRole,
 )
+from menu_it.database.models.platform import (
+    PlatformMembership,
+    PlatformMembershipStatus,
+    PlatformRole,
+)
 from menu_it.database.models.publishing import RestaurantQRCode
 from menu_it.database.models.restaurant import Restaurant, RestaurantStatus
 from menu_it.database.models.restaurant_configuration import (
@@ -36,8 +41,10 @@ from menu_it.services.restaurant_publication import RestaurantPublicationService
 
 async def seed_mvp(session: AsyncSession, owner_password: str | None = None) -> dict[str, str]:
     """Seed an idempotent pilot organization, restaurant, branch, published menu, and QR code."""
-    owner_email = os.environ.get("MVP_OWNER_EMAIL", "pilot-owner@menu-it.local").lower()
+    owner_email = os.environ.get("MVP_OWNER_EMAIL", "pilot-owner@menuit.dev").lower()
     password = owner_password or os.environ.get("MVP_OWNER_PASSWORD") or "PilotPass123!"
+    admin_email = os.environ.get("MVP_ADMIN_EMAIL", "platform-admin@menuit.dev").lower()
+    admin_password = os.environ.get("MVP_ADMIN_PASSWORD") or "AdminPass123!"
 
     owner = (
         await session.execute(select(User).where(User.normalized_email == owner_email))
@@ -304,9 +311,44 @@ async def seed_mvp(session: AsyncSession, owner_password: str | None = None) -> 
             )
         )
 
+    await session.flush()
+
+    platform_admin = (
+        await session.execute(select(User).where(User.normalized_email == admin_email))
+    ).scalar_one_or_none()
+    if platform_admin is None:
+        platform_admin = User(
+            id=uuid.uuid4(),
+            email=admin_email,
+            normalized_email=admin_email,
+            display_name="Platform Admin",
+            email_verified=True,
+            status=UserStatus.ACTIVE,
+        )
+        session.add(platform_admin)
+        await session.flush()
+        session.add(
+            UserCredential(user_id=platform_admin.id, password_hash=hash_password(admin_password))
+        )
+
+    pm = (
+        await session.execute(
+            select(PlatformMembership).where(PlatformMembership.user_id == platform_admin.id)
+        )
+    ).scalar_one_or_none()
+    if pm is None:
+        session.add(
+            PlatformMembership(
+                user_id=platform_admin.id,
+                role=PlatformRole.PLATFORM_ADMIN,
+                status=PlatformMembershipStatus.ACTIVE,
+            )
+        )
+
     await session.commit()
     return {
         "owner_email": owner.email,
+        "platform_admin_email": platform_admin.email,
         "organization_slug": org.slug,
         "restaurant_slug": restaurant.slug,
         "branch_slug": branch.slug,

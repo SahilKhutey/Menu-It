@@ -90,14 +90,15 @@ export default function FloorEditorPage() {
     if (!accessToken || !activeOrganization || !branchId || !selectedFloorId) return;
     setError(null);
     try {
+      const floorTableCount = tables.filter((t) => t.floor_id === selectedFloorId).length;
       await tableOpsApi.createTable(accessToken, activeOrganization.id, branchId, {
         floor_id: selectedFloorId,
         table_code: tableCode.trim(),
         display_name: displayName.trim() || tableCode.trim(),
         capacity_min: 1,
         capacity_max: Number(capacityMax) || 4,
-        position_x: 60 + (tables.length % 5) * 140,
-        position_y: 60 + Math.floor(tables.length / 5) * 110,
+        position_x: 60 + (floorTableCount % 5) * 140,
+        position_y: 60 + Math.floor(floorTableCount / 5) * 110,
       });
       setTableCode('');
       setDisplayName('');

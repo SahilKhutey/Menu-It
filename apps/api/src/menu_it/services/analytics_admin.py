@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import base64
 import csv
 import hashlib
 import hmac
 import ipaddress
+import json
 import time
 import uuid
 from abc import ABC, abstractmethod
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
-from io import StringIO
+from io import BytesIO, StringIO
 from typing import Any
 from urllib.parse import urlparse
 
+import httpx
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,6 +46,7 @@ from menu_it.database.models.payments import (
     SubscriptionPlan,
 )
 from menu_it.database.models.security_audit import SecurityAuditEventModel
+from menu_it.platform.security.secrets import decrypt_credentials, encrypt_credentials
 
 _SENSITIVE_FIELDS = {"password", "secret", "token", "api_key", "signing_secret", "authorization"}
 
@@ -180,6 +184,69 @@ class SandboxAccountingAdapter(IntegrationAdapter):
         return None
 
 
+class HttpWebhookIntegrationAdapter(IntegrationAdapter):
+    """Real SSRF-checked HTTPS/HTTP webhook integration adapter backed by httpx."""
+
+    def __init__(self, context: dict[str, Any] | None = None) -> None:
+        self.context = context or {}
+
+    async def connect(
+        self, configuration: dict[str, Any], credentials: dict[str, str]
+    ) -> dict[str, Any]:
+        endpoint_url = str(configuration.get("endpoint_url") or "")
+        if not endpoint_url:
+            raise AnalyticsAdminError(
+                "Missing endpoint_url in integration configuration.",
+                code="INVALID_CONFIGURATION",
+            )
+        validated = validate_webhook_target_url(endpoint_url)
+        return {
+            "status": "CONNECTED",
+            "external_account_id": urlparse(validated).hostname or validated[:64],
+        }
+
+    async def test_connection(self) -> bool:
+        endpoint_url = str(self.context.get("endpoint_url") or "")
+        if not endpoint_url:
+            return False
+        validated = validate_webhook_target_url(endpoint_url)
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            resp = await client.head(validated)
+            return resp.status_code < 500
+
+    async def execute(
+        self, operation: str, payload: dict[str, Any], idempotency_key: str
+    ) -> dict[str, Any]:
+        endpoint_url = str(self.context.get("endpoint_url") or "")
+        if not endpoint_url:
+            raise AnalyticsAdminError(
+                "Integration endpoint_url not configured.", code="CONFIG_ERROR"
+            )
+        validated = validate_webhook_target_url(endpoint_url)
+        api_key = str(self.context.get("api_key") or "")
+        headers = {
+            "Content-Type": "application/json",
+            "Idempotency-Key": idempotency_key,
+        }
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                validated,
+                json={
+                    "operation": operation,
+                    "payload": payload,
+                    "idempotency_key": idempotency_key,
+                },
+                headers=headers,
+            )
+            resp.raise_for_status()
+            return {"operation": operation, "status": "SYNCED", "http_status": resp.status_code}
+
+    async def disconnect(self) -> None:
+        return None
+
+
 class AdapterRegistry:
     """Allowlisted provider adapter registry (never imports arbitrary client paths)."""
 
@@ -200,10 +267,14 @@ class AdapterRegistry:
                 f"Unsupported integration provider adapter: {key}",
                 code="UNSUPPORTED_ADAPTER",
             )
-        return factory()
+        try:
+            return factory(context=context)  # type: ignore[call-arg]
+        except TypeError:
+            return factory()
 
 
 DEFAULT_ADAPTER_REGISTRY = AdapterRegistry()
+DEFAULT_ADAPTER_REGISTRY.register("http_webhook", HttpWebhookIntegrationAdapter)
 DEFAULT_ADAPTER_REGISTRY.register("sandbox_accounting", SandboxAccountingAdapter)
 DEFAULT_ADAPTER_REGISTRY.register("sandbox_crm", SandboxAccountingAdapter)
 DEFAULT_ADAPTER_REGISTRY.register("sandbox_pos", SandboxAccountingAdapter)
@@ -281,8 +352,22 @@ class RestaurantAnalyticsService:
 
         refund_stmt = select(Refund).where(
             Refund.organization_id == organization_id,
-            Refund.status == "SUCCEEDED",
+            Refund.status.in_(["SUCCEEDED", "succeeded"]),
         )
+        if branch_ids:
+            order_ids = [o.id for o in orders]
+            if not order_ids:
+                refund_stmt = refund_stmt.where(Refund.order_id.in_([]))
+            else:
+                refund_stmt = refund_stmt.where(Refund.order_id.in_(order_ids))
+        if start_date:
+            refund_stmt = refund_stmt.where(
+                Refund.created_at >= datetime.combine(start_date, datetime.min.time(), tzinfo=UTC)
+            )
+        if end_date:
+            refund_stmt = refund_stmt.where(
+                Refund.created_at <= datetime.combine(end_date, datetime.max.time(), tzinfo=UTC)
+            )
         refunds = list((await self.session.execute(refund_stmt)).scalars().all())
         for r in refunds:
             bucket = by_currency[r.currency_code]
@@ -315,7 +400,7 @@ class RestaurantAnalyticsService:
                 await self.session.execute(
                     select(PaymentTransaction).where(
                         PaymentTransaction.organization_id == organization_id,
-                        PaymentTransaction.status == "SUCCEEDED",
+                        PaymentTransaction.status.in_(["succeeded", "SUCCEEDED"]),
                     )
                 )
             )
@@ -327,7 +412,7 @@ class RestaurantAnalyticsService:
                 await self.session.execute(
                     select(CashCollection).where(
                         CashCollection.organization_id == organization_id,
-                        CashCollection.status == "COLLECTED",
+                        CashCollection.status.in_(["CONFIRMED", "COLLECTED"]),
                     )
                 )
             )
@@ -579,7 +664,7 @@ class IntegrationAndWebhookService:
             connection_name=connection_name,
             connection_status="CONNECTED",
             external_account_id=res.get("external_account_id"),
-            credential_reference=f"vault://tenants/{organization_id}/integrations/{uuid.uuid4().hex}",
+            credential_reference=encrypt_credentials(credentials),
             configuration=configuration or {},
             connected_at=datetime.now(UTC),
         )
@@ -610,8 +695,14 @@ class IntegrationAndWebhookService:
         if not conn or conn.organization_id != organization_id:
             raise AnalyticsAdminError("Integration connection not found.", code="CONN_NOT_FOUND")
         provider = await self.session.get(IntegrationProvider, conn.provider_id)
-        adapter = DEFAULT_ADAPTER_REGISTRY.create(provider.adapter_key if provider else "")
+        creds = decrypt_credentials(conn.credential_reference or "")
+        adapter_ctx = {**(conn.configuration or {}), **creds}
+        adapter = DEFAULT_ADAPTER_REGISTRY.create(
+            provider.adapter_key if provider else "", context=adapter_ctx
+        )
+        started = time.perf_counter()
         out = await adapter.execute(operation, payload or {}, idempotency_key)
+        duration_ms = max(0, int((time.perf_counter() - started) * 1000))
         job = IntegrationSyncJob(
             tenant_integration_id=conn.id,
             organization_id=organization_id,
@@ -629,7 +720,7 @@ class IntegrationAndWebhookService:
                 external_reference=conn.external_account_id,
                 request_summary=f"op={operation}",
                 response_summary=f"status={out.get('status')}",
-                duration_ms=12,
+                duration_ms=duration_ms,
             )
         )
         conn.last_sync_at = datetime.now(UTC)
@@ -661,15 +752,108 @@ class IntegrationAndWebhookService:
         await self.session.refresh(ep)
         return ep
 
+    async def dispatch_webhook_event(
+        self,
+        *,
+        organization_id: uuid.UUID,
+        endpoint: WebhookEndpoint,
+        event_type: str,
+        payload: dict[str, Any],
+    ) -> WebhookDelivery:
+        """Sign and send an outbound webhook POST with SSRF protection."""
+        validated_url = validate_webhook_target_url(endpoint.target_url)
+        body_bytes = json.dumps(
+            {
+                "event_type": event_type,
+                "organization_id": str(organization_id),
+                "occurred_at": datetime.now(UTC).isoformat(),
+                "data": payload,
+            },
+            sort_keys=True,
+        ).encode("utf-8")
+        secret = endpoint.signing_secret_reference or ""
+        sig = hmac.new(secret.encode("utf-8"), body_bytes, hashlib.sha256).hexdigest()
+
+        delivery = WebhookDelivery(
+            endpoint_id=endpoint.id,
+            organization_id=organization_id,
+            event_type=event_type,
+            status="PENDING",
+            attempt_number=1,
+            scheduled_at=datetime.now(UTC),
+        )
+        self.session.add(delivery)
+        await self.session.flush()
+
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    validated_url,
+                    content=body_bytes,
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-MenuIt-Event": event_type,
+                        "X-MenuIt-Delivery": str(delivery.id),
+                        "X-MenuIt-Signature": f"sha256={sig}",
+                    },
+                )
+            delivery.response_status_code = resp.status_code
+            delivery.status = "SUCCEEDED" if 200 <= resp.status_code < 300 else "FAILED"
+            if delivery.status == "FAILED":
+                delivery.last_error = f"HTTP {resp.status_code}: {resp.text[:200]}"
+            delivery.delivered_at = datetime.now(UTC)
+        except Exception as exc:
+            delivery.status = "FAILED"
+            delivery.last_error = str(exc)[:300]
+
+        await self.session.commit()
+        await self.session.refresh(delivery)
+        return delivery
+
     async def replay_webhook_delivery(
         self, *, organization_id: uuid.UUID, delivery_id: uuid.UUID
     ) -> WebhookDelivery:
         delivery = await self.session.get(WebhookDelivery, delivery_id)
         if not delivery or delivery.organization_id != organization_id:
             raise AnalyticsAdminError("Webhook delivery not found.", code="DELIVERY_NOT_FOUND")
-        delivery.status = "PENDING"
+        endpoint = await self.session.get(WebhookEndpoint, delivery.endpoint_id)
+        if endpoint is None:
+            raise AnalyticsAdminError("Webhook endpoint not found.", code="ENDPOINT_NOT_FOUND")
         delivery.attempt_number += 1
         delivery.scheduled_at = datetime.now(UTC)
+        validated_url = validate_webhook_target_url(endpoint.target_url)
+        body_bytes = json.dumps(
+            {
+                "event_type": delivery.event_type,
+                "organization_id": str(organization_id),
+                "replayed": True,
+                "delivery_id": str(delivery.id),
+            },
+            sort_keys=True,
+        ).encode("utf-8")
+        secret = endpoint.signing_secret_reference or ""
+        sig = hmac.new(secret.encode("utf-8"), body_bytes, hashlib.sha256).hexdigest()
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    validated_url,
+                    content=body_bytes,
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-MenuIt-Event": delivery.event_type,
+                        "X-MenuIt-Delivery": str(delivery.id),
+                        "X-MenuIt-Signature": f"sha256={sig}",
+                    },
+                )
+            delivery.response_status_code = resp.status_code
+            delivery.status = "SUCCEEDED" if 200 <= resp.status_code < 300 else "FAILED"
+            delivery.delivered_at = datetime.now(UTC)
+            delivery.last_error = (
+                None if delivery.status == "SUCCEEDED" else f"HTTP {resp.status_code}"
+            )
+        except Exception as exc:
+            delivery.status = "FAILED"
+            delivery.last_error = str(exc)[:300]
         await self.session.commit()
         await self.session.refresh(delivery)
         return delivery
@@ -682,44 +866,98 @@ class IntegrationAndWebhookService:
         report_type: str = "DAILY_SALES",
         fmt: str = "CSV",
     ) -> ReportExportJob:
+        norm_fmt = fmt.upper()
+        if norm_fmt not in {"CSV", "XLSX", "PDF"}:
+            norm_fmt = "CSV"
+
         orders = list(
             (
                 await self.session.execute(
                     select(Order)
                     .where(Order.organization_id == organization_id)
                     .order_by(Order.submitted_at.desc())
-                    .limit(500)
+                    .limit(10000)
                 )
             )
             .scalars()
             .all()
         )
-        buf = StringIO()
-        writer = csv.writer(buf)
-        writer.writerow(
-            ["Order Number", "Order Type", "Status", "Currency", "Gross Total Minor", "Customer"]
-        )
-        for o in orders:
-            writer.writerow(
-                [
-                    sanitize_csv_cell(o.order_number),
-                    sanitize_csv_cell(o.order_type),
-                    sanitize_csv_cell(o.order_status),
-                    sanitize_csv_cell(o.currency_code),
-                    o.grand_total_minor,
-                    sanitize_csv_cell(o.customer_name or "Guest"),
-                ]
-            )
-        csv_text = buf.getvalue()
+        headers = [
+            "Order Number",
+            "Order Type",
+            "Status",
+            "Currency",
+            "Gross Total Minor",
+            "Customer",
+        ]
+        rows = [
+            [
+                sanitize_csv_cell(o.order_number),
+                sanitize_csv_cell(o.order_type),
+                sanitize_csv_cell(o.order_status),
+                sanitize_csv_cell(o.currency_code),
+                o.grand_total_minor,
+                sanitize_csv_cell(o.customer_name or "Guest"),
+            ]
+            for o in orders
+        ]
+
+        if norm_fmt == "XLSX":
+            from openpyxl import Workbook
+
+            wb = Workbook()
+            ws = wb.active
+            ws.title = report_type[:31]
+            ws.append(headers)
+            for row in rows:
+                ws.append(row)
+            out = BytesIO()
+            wb.save(out)
+            raw_bytes = out.getvalue()
+            content_text = "b64:" + base64.b64encode(raw_bytes).decode("ascii")
+            file_size = len(raw_bytes)
+        elif norm_fmt == "PDF":
+            from reportlab.lib.pagesizes import letter
+            from reportlab.pdfgen import canvas
+
+            out = BytesIO()
+            pdf = canvas.Canvas(out, pagesize=letter)
+            y = 760
+            pdf.setFont("Helvetica-Bold", 12)
+            pdf.drawString(40, y, f"Menu-It Sales Report: {report_type}")
+            y -= 24
+            pdf.setFont("Helvetica", 9)
+            pdf.drawString(40, y, " | ".join(headers))
+            y -= 16
+            for row in rows:
+                if y < 48:
+                    pdf.showPage()
+                    pdf.setFont("Helvetica", 9)
+                    y = 760
+                pdf.drawString(40, y, " | ".join(str(c) for c in row)[:115])
+                y -= 14
+            pdf.save()
+            raw_bytes = out.getvalue()
+            content_text = "b64:" + base64.b64encode(raw_bytes).decode("ascii")
+            file_size = len(raw_bytes)
+        else:
+            buf = StringIO()
+            writer = csv.writer(buf)
+            writer.writerow(headers)
+            for row in rows:
+                writer.writerow(row)
+            content_text = buf.getvalue()
+            file_size = len(content_text.encode("utf-8"))
+
         job = ReportExportJob(
             organization_id=organization_id,
             requested_by=requested_by,
             report_type=report_type,
-            format=fmt.upper(),
+            format=norm_fmt,
             status="COMPLETED",
-            file_reference=f"exports/{organization_id}/{uuid.uuid4().hex}.{fmt.lower()}",
-            content_text=csv_text,
-            file_size_bytes=len(csv_text.encode("utf-8")),
+            file_reference=f"exports/{organization_id}/{uuid.uuid4().hex}.{norm_fmt.lower()}",
+            content_text=content_text,
+            file_size_bytes=file_size,
             row_count=len(orders),
             expires_at=datetime.now(UTC) + timedelta(hours=24),
             completed_at=datetime.now(UTC),

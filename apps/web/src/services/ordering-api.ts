@@ -38,10 +38,43 @@ export interface OrderDTO {
   subtotal_minor: number;
   tax_minor: number;
   grand_total_minor: number;
+  table_id?: string | null;
   customer_name?: string | null;
   customer_notes?: string | null;
   submitted_at: string;
   version: number;
+}
+
+export interface OrderDetailDTO extends OrderDTO {
+  customer_phone?: string | null;
+  customer_email?: string | null;
+  table_code?: string | null;
+  items: Array<{
+    id: string;
+    product_name: string;
+    quantity: number;
+    final_unit_price_minor: number;
+    line_subtotal_minor: number;
+    tax_amount_minor: number;
+    notes?: string | null;
+    customizations: Array<{
+      id: string;
+      customization_type: string;
+      option_name: string;
+      quantity: number;
+      total_price_minor: number;
+    }>;
+  }>;
+  delivery_address?: {
+    recipient_name: string;
+    recipient_phone: string;
+    address_line_1: string;
+    address_line_2?: string | null;
+    locality?: string | null;
+    city: string;
+    postal_code?: string | null;
+    country_code: string;
+  } | null;
 }
 
 export interface OrderTrackingDTO {
@@ -163,6 +196,15 @@ export const orderingApi = {
 
   listRestaurantOrders(accessToken: string, organizationId: string, branchId: string) {
     return fetchJson<OrderDTO[]>(`/restaurant/orders?branch_id=${encodeURIComponent(branchId)}`, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'X-Organization-Id': organizationId,
+      },
+    });
+  },
+
+  getRestaurantOrderDetail(accessToken: string, organizationId: string, orderId: string) {
+    return fetchJson<OrderDetailDTO>(`/restaurant/orders/${orderId}`, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'X-Organization-Id': organizationId,

@@ -41,6 +41,7 @@ export interface DiningTableDTO {
   operational_status: TableOperationalStatus;
   is_active: boolean;
   version: number;
+  qr_public_url?: string | null;
 }
 
 export interface ReservationDTO {
@@ -329,6 +330,15 @@ export const tableOpsApi = {
   cancelReservation(accessToken: string, organizationId: string, reservationId: string) {
     return requestJson<ReservationDTO>(
       `/table-operations/reservations/${reservationId}/cancel`,
+      accessToken,
+      organizationId,
+      { method: 'POST' },
+    );
+  },
+
+  markReservationNoShow(accessToken: string, organizationId: string, reservationId: string) {
+    return requestJson<ReservationDTO>(
+      `/table-operations/reservations/${reservationId}/no-show`,
       accessToken,
       organizationId,
       { method: 'POST' },

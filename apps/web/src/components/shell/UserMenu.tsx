@@ -27,7 +27,17 @@ export function UserMenu() {
   };
 
   return (
-    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+      <Link
+        href="/account"
+        style={{
+          fontSize: 'var(--text-sm)',
+          color: 'var(--muted-foreground)',
+          textDecoration: 'none',
+        }}
+      >
+        Account
+      </Link>
       <Link
         href="/settings/profile"
         style={{

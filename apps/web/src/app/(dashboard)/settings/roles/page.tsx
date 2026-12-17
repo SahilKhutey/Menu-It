@@ -10,6 +10,9 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Checkbox,
+  Dialog,
+  DialogFooter,
   Input,
   Select,
   Stack,
@@ -18,7 +21,12 @@ import { SettingsLayout } from '@/components/layout';
 import { useActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/providers/ToastProvider';
-import { roleService, type RoleDTO, type RoleScope } from '@/services/role.service';
+import {
+  roleService,
+  type PermissionCatalogDTO,
+  type RoleDTO,
+  type RoleScope,
+} from '@/services/role.service';
 
 export default function RolesManagementPage() {
   const { accessToken } = useAuth();
@@ -34,6 +42,28 @@ export default function RolesManagementPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<RoleDTO | null>(null);
+  const [permRole, setPermRole] = useState<RoleDTO | null>(null);
+  const [catalog, setCatalog] = useState<PermissionCatalogDTO[]>([]);
+  const [selectedPerms, setSelectedPerms] = useState<string[]>([]);
+  const [savingPerms, setSavingPerms] = useState(false);
+
+  const openPermissionsEditor = async (role: RoleDTO) => {
+    if (!accessToken || !organizationId.trim()) return;
+    setError(null);
+    setPermRole(role);
+    try {
+      const [catRes, rolePermRes] = await Promise.all([
+        roleService.listPermissions(accessToken, organizationId.trim()),
+        roleService.getRolePermissions(accessToken, organizationId.trim(), role.id),
+      ]);
+      setCatalog(catRes.data ?? []);
+      setSelectedPerms(rolePermRes.data ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load role permissions.');
+      setPermRole(null);
+    }
+  };
 
   useEffect(() => {
     if (!organizationId && activeOrganization?.id) {
@@ -226,9 +256,25 @@ export default function RolesManagementPage() {
                         Scope: {role.scope_type}
                       </p>
                     </div>
-                    <Badge variant={role.is_system ? 'primary' : 'outline'}>
-                      {role.is_system ? 'System' : 'Custom'}
-                    </Badge>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <Badge variant={role.is_system ? 'primary' : 'outline'}>
+                        {role.is_system ? 'System' : 'Custom'}
+                      </Badge>
+                      {!role.is_system && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void openPermissionsEditor(role)}
+                          >
+                            Permissions
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => setDeleteTarget(role)}>
+                            Delete
+                          </Button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 ))}
               </Stack>
@@ -236,6 +282,101 @@ export default function RolesManagementPage() {
           </CardContent>
         </Card>
       </Stack>
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete custom role?"
+        description={
+          deleteTarget
+            ? `Permanently delete "${deleteTarget.name}" (${deleteTarget.slug})?`
+            : undefined
+        }
+      >
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={async () => {
+              const target = deleteTarget;
+              setDeleteTarget(null);
+              if (!target || !accessToken || !organizationId.trim()) return;
+              setError(null);
+              try {
+                await roleService.deleteRole(accessToken, organizationId.trim(), target.id);
+                notify({ title: `Deleted role ${target.name}`, variant: 'info' });
+                await loadRoles();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Unable to delete role.');
+              }
+            }}
+          >
+            Delete Role
+          </Button>
+        </DialogFooter>
+      </Dialog>
+      <Dialog
+        open={Boolean(permRole)}
+        onClose={() => setPermRole(null)}
+        title={permRole ? `Permissions — ${permRole.name}` : 'Permissions'}
+        description="Toggle permissions granted to members assigned this custom role."
+      >
+        <Stack gap="sm">
+          <div style={{ maxHeight: 320, overflowY: 'auto', display: 'grid', gap: 8 }}>
+            {catalog.map((perm) => {
+              const checked = selectedPerms.includes(perm.name);
+              return (
+                <Checkbox
+                  key={perm.id}
+                  label={`${perm.name}${perm.description ? ` — ${perm.description}` : ''}`}
+                  checked={checked}
+                  onChange={(e) => {
+                    const isChecked = e.target.checked;
+                    setSelectedPerms((prev) =>
+                      isChecked ? [...prev, perm.name] : prev.filter((p) => p !== perm.name),
+                    );
+                  }}
+                />
+              );
+            })}
+            {catalog.length === 0 && (
+              <p style={{ margin: 0, color: 'var(--muted-foreground)', fontSize: 13 }}>
+                No permission definitions found.
+              </p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPermRole(null)}>
+              Cancel
+            </Button>
+            <Button
+              loading={savingPerms}
+              onClick={async () => {
+                if (!permRole || !accessToken || !organizationId.trim()) return;
+                setSavingPerms(true);
+                setError(null);
+                try {
+                  await roleService.setRolePermissions(
+                    accessToken,
+                    organizationId.trim(),
+                    permRole.id,
+                    selectedPerms,
+                  );
+                  notify({ title: `Saved permissions for ${permRole.name}`, variant: 'success' });
+                  setPermRole(null);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Unable to save permissions.');
+                } finally {
+                  setSavingPerms(false);
+                }
+              }}
+            >
+              Save Permissions
+            </Button>
+          </DialogFooter>
+        </Stack>
+      </Dialog>
     </SettingsLayout>
   );
 }

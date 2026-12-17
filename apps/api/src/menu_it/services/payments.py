@@ -58,11 +58,26 @@ from menu_it.domain.payments.rules import (
     validate_ledger_balance,
     validate_payment_transition,
 )
+from menu_it.infrastructure.payments.razorpay_live import RazorpayLiveAdapter
 
 
 def get_payment_provider(provider_name: str) -> PaymentProvider:
     clean = provider_name.strip().lower()
     if clean == "razorpay":
+        if settings.payment_gateway_mode == "disabled":
+            raise BusinessRuleViolationError("Online payment gateway is currently disabled.")
+        if settings.payment_gateway_mode == "live":
+            if not settings.razorpay_key_id or not settings.razorpay_key_secret:
+                raise BusinessRuleViolationError(
+                    "Razorpay live credentials are not configured on this server."
+                )
+            return RazorpayLiveAdapter(
+                key_id=settings.razorpay_key_id,
+                key_secret=settings.razorpay_key_secret,
+                webhook_secret=settings.payment_webhook_secret,
+            )
+        if settings.app_env == "production":
+            raise BusinessRuleViolationError("Sandbox payment adapter is forbidden in production.")
         return RazorpaySandboxAdapter(webhook_secret=settings.payment_webhook_secret)
     if clean == "cash":
         return CashAdapter()

@@ -10,6 +10,8 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Dialog,
+  DialogFooter,
   EmptyState,
   Input,
   Select,
@@ -31,6 +33,7 @@ export default function ReservationsPage() {
   const [guestName, setGuestName] = useState('');
   const [partySize, setPartySize] = useState('4');
   const [reservationAt, setReservationAt] = useState('');
+  const [confirmCancel, setConfirmCancel] = useState<ReservationDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -204,53 +207,63 @@ export default function ReservationsPage() {
                         </Button>
                       )}
                       {r.status === 'CONFIRMED' && (
-                        <Button
-                          variant="outline"
-                          aria-label={`Check in reservation for ${r.guest_name}`}
-                          onClick={async () => {
-                            if (!accessToken || !activeOrganization) return;
-                            setError(null);
-                            try {
-                              await tableOpsApi.checkInReservation(
-                                accessToken,
-                                activeOrganization.id,
-                                r.id,
-                              );
-                              await loadReservations();
-                            } catch (err) {
-                              setError(
-                                err instanceof Error
-                                  ? err.message
-                                  : 'Unable to check in reservation.',
-                              );
-                            }
-                          }}
-                        >
-                          Check In
-                        </Button>
+                        <>
+                          <Button
+                            variant="outline"
+                            aria-label={`Check in reservation for ${r.guest_name}`}
+                            onClick={async () => {
+                              if (!accessToken || !activeOrganization) return;
+                              setError(null);
+                              try {
+                                await tableOpsApi.checkInReservation(
+                                  accessToken,
+                                  activeOrganization.id,
+                                  r.id,
+                                );
+                                await loadReservations();
+                              } catch (err) {
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Unable to check in reservation.',
+                                );
+                              }
+                            }}
+                          >
+                            Check In
+                          </Button>
+                          <Button
+                            variant="outline"
+                            aria-label={`Mark no-show for ${r.guest_name}`}
+                            onClick={async () => {
+                              if (!accessToken || !activeOrganization) return;
+                              setError(null);
+                              try {
+                                await tableOpsApi.markReservationNoShow(
+                                  accessToken,
+                                  activeOrganization.id,
+                                  r.id,
+                                );
+                                notify({ title: 'Marked as no-show', variant: 'info' });
+                                await loadReservations();
+                              } catch (err) {
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Unable to mark reservation as no-show.',
+                                );
+                              }
+                            }}
+                          >
+                            No-Show
+                          </Button>
+                        </>
                       )}
                       {(r.status === 'PENDING' || r.status === 'CONFIRMED') && (
                         <Button
                           variant="outline"
                           aria-label={`Cancel reservation for ${r.guest_name}`}
-                          onClick={async () => {
-                            if (!accessToken || !activeOrganization) return;
-                            setError(null);
-                            try {
-                              await tableOpsApi.cancelReservation(
-                                accessToken,
-                                activeOrganization.id,
-                                r.id,
-                              );
-                              await loadReservations();
-                            } catch (err) {
-                              setError(
-                                err instanceof Error
-                                  ? err.message
-                                  : 'Unable to cancel reservation.',
-                              );
-                            }
-                          }}
+                          onClick={() => setConfirmCancel(r)}
                         >
                           Cancel
                         </Button>
@@ -263,6 +276,36 @@ export default function ReservationsPage() {
           </Stack>
         )}
       </Stack>
+      <Dialog
+        open={Boolean(confirmCancel)}
+        onClose={() => setConfirmCancel(null)}
+        title={confirmCancel ? `Cancel reservation for ${confirmCancel.guest_name}?` : 'Cancel?'}
+        description="This releases the booking and marks it as cancelled."
+      >
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setConfirmCancel(null)}>
+            Keep Booking
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={async () => {
+              const target = confirmCancel;
+              setConfirmCancel(null);
+              if (!target || !accessToken || !activeOrganization) return;
+              setError(null);
+              try {
+                await tableOpsApi.cancelReservation(accessToken, activeOrganization.id, target.id);
+                notify({ title: 'Reservation cancelled', variant: 'info' });
+                await loadReservations();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Unable to cancel reservation.');
+              }
+            }}
+          >
+            Cancel Booking
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </PageContainer>
   );
 }

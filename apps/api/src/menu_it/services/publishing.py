@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+import dns.resolver
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -71,6 +74,28 @@ async def invalidate_restaurant_storefront(
         organization_id, restaurant_id
     )
     await invalidate_public_storefront_cache(cache, slug)
+
+
+def _lookup_dns_txt_records(fqdn: str, timeout: float = 5.0) -> list[str]:
+    """Perform a real DNS TXT lookup for domain ownership verification."""
+    resolver = dns.resolver.Resolver()
+    resolver.lifetime = timeout
+    resolver.timeout = timeout
+    try:
+        answers = resolver.resolve(fqdn, "TXT")
+    except (
+        dns.resolver.NXDOMAIN,
+        dns.resolver.NoAnswer,
+        dns.resolver.NoNameservers,
+        dns.resolver.Timeout,
+        dns.exception.DNSException,
+    ):
+        return []
+    records: list[str] = []
+    for rdata in answers:
+        chunks = [part.decode("utf-8", errors="ignore") for part in getattr(rdata, "strings", ())]
+        records.append("".join(chunks) if chunks else str(rdata).strip('"'))
+    return records
 
 
 class PublishingService:
@@ -713,6 +738,7 @@ class PublishingService:
         restaurant_id: UUID,
         domain_id: UUID,
         txt_records: list[str] | None = None,
+        dns_resolver: Callable[[str], list[str]] | None = None,
     ) -> RestaurantCustomDomain:
         res = await self.session.execute(
             select(RestaurantCustomDomain).where(
@@ -727,9 +753,17 @@ class PublishingService:
 
         now = datetime.now(UTC)
         record.last_checked_at = now
-        matched = False
         if txt_records is not None:
-            matched = any(record.verification_token in item for item in txt_records)
+            resolved_records = txt_records
+        elif dns_resolver is not None:
+            resolved_records = dns_resolver(f"_menu-it-verify.{record.domain}")
+        else:
+            resolved_records = await asyncio.to_thread(
+                _lookup_dns_txt_records,
+                f"_menu-it-verify.{record.domain}",
+                settings.dns_verification_timeout_seconds,
+            )
+        matched = any(record.verification_token in item for item in resolved_records)
 
         if matched:
             record.status = CustomDomainStatus.ACTIVE.value

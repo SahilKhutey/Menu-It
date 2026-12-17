@@ -1,6 +1,7 @@
 """File management REST API endpoints (FCD-09 WP-02)."""
 
 import io
+import logging
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -49,6 +50,7 @@ router = APIRouter(
     tags=["Files"],
 )
 
+logger = logging.getLogger(__name__)
 _IMAGE_VARIANT_SIZES: dict[str, tuple[int, int]] = {
     "display": (1200, 1200),
     "thumb": (360, 360),
@@ -129,7 +131,8 @@ def _render_image_variant(raw_bytes: bytes, mime_type: str, variant: str) -> tup
                 image = image.convert("RGB")
             image.save(out, format="JPEG", quality=85, optimize=True)
             return out.getvalue(), "image/jpeg"
-    except Exception:
+    except Exception as exc:
+        logger.warning("Image variant '%s' rendering failed: %s", variant, exc)
         return raw_bytes, mime_type
 
 
@@ -238,7 +241,25 @@ async def get_file_content(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
 
     raw_bytes = stream.read()
-    body_bytes, media_type = _render_image_variant(raw_bytes, metadata.mime_type, variant)
+    body_bytes, media_type = raw_bytes, metadata.mime_type
+    if variant in _IMAGE_VARIANT_SIZES and metadata.mime_type.startswith("image/"):
+        variant_key = f".variants/{metadata.id}_{variant}_{metadata.checksum_sha256[:12]}"
+        try:
+            if await service.storage.exists(key=variant_key):
+                cached_stream = await service.storage.open(key=variant_key)
+                body_bytes = cached_stream.read()
+            else:
+                body_bytes, media_type = _render_image_variant(
+                    raw_bytes, metadata.mime_type, variant
+                )
+                await service.storage.put(
+                    key=variant_key,
+                    content=io.BytesIO(body_bytes),
+                    content_type=media_type,
+                )
+        except Exception as exc:
+            logger.warning("Variant cache fallback for %s: %s", variant_key, exc)
+            body_bytes, media_type = _render_image_variant(raw_bytes, metadata.mime_type, variant)
     cache_control = (
         "public, max-age=86400"
         if metadata.visibility == FileVisibility.PUBLIC

@@ -290,6 +290,50 @@ export const restaurantConfigApi = {
       buildOptions(ctx),
     ),
 
+  listScheduleExceptions: (restaurantId: string, ctx?: RestaurantConfigRequestContext) =>
+    apiRequest<
+      Array<{
+        id: string;
+        exception_date: string;
+        exception_type: string;
+        reason?: string | null;
+        intervals?: Array<{ opens_at: string; closes_at: string; closes_next_day?: boolean }>;
+      }>
+    >(`/restaurants/${restaurantId}/schedule-exceptions`, buildOptions(ctx)),
+
+  upsertScheduleException: (
+    restaurantId: string,
+    payload: {
+      exception_date: string;
+      exception_type: 'closed' | 'special_hours';
+      reason?: string | null;
+      intervals?: Array<{ opens_at: string; closes_at: string; closes_next_day?: boolean }>;
+    },
+    ctx?: RestaurantConfigRequestContext,
+  ) =>
+    apiRequest<{
+      id: string;
+      exception_date: string;
+      exception_type: string;
+      reason?: string | null;
+    }>(
+      `/restaurants/${restaurantId}/schedule-exceptions`,
+      buildOptions(ctx, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    ),
+
+  deleteScheduleException: (
+    restaurantId: string,
+    exceptionId: string,
+    ctx?: RestaurantConfigRequestContext,
+  ) =>
+    apiRequest<void>(
+      `/restaurants/${restaurantId}/schedule-exceptions/${exceptionId}`,
+      buildOptions(ctx, { method: 'DELETE' }),
+    ),
+
   updateOperations: (
     restaurantId: string,
     payload: Omit<OperationalSettingsDTO, 'id' | 'revision'>,

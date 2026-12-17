@@ -16,7 +16,13 @@ from menu_it.api.exceptions.responses import success_response
 from menu_it.api.schemas.common import APIResponse
 from menu_it.authorization.permissions import Permission
 from menu_it.authorization.policies import ORGANIZATION_ROLE_PERMISSIONS
-from menu_it.database.models.ordering import Order
+from menu_it.database.models.ordering import (
+    Order,
+    OrderDeliveryAddress,
+    OrderItem,
+    OrderItemCustomization,
+)
+from menu_it.database.models.table_operations import DiningTable
 from menu_it.database.session import get_db_session
 from menu_it.domain.base.errors import (
     BusinessRuleViolationError,
@@ -664,4 +670,72 @@ async def get_restaurant_order_detail(
     order = res.scalar_one_or_none()
     if order is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found.")
-    return success_response(data=_ser_order(order), request_id=get_request_id(request))
+    data = _ser_order(order)
+    data["customer_phone"] = order.customer_phone
+    data["customer_email"] = order.customer_email
+    data["table_code"] = None
+    if order.table_id is not None:
+        tbl = await session.get(DiningTable, order.table_id)
+        if tbl is not None and tbl.organization_id == tenant.organization_id:
+            data["table_code"] = tbl.table_code
+
+    items_res = await session.execute(
+        select(OrderItem)
+        .where(OrderItem.order_id == order.id, OrderItem.organization_id == tenant.organization_id)
+        .order_by(OrderItem.created_at.asc())
+    )
+    items = list(items_res.scalars().all())
+    item_ids = [it.id for it in items]
+    customizations_by_item: dict[UUID, list[dict[str, Any]]] = {}
+    if item_ids:
+        cust_res = await session.execute(
+            select(OrderItemCustomization).where(
+                OrderItemCustomization.order_item_id.in_(item_ids),
+                OrderItemCustomization.organization_id == tenant.organization_id,
+            )
+        )
+        for c in cust_res.scalars().all():
+            customizations_by_item.setdefault(c.order_item_id, []).append(
+                {
+                    "id": str(c.id),
+                    "customization_type": c.customization_type,
+                    "option_name": c.option_name,
+                    "quantity": c.quantity,
+                    "total_price_minor": c.total_price_minor,
+                }
+            )
+    data["items"] = [
+        {
+            "id": str(it.id),
+            "product_name": it.product_name,
+            "quantity": it.quantity,
+            "final_unit_price_minor": it.final_unit_price_minor,
+            "line_subtotal_minor": it.line_subtotal_minor,
+            "tax_amount_minor": it.tax_amount_minor,
+            "notes": it.notes,
+            "customizations": customizations_by_item.get(it.id, []),
+        }
+        for it in items
+    ]
+    addr_res = await session.execute(
+        select(OrderDeliveryAddress).where(
+            OrderDeliveryAddress.order_id == order.id,
+            OrderDeliveryAddress.organization_id == tenant.organization_id,
+        )
+    )
+    addr = addr_res.scalar_one_or_none()
+    data["delivery_address"] = (
+        {
+            "recipient_name": addr.recipient_name,
+            "recipient_phone": addr.recipient_phone,
+            "address_line_1": addr.address_line_1,
+            "address_line_2": addr.address_line_2,
+            "locality": addr.locality,
+            "city": addr.city,
+            "postal_code": addr.postal_code,
+            "country_code": addr.country_code,
+        }
+        if addr is not None
+        else None
+    )
+    return success_response(data=data, request_id=get_request_id(request))

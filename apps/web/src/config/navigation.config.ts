@@ -167,8 +167,18 @@ export function filterNavigationItems(
   );
 }
 
+const EXACT_MATCH_HREFS = new Set([
+  '/',
+  '/dashboard',
+  '/publishing',
+  '/kitchen',
+  '/operations',
+  '/settings',
+  '/settings/profile',
+]);
+
 export function isRouteActive(pathname: string, href: string): boolean {
-  if (href === '/' || href === '/dashboard') {
+  if (EXACT_MATCH_HREFS.has(href)) {
     return pathname === href;
   }
   return pathname === href || pathname.startsWith(`${href}/`);

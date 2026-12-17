@@ -2,7 +2,17 @@
 
 import { useEffect, useState, type FormEvent, use } from 'react';
 import Link from 'next/link';
-import { Alert, Button, Card, CardContent, CardHeader, CardTitle, Input, Stack } from '@menu-it/ui';
+import {
+  Alert,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Input,
+  Select,
+  Stack,
+} from '@menu-it/ui';
 import { PageContainer } from '@/components/shell';
 import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useOptionalAuth } from '@/hooks/useAuth';
@@ -21,6 +31,8 @@ export default function RestaurantOperationsSettingsPage(props: {
   const [minNotice, setMinNotice] = useState('0');
   const [maxAdvance, setMaxAdvance] = useState('7');
   const [maxConcurrent, setMaxConcurrent] = useState('');
+  const [autoAcceptOrders, setAutoAcceptOrders] = useState(false);
+  const [holidayBehavior, setHolidayBehavior] = useState('follow_exceptions');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -42,6 +54,8 @@ export default function RestaurantOperationsSettingsPage(props: {
         setMinNotice(String(d.minimum_notice_minutes));
         setMaxAdvance(String(d.maximum_advance_days));
         setMaxConcurrent(d.max_concurrent_orders ? String(d.max_concurrent_orders) : '');
+        setAutoAcceptOrders(Boolean(d.auto_accept_orders));
+        setHolidayBehavior(d.holiday_behavior || 'follow_exceptions');
       })
       .catch((err) =>
         setError(err instanceof Error ? err.message : 'Unable to load operational settings.'),
@@ -62,8 +76,8 @@ export default function RestaurantOperationsSettingsPage(props: {
           minimum_notice_minutes: Number(minNotice) || 0,
           maximum_advance_days: Number(maxAdvance) || 0,
           max_concurrent_orders: maxConcurrent ? Number(maxConcurrent) : null,
-          auto_accept_orders: false,
-          holiday_behavior: 'follow_exceptions',
+          auto_accept_orders: autoAcceptOrders,
+          holiday_behavior: holidayBehavior,
         },
         reqCtx,
       );
@@ -123,6 +137,24 @@ export default function RestaurantOperationsSettingsPage(props: {
                   type="number"
                   value={maxConcurrent}
                   onChange={(e) => setMaxConcurrent(e.target.value)}
+                />
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+                  <input
+                    type="checkbox"
+                    checked={autoAcceptOrders}
+                    onChange={(e) => setAutoAcceptOrders(e.target.checked)}
+                  />
+                  Automatically accept incoming orders
+                </label>
+                <Select
+                  label="Holiday Behavior"
+                  value={holidayBehavior}
+                  onChange={(e) => setHolidayBehavior(e.target.value)}
+                  options={[
+                    { value: 'follow_exceptions', label: 'Follow Holiday Exceptions' },
+                    { value: 'always_closed', label: 'Closed on Public Holidays' },
+                    { value: 'normal_hours', label: 'Follow Normal Weekly Hours' },
+                  ]}
                 />
                 <div>
                   <Button type="submit" loading={saving} disabled={isPending}>

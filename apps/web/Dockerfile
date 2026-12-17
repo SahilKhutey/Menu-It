@@ -9,6 +9,9 @@ COPY packages/ ./packages/
 COPY apps/web/ ./apps/web/
 COPY apps/admin/package.json ./apps/admin/package.json
 
+ARG NEXT_PUBLIC_API_BASE_URL=""
+ENV NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
+
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @menu-it/web build
 

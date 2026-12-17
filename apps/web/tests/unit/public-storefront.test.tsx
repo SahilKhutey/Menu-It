@@ -46,6 +46,7 @@ const storefrontFixture: PublicStorefrontData = {
 describe('PublicStorefrontClient MVP & Accessibility', () => {
   afterEach(() => {
     cleanup();
+    window.sessionStorage.clear();
     vi.restoreAllMocks();
   });
 
@@ -348,7 +349,7 @@ describe('PublicStorefrontClient MVP & Accessibility', () => {
     expect(screen.getByAltText('Plated Truffle Hummus').getAttribute('src')).toContain(
       '/api/v1/files/dish-1/content?variant=thumb',
     );
-    expect(screen.getByText('EDITORIAL')).toBeTruthy();
+    expect(screen.queryByText('EDITORIAL')).toBeNull();
     expect(screen.getAllByText('VEGAN').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('Chickpea puree with sesame tahini')).toBeTruthy();
 

@@ -299,7 +299,13 @@ export default function RestaurantBranchOverridesPage() {
               is_closed: d.isClosed,
               intervals: d.isClosed
                 ? []
-                : [{ opens_at: toApiTime(d.opensAt), closes_at: toApiTime(d.closesAt) }],
+                : [
+                    {
+                      opens_at: toApiTime(d.opensAt),
+                      closes_at: toApiTime(d.closesAt),
+                      closes_next_day: d.closesAt <= d.opensAt,
+                    },
+                  ],
             };
           }),
           reqCtx,

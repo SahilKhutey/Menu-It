@@ -192,21 +192,3 @@ async def update_current_user_profile(
         data=UserResponse.model_validate(user),
         meta=_meta(x_request_id),
     )
-
-
-def _build_extended_profile(user: User, profile: UserProfile | None) -> ExtendedUserProfileResponse:
-    return ExtendedUserProfileResponse(
-        user_id=user.id,
-        email=user.email,
-        display_name=user.display_name,
-        email_verified=user.email_verified,
-        status=user.status,
-        first_name=profile.first_name if profile else None,
-        last_name=profile.last_name if profile else None,
-        phone_number=profile.phone_number if profile else None,
-        avatar_url=profile.avatar_url if profile else None,
-        timezone=profile.timezone if profile else "UTC",
-        locale=profile.locale if profile else "en-US",
-        created_at=user.created_at,
-        updated_at=profile.updated_at if profile else user.updated_at,
-    )

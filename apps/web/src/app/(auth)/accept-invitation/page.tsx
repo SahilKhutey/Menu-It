@@ -9,11 +9,16 @@ import { acceptInvitation } from '@/services/org-api';
 
 function AcceptInvitationForm() {
   const searchParams = useSearchParams();
-  const { accessToken } = useAuth();
+  const { accessToken, status } = useAuth();
   const [token, setToken] = useState(searchParams.get('token') ?? '');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const returnPath = token.trim()
+    ? `/accept-invitation?token=${encodeURIComponent(token.trim())}`
+    : '/accept-invitation';
+  const loginHref = `/login?next=${encodeURIComponent(returnPath)}`;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -41,9 +46,11 @@ function AcceptInvitationForm() {
           </p>
         </div>
 
-        {!accessToken && (
+        {status !== 'loading' && !accessToken && (
           <Alert variant="info">
-            Please <Link href="/login">sign in</Link> first to accept an organization invitation.
+            Please <Link href={loginHref}>sign in</Link> or{' '}
+            <Link href="/register">create an account</Link> first to accept this organization
+            invitation.
           </Alert>
         )}
         {error && <Alert variant="destructive">{error}</Alert>}

@@ -10,13 +10,20 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from menu_it.api.dependencies.authentication import get_optional_principal
 from menu_it.api.dependencies.request_context import get_request_id
 from menu_it.api.dependencies.tenant import TenantContext, get_tenant_context_from_request
 from menu_it.api.exceptions.responses import success_response
 from menu_it.api.schemas.common import APIResponse
+from menu_it.auth.principal import AuthenticatedPrincipal
 from menu_it.authorization.permissions import Permission
 from menu_it.authorization.policies import ORGANIZATION_ROLE_PERMISSIONS
 from menu_it.core.config import settings
+from menu_it.database.models.ordering import Order
+from menu_it.database.models.organization_membership import (
+    MembershipStatus,
+    OrganizationMembership,
+)
 from menu_it.database.models.payments import (
     Invoice,
     LedgerTransaction,
@@ -31,6 +38,7 @@ from menu_it.domain.base.errors import (
     ConcurrencyConflictError,
     EntityNotFoundError,
 )
+from menu_it.domain.ordering.rules import hash_token
 from menu_it.services.payments import (
     FinanceAndInvoiceService,
     PaymentService,
@@ -104,6 +112,50 @@ class ReconciliationRunRequest(BaseModel):
 # ------------------------------------------------------------------
 
 
+async def _authorize_order_payment_access(
+    session: AsyncSession,
+    order: Order,
+    principal: AuthenticatedPrincipal | None,
+    guest_token: str | None,
+    tracking_token: str | None,
+) -> None:
+    if (
+        guest_token
+        and order.guest_session_hash
+        and order.guest_session_hash == hash_token(guest_token)
+    ):
+        return
+    if (
+        tracking_token
+        and order.tracking_token_hash
+        and order.tracking_token_hash == hash_token(tracking_token)
+    ):
+        return
+    if principal is not None:
+        if order.customer_id and order.customer_id == principal.user_id:
+            return
+        membership = (
+            await session.execute(
+                select(OrganizationMembership.id).where(
+                    OrganizationMembership.organization_id == order.organization_id,
+                    OrganizationMembership.user_id == principal.user_id,
+                    OrganizationMembership.status == MembershipStatus.ACTIVE,
+                )
+            )
+        ).scalar_one_or_none()
+        if membership is not None:
+            return
+    if principal is None and not guest_token and not tracking_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication, X-Guest-Token, or X-Tracking-Token is required.",
+        )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Access denied for this order payment.",
+    )
+
+
 @router.post(
     "/orders/{order_id}/payments",
     response_model=APIResponse[dict[str, Any]],
@@ -116,7 +168,16 @@ async def initiate_order_payment(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
     idempotency_key: str = Header(..., alias="Idempotency-Key"),
+    principal: Annotated[AuthenticatedPrincipal | None, Depends(get_optional_principal)] = None,
+    x_guest_token: Annotated[str | None, Header(alias="X-Guest-Token")] = None,
+    x_tracking_token: Annotated[str | None, Header(alias="X-Tracking-Token")] = None,
 ) -> dict[str, Any]:
+    order = await session.get(Order, order_id)
+    if order is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found.")
+    await _authorize_order_payment_access(
+        session, order, principal, x_guest_token, x_tracking_token
+    )
     try:
         data = await PaymentService(session).initiate_payment(
             order_id=order_id,
@@ -140,10 +201,18 @@ async def get_payment_status(
     payment_id: UUID,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    principal: Annotated[AuthenticatedPrincipal | None, Depends(get_optional_principal)] = None,
+    x_guest_token: Annotated[str | None, Header(alias="X-Guest-Token")] = None,
+    x_tracking_token: Annotated[str | None, Header(alias="X-Tracking-Token")] = None,
 ) -> dict[str, Any]:
     intent = await session.get(PaymentIntent, payment_id)
     if intent is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment not found.")
+    order = await session.get(Order, intent.order_id)
+    if order is not None:
+        await _authorize_order_payment_access(
+            session, order, principal, x_guest_token, x_tracking_token
+        )
     return success_response(
         data={
             "payment_id": str(intent.id),
@@ -167,10 +236,18 @@ async def verify_payment_with_provider(
     payment_id: UUID,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    principal: Annotated[AuthenticatedPrincipal | None, Depends(get_optional_principal)] = None,
+    x_guest_token: Annotated[str | None, Header(alias="X-Guest-Token")] = None,
+    x_tracking_token: Annotated[str | None, Header(alias="X-Tracking-Token")] = None,
 ) -> dict[str, Any]:
     intent = await session.get(PaymentIntent, payment_id)
     if intent is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment not found.")
+    order = await session.get(Order, intent.order_id)
+    if order is not None:
+        await _authorize_order_payment_access(
+            session, order, principal, x_guest_token, x_tracking_token
+        )
     provider = get_payment_provider(intent.provider)
     res = await provider.fetch_payment(intent.provider_order_id or str(intent.id))
     if res.status == "succeeded" and intent.status in {"created", "pending"}:

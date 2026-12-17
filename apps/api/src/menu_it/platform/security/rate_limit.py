@@ -113,6 +113,7 @@ class RedisRateLimiter:
         self.redis = redis_client
         self.prefix = prefix
         self.fallback = fallback_limiter or InMemoryRateLimiter()
+        self._backoff_until: float = 0.0
 
     async def check_rate_limit(
         self,
@@ -124,7 +125,7 @@ class RedisRateLimiter:
         now = time.time()
         cutoff = now - window_seconds
 
-        if self.redis is None:
+        if self.redis is None or time.monotonic() < self._backoff_until:
             return await self.fallback.check_rate_limit(key, limit, window_seconds)
 
         try:
@@ -170,8 +171,9 @@ class RedisRateLimiter:
             )
 
         except Exception as exc:
+            self._backoff_until = time.monotonic() + 30.0
             logger.warning(
-                "Redis rate limiting failed; degrading to in-memory fallback: %s",
+                "Redis rate limiting unavailable; using in-memory fallback for 30s: %s",
                 exc,
             )
             return await self.fallback.check_rate_limit(key, limit, window_seconds)

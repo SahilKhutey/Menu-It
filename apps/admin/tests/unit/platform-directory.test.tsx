@@ -27,6 +27,7 @@ describe('PlatformDirectoryClient', () => {
       error: null,
       meta: { request_id: 'r1', timestamp: '2026-01-01T00:00:00Z' },
     });
+    vi.spyOn(platformAdminApi, 'getOverview').mockResolvedValue({ total_tenants: 1 });
     vi.spyOn(platformAdminApi, 'listTenants').mockResolvedValue([
       {
         id: 'org-1',

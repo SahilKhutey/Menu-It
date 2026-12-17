@@ -84,6 +84,36 @@ class SecurityConfigValidator:
         if settings.auth_jwt_algorithm.lower() == "none":
             violations.append("AUTH_JWT_ALGORITHM cannot be 'none'.")
 
+        # 7. Payment gateway production safety
+        if settings.payment_gateway_mode == "sandbox":
+            violations.append(
+                "PAYMENT_GATEWAY_MODE cannot be 'sandbox' in production; use 'live' or 'disabled'."
+            )
+        if settings.payment_gateway_mode == "live" and (
+            not settings.razorpay_key_id or not settings.razorpay_key_secret
+        ):
+            violations.append(
+                "RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are required "
+                "when PAYMENT_GATEWAY_MODE='live'."
+            )
+        webhook_secret = (settings.payment_webhook_secret or "").lower()
+        if "change_in_prod" in webhook_secret or len(webhook_secret) < 16:
+            violations.append(
+                "PAYMENT_WEBHOOK_SECRET must be replaced with a strong random secret in production."
+            )
+
+        # 8. Storage & email backend completeness
+        if settings.file_storage_backend == "s3" and not settings.file_storage_s3_bucket.strip():
+            violations.append("FILE_STORAGE_S3_BUCKET is required when FILE_STORAGE_BACKEND='s3'.")
+        if (
+            settings.notification_email_enabled
+            and settings.notification_email_provider == "smtp"
+            and not settings.smtp_host.strip()
+        ):
+            violations.append(
+                "SMTP_HOST is required when NOTIFICATION_EMAIL_PROVIDER='smtp' is enabled."
+            )
+
         return violations
 
 

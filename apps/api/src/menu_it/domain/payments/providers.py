@@ -1,4 +1,4 @@
-"""Provider-neutral PaymentProvider protocol and adapters (Razorpay sandbox & Cash)."""
+"""Provider-neutral PaymentProvider protocol and pure-domain sandbox/cash adapters."""
 
 from __future__ import annotations
 
@@ -64,11 +64,12 @@ class RazorpaySandboxAdapter:
         )
 
     async def fetch_payment(self, provider_payment_id: str) -> ProviderPaymentResult:
+        """Sandbox payments stay pending until a signed webhook or staff capture confirms them."""
         return ProviderPaymentResult(
             provider_payment_id=provider_payment_id,
             provider_order_id=None,
             checkout_url=None,
-            status="succeeded",
+            status="pending",
             raw_reference=provider_payment_id,
         )
 

@@ -11,6 +11,7 @@ import {
   CardTitle,
   Checkbox,
   Input,
+  Select,
   Stack,
 } from '@menu-it/ui';
 import { PageContainer } from '@/components/shell';
@@ -54,6 +55,14 @@ export default function RestaurantHoursSettingsPage(props: {
   const { notify } = useToast();
 
   const [schedule, setSchedule] = useState<Record<number, DayScheduleState>>(makeDefaultSchedule);
+  const [exceptions, setExceptions] = useState<
+    Array<{ id: string; exception_date: string; exception_type: string; reason?: string | null }>
+  >([]);
+  const [excDate, setExcDate] = useState('');
+  const [excType, setExcType] = useState<'closed' | 'special_hours'>('closed');
+  const [excReason, setExcReason] = useState('');
+  const [excOpen, setExcOpen] = useState('10:00');
+  const [excClose, setExcClose] = useState('18:00');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -83,6 +92,10 @@ export default function RestaurantHoursSettingsPage(props: {
       .catch((err) =>
         setError(err instanceof Error ? err.message : 'Unable to load weekly schedule.'),
       );
+    restaurantConfigApi
+      .listScheduleExceptions(params.restaurantId, reqCtx)
+      .then((res) => setExceptions(res.data ?? []))
+      .catch(() => {});
   }, [params.restaurantId, auth?.status, auth?.accessToken, orgCtx?.activeOrganization?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = async () => {
@@ -208,6 +221,142 @@ export default function RestaurantHoursSettingsPage(props: {
                   Save Weekly Hours
                 </Button>
               </div>
+            </Stack>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Holiday &amp; Special Hour Exceptions</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Stack gap="md">
+              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                <Input
+                  label="Date"
+                  type="date"
+                  value={excDate}
+                  onChange={(e) => setExcDate(e.target.value)}
+                />
+                <Select
+                  label="Type"
+                  value={excType}
+                  onChange={(e) => setExcType(e.target.value as 'closed' | 'special_hours')}
+                  options={[
+                    { value: 'closed', label: 'Closed all day' },
+                    { value: 'special_hours', label: 'Special hours' },
+                  ]}
+                />
+                {excType === 'special_hours' && (
+                  <>
+                    <Input
+                      label="Opens"
+                      type="time"
+                      value={excOpen}
+                      onChange={(e) => setExcOpen(e.target.value)}
+                    />
+                    <Input
+                      label="Closes"
+                      type="time"
+                      value={excClose}
+                      onChange={(e) => setExcClose(e.target.value)}
+                    />
+                  </>
+                )}
+                <Input
+                  label="Reason (optional)"
+                  placeholder="Diwali, maintenance..."
+                  value={excReason}
+                  onChange={(e) => setExcReason(e.target.value)}
+                />
+                <Button
+                  disabled={!excDate || isPending}
+                  onClick={async () => {
+                    if (!excDate) return;
+                    setError(null);
+                    try {
+                      await restaurantConfigApi.upsertScheduleException(
+                        params.restaurantId,
+                        {
+                          exception_date: excDate,
+                          exception_type: excType,
+                          reason: excReason.trim() || null,
+                          intervals:
+                            excType === 'special_hours'
+                              ? [
+                                  {
+                                    opens_at: toApiTime(excOpen),
+                                    closes_at: toApiTime(excClose),
+                                    closes_next_day: excClose <= excOpen,
+                                  },
+                                ]
+                              : [],
+                        },
+                        reqCtx,
+                      );
+                      const refreshed = await restaurantConfigApi.listScheduleExceptions(
+                        params.restaurantId,
+                        reqCtx,
+                      );
+                      setExceptions(refreshed.data ?? []);
+                      setExcDate('');
+                      setExcReason('');
+                      notify({ title: 'Holiday exception saved', variant: 'success' });
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Unable to save exception.');
+                    }
+                  }}
+                >
+                  Save Exception
+                </Button>
+              </div>
+              {exceptions.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>
+                  No holiday or special-hour exceptions configured.
+                </p>
+              ) : (
+                <Stack gap="xs">
+                  {exceptions.map((ex) => (
+                    <div
+                      key={ex.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '8px 0',
+                        borderBottom: '1px solid var(--border)',
+                        gap: 10,
+                      }}
+                    >
+                      <span>
+                        <strong>{ex.exception_date}</strong> · {ex.exception_type}
+                        {ex.reason ? ` — ${ex.reason}` : ''}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={async () => {
+                          try {
+                            await restaurantConfigApi.deleteScheduleException(
+                              params.restaurantId,
+                              ex.id,
+                              reqCtx,
+                            );
+                            setExceptions((prev) => prev.filter((item) => item.id !== ex.id));
+                            notify({ title: 'Exception removed', variant: 'info' });
+                          } catch (err) {
+                            setError(
+                              err instanceof Error ? err.message : 'Unable to delete exception.',
+                            );
+                          }
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  ))}
+                </Stack>
+              )}
             </Stack>
           </CardContent>
         </Card>

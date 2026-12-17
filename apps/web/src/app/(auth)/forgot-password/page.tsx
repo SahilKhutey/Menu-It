@@ -56,6 +56,9 @@ export default function ForgotPasswordPage() {
           Send recovery link
         </Button>
         <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--muted-foreground)' }}>
+          Already have a reset token? <Link href="/reset-password">Enter token</Link>
+        </p>
+        <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--muted-foreground)' }}>
           Remembered your password? <Link href="/login">Back to sign in</Link>
         </p>
       </Stack>

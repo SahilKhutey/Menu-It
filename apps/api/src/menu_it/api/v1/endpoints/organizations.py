@@ -22,11 +22,13 @@ from menu_it.auth.principal import AuthenticatedPrincipal
 from menu_it.authorization.dependencies import require_permission
 from menu_it.authorization.permissions import Permission
 from menu_it.authorization.policies import ORGANIZATION_ROLE_PERMISSIONS
+from menu_it.core.config import get_settings
 from menu_it.database.models.organization_membership import MembershipStatus, OrganizationRole
 from menu_it.database.models.user import User
 from menu_it.database.session import get_db_session
 from menu_it.domain.base.errors import DomainError, EntityNotFoundError
 from menu_it.exceptions.domain import ResourceConflictError
+from menu_it.platform.notifications.infrastructure.email_adapter import build_email_provider
 from menu_it.schemas.common import APIResponse, ResponseMetadata
 from menu_it.schemas.organizations import (
     InvitationAcceptRequest,
@@ -378,8 +380,21 @@ async def list_organization_members(
     """List memberships for the organization."""
     svc = MembershipAndInvitationService(session)
     members = await svc.list_members(tenant.organization_id)
+    user_ids = [m.user_id for m in members]
+    users_by_id: dict[UUID, User] = {}
+    if user_ids:
+        u_rows = (await session.execute(select(User).where(User.id.in_(user_ids)))).scalars().all()
+        users_by_id = {u.id: u for u in u_rows}
+    data = []
+    for m in members:
+        dto = OrganizationMemberResponse.model_validate(m)
+        u = users_by_id.get(m.user_id)
+        if u is not None:
+            dto.user_display_name = u.display_name
+            dto.user_email = u.email
+        data.append(dto)
     return success_response(
-        data=[OrganizationMemberResponse.model_validate(m) for m in members],
+        data=data,
         request_id=get_request_id(request),
     )
 
@@ -534,6 +549,22 @@ async def create_invitation(
 
     inv_dto = InvitationResponse.model_validate(inv).model_dump(mode="json")
     inv_dto["invitation_token"] = raw_token
+    if raw_token:
+        settings = get_settings()
+        invite_url = (
+            f"{settings.public_web_base_url.rstrip('/')}/accept-invitation?token={raw_token}"
+        )
+        with contextlib.suppress(Exception):
+            await build_email_provider(settings).send_email(
+                recipient=payload.email,
+                subject="You've been invited to join an organization on Menu-It",
+                html_body=(
+                    "<p>Accept your Menu-It invitation: "
+                    f'<a href="{invite_url}">{invite_url}</a></p>'
+                ),
+                text_body=f"Accept your Menu-It invitation: {invite_url}",
+                idempotency_key=f"org-invite-{inv.id}",
+            )
     return success_response(
         data=inv_dto,
         request_id=get_request_id(request),

@@ -31,6 +31,9 @@ export default function HomePage() {
             <Link href="/restaurants" className="primary-button">
               Explore restaurants
             </Link>
+            <Link href="/register" className="secondary-button">
+              Get started
+            </Link>
             <Link href="/about" className="secondary-button">
               Learn more
             </Link>

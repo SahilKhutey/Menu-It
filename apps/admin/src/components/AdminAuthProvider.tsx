@@ -52,6 +52,14 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     if (!tok) {
       throw new Error('Authentication did not return an access token.');
     }
+    try {
+      await platformAdminApi.getOverview(tok);
+    } catch {
+      await platformAdminApi.logout(tok).catch(() => {});
+      setAccessToken(null);
+      setStatus('unauthenticated');
+      throw new Error('Platform administrator privileges are required to access this console.');
+    }
     setAccessToken(tok);
     setStatus('authenticated');
   }, []);

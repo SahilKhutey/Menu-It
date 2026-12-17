@@ -22,6 +22,7 @@ import { useOptionalAuth } from '@/hooks/useAuth';
 export default function PlatformAdminPage() {
   const auth = useOptionalAuth();
   const [overview, setOverview] = useState<Record<string, number> | null>(null);
+  const [subscriptions, setSubscriptions] = useState<Record<string, unknown> | null>(null);
   const [tenants, setTenants] = useState<Array<Record<string, unknown>>>([]);
   const [incidents, setIncidents] = useState<Array<Record<string, unknown>>>([]);
   const [auditEvents, setAuditEvents] = useState<Array<Record<string, unknown>>>([]);
@@ -31,11 +32,12 @@ export default function PlatformAdminPage() {
   const [busyTenantId, setBusyTenantId] = useState<string | null>(null);
 
   const loadPlatformData = useCallback(async () => {
-    const [ov, tn, inc, aud] = await Promise.allSettled([
+    const [ov, tn, inc, aud, subs] = await Promise.allSettled([
       analyticsAdminApi.getPlatformOverview(),
       analyticsAdminApi.listPlatformTenants(),
       analyticsAdminApi.listIncidents(),
       analyticsAdminApi.listPlatformAudit(),
+      analyticsAdminApi.getPlatformSubscriptions(),
     ]);
     if (ov.status === 'fulfilled') {
       setOverview(ov.value);
@@ -46,6 +48,7 @@ export default function PlatformAdminPage() {
     if (tn.status === 'fulfilled') setTenants(tn.value);
     if (inc.status === 'fulfilled') setIncidents(inc.value);
     if (aud.status === 'fulfilled') setAuditEvents(aud.value);
+    if (subs.status === 'fulfilled') setSubscriptions(subs.value);
   }, []);
 
   useEffect(() => {
@@ -156,6 +159,13 @@ export default function PlatformAdminPage() {
                   <div style={{ fontSize: '1.5rem', fontWeight: 700 }}>
                     {overview?.active_subscriptions ?? 0}
                   </div>
+                  {subscriptions && typeof subscriptions.mrr_minor_by_currency === 'object' && (
+                    <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 4 }}>
+                      {Object.entries(subscriptions.mrr_minor_by_currency as Record<string, number>)
+                        .map(([cur, amt]) => `${cur} ${(amt / 100).toFixed(2)} MRR`)
+                        .join(' · ') || 'No recurring revenue'}
+                    </div>
+                  )}
                 </CardContent>
               </Card>
               <Card>

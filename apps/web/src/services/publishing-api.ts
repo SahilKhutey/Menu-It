@@ -206,7 +206,6 @@ export const publishingApi = {
     organizationId: string,
     restaurantId: string,
     domainId: string,
-    txtRecords?: string[],
   ) {
     return requestJson<CustomDomainDTO>(
       `/restaurants/${restaurantId}/custom-domains/${domainId}/verify`,
@@ -214,7 +213,6 @@ export const publishingApi = {
       organizationId,
       {
         method: 'POST',
-        body: JSON.stringify({ txt_records: txtRecords ?? null }),
       },
     );
   },

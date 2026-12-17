@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 from datetime import UTC, date, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from menu_it.api.dependencies.authentication import get_authenticated_principal
@@ -30,10 +31,12 @@ from menu_it.database.models.analytics_admin import (
 from menu_it.database.models.audit import OrganizationAuditEvent
 from menu_it.database.models.branch import Branch
 from menu_it.database.models.organization import Organization, OrganizationStatus
-from menu_it.database.models.payments import Subscription, SubscriptionPlan
+from menu_it.database.models.organization_profile import OrganizationProfile
+from menu_it.database.models.payments import Subscription, SubscriptionInvoice, SubscriptionPlan
 from menu_it.database.models.platform import PlatformMembership, PlatformMembershipStatus
 from menu_it.database.models.restaurant import Restaurant
 from menu_it.database.models.security_audit import SecurityAuditEventModel
+from menu_it.database.models.user import User, UserStatus
 from menu_it.database.session import get_db_session
 from menu_it.services.analytics_admin import (
     AnalyticsAdminError,
@@ -41,6 +44,7 @@ from menu_it.services.analytics_admin import (
     PlatformAdminService,
     RestaurantAnalyticsService,
 )
+from menu_it.services.billing import SubscriptionBillingService
 
 router = APIRouter()
 
@@ -337,7 +341,66 @@ async def create_restaurant_webhook(
     except AnalyticsAdminError as exc:
         raise _handle_p12_error(exc) from exc
     return success_response(
-        data={"id": str(ep.id), "name": ep.name, "target_url": ep.target_url, "status": ep.status},
+        data={
+            "id": str(ep.id),
+            "name": ep.name,
+            "target_url": ep.target_url,
+            "status": ep.status,
+            "signing_secret": ep.signing_secret_reference,
+        },
+        request_id=get_request_id(request),
+    )
+
+
+@router.delete(
+    "/restaurant/webhooks/{endpoint_id}",
+    response_model=APIResponse[dict[str, bool]],
+)
+async def delete_restaurant_webhook(
+    endpoint_id: UUID,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[dict[str, bool]]:
+    _require_org_permission(tenant, Permission.WEBHOOKS_MANAGE)
+    ep = await session.get(WebhookEndpoint, endpoint_id)
+    if not ep or ep.organization_id != tenant.organization_id:
+        raise HTTPException(status_code=404, detail="Webhook endpoint not found.")
+    await session.delete(ep)
+    await session.commit()
+    return success_response(data={"deleted": True}, request_id=get_request_id(request))
+
+
+@router.post(
+    "/restaurant/webhooks/{endpoint_id}/test",
+    response_model=APIResponse[dict[str, Any]],
+)
+async def test_restaurant_webhook(
+    endpoint_id: UUID,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[dict[str, Any]]:
+    _require_org_permission(tenant, Permission.WEBHOOKS_MANAGE)
+    ep = await session.get(WebhookEndpoint, endpoint_id)
+    if not ep or ep.organization_id != tenant.organization_id:
+        raise HTTPException(status_code=404, detail="Webhook endpoint not found.")
+    try:
+        delivery = await IntegrationAndWebhookService(session).dispatch_webhook_event(
+            organization_id=tenant.organization_id,
+            endpoint=ep,
+            event_type="webhook.test",
+            payload={"endpoint_id": str(ep.id), "message": "Menu-It connectivity test"},
+        )
+    except AnalyticsAdminError as exc:
+        raise _handle_p12_error(exc) from exc
+    return success_response(
+        data={
+            "id": str(delivery.id),
+            "status": delivery.status,
+            "response_status_code": delivery.response_status_code,
+            "last_error": delivery.last_error,
+        },
         request_id=get_request_id(request),
     )
 
@@ -441,10 +504,22 @@ async def download_restaurant_export(
         raise HTTPException(status_code=404, detail="Export job not found.")
     if job.expires_at.replace(tzinfo=UTC) < datetime.now(UTC):
         raise HTTPException(status_code=410, detail="Export download link has expired.")
+    raw = job.content_text or ""
+    if raw.startswith("b64:"):
+        content: bytes | str = base64.b64decode(raw[4:].encode("ascii"))
+    else:
+        content = raw
+    fmt = (job.format or "CSV").upper()
+    media_map = {
+        "CSV": "text/csv",
+        "XLSX": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "PDF": "application/pdf",
+    }
+    ext = fmt.lower()
     return Response(
-        content=job.content_text or "",
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{job.report_type.lower()}.csv"'},
+        content=content,
+        media_type=media_map.get(fmt, "application/octet-stream"),
+        headers={"Content-Disposition": f'attachment; filename="{job.report_type.lower()}.{ext}"'},
     )
 
 
@@ -503,9 +578,16 @@ async def list_platform_tenants(
     request: Request,
     principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    q: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
 ) -> APIResponse[list[dict[str, Any]]]:
     await _require_platform_admin(principal, session)
-    orgs = list((await session.execute(select(Organization).limit(100))).scalars().all())
+    stmt = select(Organization).order_by(Organization.created_at.desc())
+    if q and q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Organization.name.ilike(pat), Organization.slug.ilike(pat)))
+    orgs = list((await session.execute(stmt.offset(offset).limit(limit))).scalars().all())
     return success_response(
         data=[
             {
@@ -526,17 +608,16 @@ async def list_platform_restaurants(
     request: Request,
     principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    q: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
 ) -> APIResponse[list[dict[str, Any]]]:
     await _require_platform_admin(principal, session)
-    rows = list(
-        (
-            await session.execute(
-                select(Restaurant).order_by(Restaurant.created_at.desc()).limit(100)
-            )
-        )
-        .scalars()
-        .all()
-    )
+    stmt = select(Restaurant).order_by(Restaurant.created_at.desc())
+    if q and q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Restaurant.name.ilike(pat), Restaurant.slug.ilike(pat)))
+    rows = list((await session.execute(stmt.offset(offset).limit(limit))).scalars().all())
     return success_response(
         data=[
             {
@@ -560,13 +641,16 @@ async def list_platform_branches(
     request: Request,
     principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    q: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
 ) -> APIResponse[list[dict[str, Any]]]:
     await _require_platform_admin(principal, session)
-    rows = list(
-        (await session.execute(select(Branch).order_by(Branch.created_at.desc()).limit(100)))
-        .scalars()
-        .all()
-    )
+    stmt = select(Branch).order_by(Branch.created_at.desc())
+    if q and q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Branch.name.ilike(pat), Branch.slug.ilike(pat)))
+    rows = list((await session.execute(stmt.offset(offset).limit(limit))).scalars().all())
     return success_response(
         data=[
             {
@@ -820,5 +904,247 @@ async def list_integration_providers(
             }
             for p in rows
         ],
+        request_id=get_request_id(request),
+    )
+
+
+@router.get("/platform-admin/users", response_model=APIResponse[list[dict[str, Any]]])
+async def list_platform_users(
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    q: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> APIResponse[list[dict[str, Any]]]:
+    await _require_platform_admin(principal, session)
+    stmt = select(User).order_by(User.created_at.desc())
+    if q and q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.where(or_(User.email.ilike(pat), User.display_name.ilike(pat)))
+    users = list((await session.execute(stmt.offset(offset).limit(limit))).scalars().all())
+    return success_response(
+        data=[
+            {
+                "id": str(u.id),
+                "email": u.email,
+                "display_name": u.display_name,
+                "status": u.status.value,
+                "email_verified": u.email_verified,
+                "created_at": u.created_at.isoformat(),
+            }
+            for u in users
+        ],
+        request_id=get_request_id(request),
+    )
+
+
+@router.post("/platform-admin/users/{user_id}/suspend", response_model=APIResponse[dict[str, Any]])
+async def suspend_platform_user(
+    user_id: UUID,
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[dict[str, Any]]:
+    await _require_platform_admin(principal, session)
+    user = await session.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+    user.status = UserStatus.SUSPENDED
+    await session.commit()
+    return success_response(
+        data={"id": str(user.id), "status": user.status.value},
+        request_id=get_request_id(request),
+    )
+
+
+@router.post(
+    "/platform-admin/users/{user_id}/reactivate", response_model=APIResponse[dict[str, Any]]
+)
+async def reactivate_platform_user(
+    user_id: UUID,
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[dict[str, Any]]:
+    await _require_platform_admin(principal, session)
+    user = await session.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+    user.status = UserStatus.ACTIVE
+    await session.commit()
+    return success_response(
+        data={"id": str(user.id), "status": user.status.value},
+        request_id=get_request_id(request),
+    )
+
+
+@router.patch("/platform-admin/incidents/{incident_id}", response_model=APIResponse[dict[str, Any]])
+async def update_platform_incident(
+    incident_id: UUID,
+    payload: dict[str, Any],
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[dict[str, Any]]:
+    await _require_platform_admin(principal, session)
+    inc = await session.get(PlatformIncident, incident_id)
+    if not inc:
+        raise HTTPException(status_code=404, detail="Incident not found.")
+    new_status = str(payload.get("status", "")).upper()
+    if new_status in {"OPEN", "INVESTIGATING", "MITIGATED", "RESOLVED"}:
+        inc.status = new_status
+        if new_status == "RESOLVED":
+            inc.resolved_at = datetime.now(UTC)
+    if "summary" in payload and isinstance(payload["summary"], str):
+        inc.summary = payload["summary"][:2000]
+    await session.commit()
+    return success_response(
+        data={"id": str(inc.id), "title": inc.title, "status": inc.status},
+        request_id=get_request_id(request),
+    )
+
+
+@router.get(
+    "/platform-admin/compliance/data-requests",
+    response_model=APIResponse[list[dict[str, Any]]],
+)
+async def list_compliance_data_requests(
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[list[dict[str, Any]]]:
+    await _require_platform_admin(principal, session)
+    rows = list(
+        (
+            await session.execute(
+                select(ComplianceDataRequest)
+                .order_by(ComplianceDataRequest.created_at.desc())
+                .limit(100)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return success_response(
+        data=[
+            {
+                "id": str(r.id),
+                "organization_id": str(r.organization_id) if r.organization_id else None,
+                "subject_user_id": str(r.subject_user_id) if r.subject_user_id else None,
+                "request_type": r.request_type,
+                "status": r.status,
+                "reason": r.reason,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in rows
+        ],
+        request_id=get_request_id(request),
+    )
+
+
+@router.post(
+    "/platform-admin/compliance/data-requests/{req_id}/process",
+    response_model=APIResponse[dict[str, Any]],
+)
+async def process_compliance_data_request(
+    req_id: UUID,
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[dict[str, Any]]:
+    await _require_platform_admin(principal, session)
+    req = await session.get(ComplianceDataRequest, req_id)
+    if not req:
+        raise HTTPException(status_code=404, detail="Compliance request not found.")
+    req.status = "COMPLETED"
+    req.completed_at = datetime.now(UTC)
+    await session.commit()
+    return success_response(
+        data={"id": str(req.id), "status": req.status},
+        request_id=get_request_id(request),
+    )
+
+
+@router.post(
+    "/platform-admin/organizations/{org_id}/verify",
+    response_model=APIResponse[dict[str, Any]],
+)
+async def verify_platform_organization(
+    org_id: UUID,
+    payload: dict[str, Any],
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[dict[str, Any]]:
+    await _require_platform_admin(principal, session)
+    profile = (
+        await session.execute(
+            select(OrganizationProfile).where(OrganizationProfile.organization_id == org_id)
+        )
+    ).scalar_one_or_none()
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Organization profile not found.")
+    decision = str(payload.get("status", "VERIFIED")).upper()
+    if decision not in {"VERIFIED", "REJECTED", "PENDING_REVIEW"}:
+        raise HTTPException(status_code=422, detail="Invalid verification decision.")
+    profile.verification_status = decision
+    await session.commit()
+    return success_response(
+        data={"organization_id": str(org_id), "verification_status": profile.verification_status},
+        request_id=get_request_id(request),
+    )
+
+
+@router.get("/platform-admin/invoices", response_model=APIResponse[list[dict[str, Any]]])
+async def list_platform_invoices(
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[list[dict[str, Any]]]:
+    await _require_platform_admin(principal, session)
+    rows = list(
+        (
+            await session.execute(
+                select(SubscriptionInvoice)
+                .order_by(SubscriptionInvoice.issued_at.desc())
+                .limit(100)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return success_response(
+        data=[
+            {
+                "id": str(inv.id),
+                "organization_id": str(inv.organization_id),
+                "invoice_number": inv.invoice_number,
+                "amount_minor": inv.amount_minor,
+                "currency_code": inv.currency_code,
+                "status": inv.status,
+                "issued_at": inv.issued_at.isoformat(),
+            }
+            for inv in rows
+        ],
+        request_id=get_request_id(request),
+    )
+
+
+@router.post(
+    "/platform-admin/invoices/{invoice_id}/mark-paid",
+    response_model=APIResponse[dict[str, Any]],
+)
+async def mark_platform_invoice_paid(
+    invoice_id: UUID,
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[dict[str, Any]]:
+    await _require_platform_admin(principal, session)
+    inv = await SubscriptionBillingService(session).settle_invoice(invoice_id)
+    await session.commit()
+    return success_response(
+        data={"id": str(inv.id), "status": inv.status},
         request_id=get_request_id(request),
     )

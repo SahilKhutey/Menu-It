@@ -10,6 +10,8 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Dialog,
+  DialogFooter,
   EmptyState,
   Input,
   Select,
@@ -19,7 +21,11 @@ import { PageContainer } from '@/components/shell';
 import { useActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/providers/ToastProvider';
-import { kitchenApi, type KitchenStationDTO } from '@/services/kitchen-api';
+import {
+  kitchenApi,
+  type KitchenStationDTO,
+  type KitchenStationRouteDTO,
+} from '@/services/kitchen-api';
 
 export default function KitchenStationsPage() {
   const { accessToken } = useAuth();
@@ -31,6 +37,16 @@ export default function KitchenStationsPage() {
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [stationType, setStationType] = useState('HOT_KITCHEN');
+  const [editingStation, setEditingStation] = useState<KitchenStationDTO | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editType, setEditType] = useState('HOT_KITCHEN');
+  const [editDefault, setEditDefault] = useState(false);
+  const [deletingStation, setDeletingStation] = useState<KitchenStationDTO | null>(null);
+  const [routingStation, setRoutingStation] = useState<KitchenStationDTO | null>(null);
+  const [routes, setRoutes] = useState<KitchenStationRouteDTO[]>([]);
+  const [routeTargetType, setRouteTargetType] = useState<'category' | 'product'>('category');
+  const [routeTargetId, setRouteTargetId] = useState('');
+  const [routePrepSeconds, setRoutePrepSeconds] = useState('300');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -174,14 +190,56 @@ export default function KitchenStationsPage() {
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
+                      gap: 12,
+                      flexWrap: 'wrap',
                     }}
                   >
                     <div>
                       <strong>{s.name}</strong> ({s.code})
                     </div>
-                    <div style={{ display: 'flex', gap: 8 }}>
+                    <div
+                      style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}
+                    >
                       <Badge variant="outline">{s.station_type}</Badge>
                       {s.is_default && <Badge variant="success">Default</Badge>}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={async () => {
+                          setRoutingStation(s);
+                          setRouteTargetId('');
+                          if (!accessToken || !activeOrganization) return;
+                          try {
+                            const res = await kitchenApi.listStationRoutes(
+                              accessToken,
+                              activeOrganization.id,
+                              s.id,
+                            );
+                            setRoutes(res.data ?? []);
+                          } catch (err) {
+                            setError(
+                              err instanceof Error ? err.message : 'Unable to load station routes.',
+                            );
+                          }
+                        }}
+                      >
+                        Routes
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setEditingStation(s);
+                          setEditName(s.name);
+                          setEditType(s.station_type);
+                          setEditDefault(s.is_default);
+                        }}
+                      >
+                        Edit
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={() => setDeletingStation(s)}>
+                        Remove
+                      </Button>
                     </div>
                   </div>
                 </CardContent>
@@ -190,6 +248,229 @@ export default function KitchenStationsPage() {
           </div>
         )}
       </Stack>
+
+      <Dialog
+        open={Boolean(editingStation)}
+        onClose={() => setEditingStation(null)}
+        title={editingStation ? `Edit ${editingStation.name}` : 'Edit station'}
+      >
+        <Stack gap="md">
+          <Input
+            label="Station Name"
+            value={editName}
+            onChange={(e) => setEditName(e.target.value)}
+            required
+          />
+          <Select
+            label="Station Type"
+            value={editType}
+            onChange={(e) => setEditType(e.target.value)}
+            options={[
+              { value: 'HOT_KITCHEN', label: 'Hot Kitchen' },
+              { value: 'GRILL', label: 'Grill' },
+              { value: 'FRYER', label: 'Fryer' },
+              { value: 'COLD_KITCHEN', label: 'Cold Kitchen' },
+              { value: 'BEVERAGE', label: 'Beverage' },
+              { value: 'PACKING', label: 'Packing / Expo' },
+            ]}
+          />
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+            <input
+              type="checkbox"
+              checked={editDefault}
+              onChange={(e) => setEditDefault(e.target.checked)}
+            />
+            Default station for unrouted items
+          </label>
+        </Stack>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setEditingStation(null)}>
+            Cancel
+          </Button>
+          <Button
+            onClick={async () => {
+              if (!editingStation || !accessToken || !activeOrganization || !editName.trim())
+                return;
+              try {
+                await kitchenApi.updateStation(
+                  accessToken,
+                  activeOrganization.id,
+                  editingStation.id,
+                  {
+                    name: editName.trim(),
+                    station_type: editType,
+                    is_default: editDefault,
+                  },
+                );
+                setEditingStation(null);
+                notify({ title: 'Kitchen station updated', variant: 'success' });
+                await loadStations();
+              } catch (err) {
+                notify({
+                  title: 'Update failed',
+                  description: err instanceof Error ? err.message : 'Unable to update station.',
+                  variant: 'error',
+                });
+              }
+            }}
+          >
+            Save Changes
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deletingStation)}
+        onClose={() => setDeletingStation(null)}
+        title={deletingStation ? `Remove ${deletingStation.name}?` : 'Remove station?'}
+        description="This deactivates the station so new orders will no longer route to it. Historical ticket records are preserved."
+      >
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setDeletingStation(null)}>
+            Keep Station
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={async () => {
+              const target = deletingStation;
+              setDeletingStation(null);
+              if (!target || !accessToken || !activeOrganization) return;
+              try {
+                await kitchenApi.deleteStation(accessToken, activeOrganization.id, target.id);
+                notify({ title: 'Kitchen station removed', variant: 'info' });
+                await loadStations();
+              } catch (err) {
+                notify({
+                  title: 'Delete failed',
+                  description: err instanceof Error ? err.message : 'Unable to remove station.',
+                  variant: 'error',
+                });
+              }
+            }}
+          >
+            Remove Station
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(routingStation)}
+        onClose={() => setRoutingStation(null)}
+        title={routingStation ? `Routing rules — ${routingStation.name}` : 'Routing rules'}
+        description="Route items by category ID or product ID to this station with a default prep time."
+      >
+        <Stack gap="md">
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <Select
+              label="Match By"
+              value={routeTargetType}
+              onChange={(e) => setRouteTargetType(e.target.value as 'category' | 'product')}
+              options={[
+                { value: 'category', label: 'Category ID' },
+                { value: 'product', label: 'Product ID' },
+              ]}
+            />
+            <Input
+              label="Target UUID"
+              placeholder="00000000-0000-..."
+              value={routeTargetId}
+              onChange={(e) => setRouteTargetId(e.target.value)}
+            />
+            <Input
+              label="Prep Seconds"
+              type="number"
+              min={30}
+              max={7200}
+              value={routePrepSeconds}
+              onChange={(e) => setRoutePrepSeconds(e.target.value)}
+            />
+            <Button
+              onClick={async () => {
+                if (!routingStation || !accessToken || !activeOrganization || !routeTargetId.trim())
+                  return;
+                try {
+                  await kitchenApi.addStationRoute(
+                    accessToken,
+                    activeOrganization.id,
+                    routingStation.id,
+                    {
+                      ...(routeTargetType === 'category'
+                        ? { category_id: routeTargetId.trim() }
+                        : { product_id: routeTargetId.trim() }),
+                      default_prep_seconds: Number(routePrepSeconds) || 300,
+                    },
+                  );
+                  setRouteTargetId('');
+                  const res = await kitchenApi.listStationRoutes(
+                    accessToken,
+                    activeOrganization.id,
+                    routingStation.id,
+                  );
+                  setRoutes(res.data ?? []);
+                  notify({ title: 'Routing rule added', variant: 'success' });
+                } catch (err) {
+                  notify({
+                    title: 'Route add failed',
+                    description: err instanceof Error ? err.message : 'Invalid target UUID.',
+                    variant: 'error',
+                  });
+                }
+              }}
+            >
+              Add Route
+            </Button>
+          </div>
+          {routes.length === 0 ? (
+            <p style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>
+              No explicit routes yet. Unrouted items go to the default station.
+            </p>
+          ) : (
+            <Stack gap="sm">
+              {routes.map((rt) => (
+                <div
+                  key={rt.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '8px 10px',
+                    border: '1px solid var(--border)',
+                    borderRadius: 8,
+                    fontSize: 13,
+                  }}
+                >
+                  <span>
+                    {rt.category_id ? `Category: ${rt.category_id}` : `Product: ${rt.product_id}`} ·{' '}
+                    {rt.default_prep_seconds}s
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={async () => {
+                      if (!routingStation || !accessToken || !activeOrganization) return;
+                      await kitchenApi.deleteStationRoute(
+                        accessToken,
+                        activeOrganization.id,
+                        routingStation.id,
+                        rt.id,
+                      );
+                      setRoutes((prev) => prev.filter((item) => item.id !== rt.id));
+                    }}
+                  >
+                    Remove
+                  </Button>
+                </div>
+              ))}
+            </Stack>
+          )}
+        </Stack>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setRoutingStation(null)}>
+            Close
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </PageContainer>
   );
 }

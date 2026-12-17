@@ -9,6 +9,8 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Dialog,
+  DialogFooter,
   EmptyState,
   Select,
   Stack,
@@ -17,7 +19,7 @@ import { PageContainer } from '@/components/shell';
 import { useActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/providers/ToastProvider';
-import { orderingApi, type OrderDTO } from '@/services/ordering-api';
+import { orderingApi, type OrderDetailDTO, type OrderDTO } from '@/services/ordering-api';
 
 const NEXT_ACTIONS: Record<
   string,
@@ -53,6 +55,13 @@ export default function RestaurantOrdersBoardPage() {
   const [branchId, setBranchId] = useState('');
   const [orders, setOrders] = useState<OrderDTO[]>([]);
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [confirmAction, setConfirmAction] = useState<{
+    order: OrderDTO;
+    action: 'reject' | 'cancel';
+    label: string;
+  } | null>(null);
+  const [detailOrder, setDetailOrder] = useState<OrderDetailDTO | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -113,7 +122,11 @@ export default function RestaurantOrdersBoardPage() {
                 { value: 'ACCEPTED', label: 'Accepted' },
                 { value: 'PREPARING', label: 'Preparing' },
                 { value: 'READY', label: 'Ready' },
+                { value: 'SERVED', label: 'Served' },
+                { value: 'DISPATCHED', label: 'Dispatched' },
                 { value: 'COMPLETED', label: 'Completed' },
+                { value: 'REJECTED', label: 'Rejected' },
+                { value: 'CANCELLED', label: 'Cancelled' },
               ]}
             />
           </div>
@@ -171,40 +184,76 @@ export default function RestaurantOrdersBoardPage() {
                       {order.customer_notes ? ` · Note: ${order.customer_notes}` : ''}
                     </div>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      {(NEXT_ACTIONS[order.order_status] ?? []).map((act) => (
-                        <Button
-                          key={act.action}
-                          aria-label={`${act.label} order ${order.order_number}`}
-                          variant={
-                            act.action === 'reject' || act.action === 'cancel'
-                              ? 'outline'
-                              : 'primary'
+                      <Button
+                        variant="outline"
+                        aria-label={`View details for order ${order.order_number}`}
+                        onClick={async () => {
+                          if (!accessToken || !activeOrganization) return;
+                          setDetailLoading(true);
+                          setError(null);
+                          try {
+                            const res = await orderingApi.getRestaurantOrderDetail(
+                              accessToken,
+                              activeOrganization.id,
+                              order.id,
+                            );
+                            setDetailOrder(res.data);
+                          } catch (err) {
+                            setError(
+                              err instanceof Error ? err.message : 'Unable to load order details.',
+                            );
+                          } finally {
+                            setDetailLoading(false);
                           }
-                          onClick={async () => {
-                            if (!accessToken || !activeOrganization) return;
-                            try {
-                              await orderingApi.transitionOrder(
-                                accessToken,
-                                activeOrganization.id,
-                                order.id,
-                                act.action,
-                                order.version,
-                              );
-                              notify({ title: `Order ${act.label}`, variant: 'success' });
-                              await loadOrders();
-                            } catch (err) {
-                              notify({
-                                title: 'Action failed',
-                                description:
-                                  err instanceof Error ? err.message : 'Unable to update order.',
-                                variant: 'error',
-                              });
+                        }}
+                      >
+                        Details
+                      </Button>
+                      {(NEXT_ACTIONS[order.order_status] ?? [])
+                        .filter((act) => {
+                          if (order.order_status !== 'READY') return true;
+                          if (act.action === 'serve') return order.order_type === 'DINE_IN';
+                          if (act.action === 'dispatch') return order.order_type === 'DELIVERY';
+                          return true;
+                        })
+                        .map((act) => (
+                          <Button
+                            key={act.action}
+                            aria-label={`${act.label} order ${order.order_number}`}
+                            variant={
+                              act.action === 'reject' || act.action === 'cancel'
+                                ? 'outline'
+                                : 'primary'
                             }
-                          }}
-                        >
-                          {act.label}
-                        </Button>
-                      ))}
+                            onClick={async () => {
+                              if (!accessToken || !activeOrganization) return;
+                              if (act.action === 'reject' || act.action === 'cancel') {
+                                setConfirmAction({ order, action: act.action, label: act.label });
+                                return;
+                              }
+                              try {
+                                await orderingApi.transitionOrder(
+                                  accessToken,
+                                  activeOrganization.id,
+                                  order.id,
+                                  act.action,
+                                  order.version,
+                                );
+                                notify({ title: `Order ${act.label}`, variant: 'success' });
+                                await loadOrders();
+                              } catch (err) {
+                                notify({
+                                  title: 'Action failed',
+                                  description:
+                                    err instanceof Error ? err.message : 'Unable to update order.',
+                                  variant: 'error',
+                                });
+                              }
+                            }}
+                          >
+                            {act.label}
+                          </Button>
+                        ))}
                     </div>
                   </div>
                 </CardContent>
@@ -213,6 +262,150 @@ export default function RestaurantOrdersBoardPage() {
           </div>
         )}
       </Stack>
+      <Dialog
+        open={Boolean(confirmAction)}
+        onClose={() => setConfirmAction(null)}
+        title={confirmAction ? `${confirmAction.label} order?` : 'Confirm action'}
+        description={
+          confirmAction
+            ? `Are you sure you want to ${confirmAction.action} order ${confirmAction.order.order_number}?`
+            : undefined
+        }
+      >
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setConfirmAction(null)}>
+            Keep Order
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={async () => {
+              const target = confirmAction;
+              setConfirmAction(null);
+              if (!target || !accessToken || !activeOrganization) return;
+              try {
+                await orderingApi.transitionOrder(
+                  accessToken,
+                  activeOrganization.id,
+                  target.order.id,
+                  target.action,
+                  target.order.version,
+                );
+                notify({ title: `Order ${target.label}`, variant: 'info' });
+                await loadOrders();
+              } catch (err) {
+                notify({
+                  title: 'Action failed',
+                  description: err instanceof Error ? err.message : 'Unable to update order.',
+                  variant: 'error',
+                });
+              }
+            }}
+          >
+            {confirmAction?.label ?? 'Confirm'}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+      <Dialog
+        open={Boolean(detailOrder) || detailLoading}
+        onClose={() => setDetailOrder(null)}
+        title={detailOrder ? `Order ${detailOrder.order_number}` : 'Loading order...'}
+        description={
+          detailOrder
+            ? `${detailOrder.order_type} · ${detailOrder.order_status} · Payment: ${detailOrder.payment_status}`
+            : undefined
+        }
+      >
+        {detailLoading && !detailOrder && <p>Loading order details...</p>}
+        {detailOrder && (
+          <Stack gap="md">
+            <div style={{ fontSize: 13, display: 'grid', gap: 4 }}>
+              <div>
+                <strong>Customer:</strong> {detailOrder.customer_name || 'Guest'}
+                {detailOrder.customer_phone ? ` · ${detailOrder.customer_phone}` : ''}
+                {detailOrder.customer_email ? ` · ${detailOrder.customer_email}` : ''}
+              </div>
+              {detailOrder.table_code && (
+                <div>
+                  <strong>Table:</strong> {detailOrder.table_code}
+                </div>
+              )}
+              {detailOrder.delivery_address && (
+                <div>
+                  <strong>Delivery Address:</strong> {detailOrder.delivery_address.recipient_name} (
+                  {detailOrder.delivery_address.recipient_phone}),{' '}
+                  {detailOrder.delivery_address.address_line_1}
+                  {detailOrder.delivery_address.address_line_2
+                    ? `, ${detailOrder.delivery_address.address_line_2}`
+                    : ''}
+                  , {detailOrder.delivery_address.city}
+                  {detailOrder.delivery_address.postal_code
+                    ? ` ${detailOrder.delivery_address.postal_code}`
+                    : ''}
+                </div>
+              )}
+              {detailOrder.customer_notes && (
+                <div>
+                  <strong>Notes:</strong> {detailOrder.customer_notes}
+                </div>
+              )}
+            </div>
+            <Stack gap="sm">
+              <strong>Items</strong>
+              {detailOrder.items.length === 0 ? (
+                <p style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>
+                  No line items recorded.
+                </p>
+              ) : (
+                detailOrder.items.map((item) => (
+                  <div
+                    key={item.id}
+                    style={{
+                      border: '1px solid var(--border)',
+                      borderRadius: 8,
+                      padding: 10,
+                      fontSize: 13,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                      <span>
+                        <strong>
+                          {item.quantity}x {item.product_name}
+                        </strong>
+                      </span>
+                      <span>
+                        {detailOrder.currency_code} {(item.line_subtotal_minor / 100).toFixed(2)}
+                      </span>
+                    </div>
+                    {item.customizations.length > 0 && (
+                      <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 4 }}>
+                        {item.customizations
+                          .map((c) => `${c.quantity}x ${c.option_name}`)
+                          .join(', ')}
+                      </div>
+                    )}
+                    {item.notes && (
+                      <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 4 }}>
+                        Note: {item.notes}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </Stack>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600 }}>
+              <span>Total</span>
+              <span>
+                {detailOrder.currency_code} {(detailOrder.grand_total_minor / 100).toFixed(2)}
+              </span>
+            </div>
+          </Stack>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setDetailOrder(null)}>
+            Close
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </PageContainer>
   );
 }
