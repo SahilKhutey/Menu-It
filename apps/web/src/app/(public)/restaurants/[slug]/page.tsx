@@ -7,6 +7,7 @@ import {
   type PublicStorefrontData,
 } from '@/components/public/PublicStorefrontClient';
 import { apiConfig } from '@/config/api.config';
+import { resolveMediaUrl } from '@/lib/format';
 
 async function fetchStorefront(
   slug: string,
@@ -60,6 +61,9 @@ export async function generateMetadata(props: {
     storefront.short_description ||
     storefront.description ||
     `Explore the digital menu for ${storefront.display_name || params.slug}.`;
+  const ogImage = resolveMediaUrl(
+    storefront.branding?.cover_image_url || storefront.branding?.logo_url,
+  );
 
   return {
     title,
@@ -68,11 +72,13 @@ export async function generateMetadata(props: {
       title,
       description,
       type: 'website',
+      ...(ogImage ? { images: [{ url: ogImage, alt: title }] } : {}),
     },
     twitter: {
       card: 'summary_large_image',
       title,
       description,
+      ...(ogImage ? { images: [ogImage] } : {}),
     },
   };
 }
@@ -111,6 +117,13 @@ export default async function PublicRestaurantStorefrontPage(props: {
     );
   }
 
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, '');
+  const canonicalUrl = siteUrl
+    ? `${siteUrl}/restaurants/${encodeURIComponent(params.slug)}`
+    : undefined;
+  const schemaImage = resolveMediaUrl(
+    storefront.branding?.cover_image_url || storefront.branding?.logo_url,
+  );
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Restaurant',
@@ -118,6 +131,9 @@ export default async function PublicRestaurantStorefrontPage(props: {
     description: storefront.short_description || storefront.description || undefined,
     servesCuisine: storefront.cuisine_type || undefined,
     priceRange: storefront.price_range || undefined,
+    url: canonicalUrl,
+    hasMenu: canonicalUrl,
+    image: schemaImage || undefined,
   };
 
   return (

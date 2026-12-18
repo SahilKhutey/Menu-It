@@ -10,6 +10,8 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Dialog,
+  DialogFooter,
   Input,
   Select,
   Stack,
@@ -33,6 +35,8 @@ export default function PublishingControlCenterPage() {
   const [domains, setDomains] = useState<CustomDomainDTO[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsSummaryDTO | null>(null);
   const [newDomain, setNewDomain] = useState('');
+  const [confirmUnpublish, setConfirmUnpublish] = useState(false);
+  const [confirmRemoveDomain, setConfirmRemoveDomain] = useState<CustomDomainDTO | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -111,6 +115,11 @@ export default function PublishingControlCenterPage() {
     <PageContainer
       title="Publishing Control Center"
       description="Manage public storefront status, custom domains, QR distribution, and menu engagement."
+      actions={
+        <Button variant="outline" loading={loading} onClick={() => void loadData()}>
+          Refresh
+        </Button>
+      }
     >
       <Stack gap="lg">
         {availableRestaurants.length > 0 && (
@@ -156,7 +165,16 @@ export default function PublishingControlCenterPage() {
                         Manage QR Codes ({overview.active_qr_codes})
                       </Button>
                     </Link>
-                    <Button onClick={handlePublishToggle} disabled={loading}>
+                    <Button
+                      onClick={() => {
+                        if (overview.publication_status === 'published') {
+                          setConfirmUnpublish(true);
+                        } else {
+                          void handlePublishToggle();
+                        }
+                      }}
+                      disabled={loading}
+                    >
                       {overview.publication_status === 'published'
                         ? 'Unpublish'
                         : 'Publish Storefront'}
@@ -166,11 +184,55 @@ export default function PublishingControlCenterPage() {
               </CardHeader>
               <CardContent>
                 <Stack gap="sm">
-                  <div style={{ fontSize: 14 }}>
+                  <div
+                    style={{
+                      fontSize: 14,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                    }}
+                  >
                     <strong>Public URL:</strong> <code>{overview.public_url}</code>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(overview.public_url);
+                          notify({ title: 'Public URL copied', variant: 'success' });
+                        } catch {
+                          notify({ title: 'Copy failed', variant: 'error' });
+                        }
+                      }}
+                    >
+                      Copy
+                    </Button>
                   </div>
-                  <div style={{ fontSize: 14 }}>
+                  <div
+                    style={{
+                      fontSize: 14,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                    }}
+                  >
                     <strong>Short QR Entry:</strong> <code>{overview.short_url}</code>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(overview.short_url);
+                          notify({ title: 'Short QR URL copied', variant: 'success' });
+                        } catch {
+                          notify({ title: 'Copy failed', variant: 'error' });
+                        }
+                      }}
+                    >
+                      Copy
+                    </Button>
                   </div>
                   <div style={{ fontSize: 14 }}>
                     <strong>Published Menus:</strong> {overview.published_menus} /{' '}
@@ -329,25 +391,7 @@ export default function PublishingControlCenterPage() {
                         <Button
                           variant="outline"
                           aria-label={`Remove domain ${dom.domain}`}
-                          onClick={async () => {
-                            if (!accessToken || !activeOrganization) return;
-                            setError(null);
-                            try {
-                              await publishingApi.deleteCustomDomain(
-                                accessToken,
-                                activeOrganization.id,
-                                restaurantId,
-                                dom.id,
-                              );
-                              await loadData();
-                            } catch (err) {
-                              setError(
-                                err instanceof Error
-                                  ? err.message
-                                  : 'Unable to remove custom domain.',
-                              );
-                            }
-                          }}
+                          onClick={() => setConfirmRemoveDomain(dom)}
                         >
                           Remove
                         </Button>
@@ -360,6 +404,66 @@ export default function PublishingControlCenterPage() {
           </CardContent>
         </Card>
       </Stack>
+      <Dialog
+        open={Boolean(confirmRemoveDomain)}
+        onClose={() => setConfirmRemoveDomain(null)}
+        title="Remove custom domain?"
+        description={
+          confirmRemoveDomain
+            ? `Remove "${confirmRemoveDomain.domain}" from this restaurant? Traffic pointed to that domain will stop resolving your menu.`
+            : undefined
+        }
+      >
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setConfirmRemoveDomain(null)}>
+            Keep Domain
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={async () => {
+              const target = confirmRemoveDomain;
+              setConfirmRemoveDomain(null);
+              if (!target || !accessToken || !activeOrganization) return;
+              setError(null);
+              try {
+                await publishingApi.deleteCustomDomain(
+                  accessToken,
+                  activeOrganization.id,
+                  restaurantId,
+                  target.id,
+                );
+                notify({ title: `Removed ${target.domain}`, variant: 'info' });
+                await loadData();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Unable to remove custom domain.');
+              }
+            }}
+          >
+            Remove Domain
+          </Button>
+        </DialogFooter>
+      </Dialog>
+      <Dialog
+        open={confirmUnpublish}
+        onClose={() => setConfirmUnpublish(false)}
+        title="Unpublish live storefront?"
+        description="Diners scanning existing printed QR codes will not be able to browse or order until you republish."
+      >
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setConfirmUnpublish(false)}>
+            Keep Published
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={() => {
+              setConfirmUnpublish(false);
+              void handlePublishToggle();
+            }}
+          >
+            Unpublish Storefront
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </PageContainer>
   );
 }

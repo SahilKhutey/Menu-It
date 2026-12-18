@@ -156,3 +156,17 @@ export async function acceptInvitation(invitationToken: string, authToken?: stri
     token: authToken,
   });
 }
+
+export async function revokeOrgInvitation(
+  organizationId: string,
+  invitationId: string,
+  token?: string,
+) {
+  return apiRequest<OrganizationInvitationDTO>(
+    `/organizations/${organizationId}/invitations/${invitationId}`,
+    {
+      method: 'DELETE',
+      token,
+    },
+  );
+}

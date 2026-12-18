@@ -109,6 +109,7 @@ export function ProductEditorCard({
     setAllergens((product?.allergens ?? []).map((item) => item.allergen_code.toUpperCase()));
     setIngredientDescription(product?.ingredient_description ?? '');
     setImageUrl(product?.image_url ?? null);
+    setThumbnailUrl(product?.thumbnail_url ?? product?.image_url ?? null);
     setMediaRowId(product?.media?.[0]?.id ?? null);
     setPendingAssetId(null);
     setError(null);

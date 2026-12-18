@@ -117,24 +117,28 @@ export default function RestaurantOperationsSettingsPage(props: {
                 <Input
                   label="Preparation Buffer (minutes)"
                   type="number"
+                  min={0}
                   value={prepBuffer}
                   onChange={(e) => setPrepBuffer(e.target.value)}
                 />
                 <Input
                   label="Minimum Notice (minutes)"
                   type="number"
+                  min={0}
                   value={minNotice}
                   onChange={(e) => setMinNotice(e.target.value)}
                 />
                 <Input
                   label="Maximum Advance Window (days)"
                   type="number"
+                  min={0}
                   value={maxAdvance}
                   onChange={(e) => setMaxAdvance(e.target.value)}
                 />
                 <Input
                   label="Max Concurrent Orders (optional)"
                   type="number"
+                  min={1}
                   value={maxConcurrent}
                   onChange={(e) => setMaxConcurrent(e.target.value)}
                 />

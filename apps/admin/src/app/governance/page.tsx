@@ -9,6 +9,9 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Dialog,
+  DialogFooter,
+  EmptyState,
   Input,
   Select,
   Stack,
@@ -33,22 +36,38 @@ export default function AdminGovernancePage() {
   const [audit, setAudit] = useState<PlatformAuditEventSummary[]>([]);
   const [incTitle, setIncTitle] = useState('');
   const [incSeverity, setIncSeverity] = useState('MEDIUM');
+  const [loading, setLoading] = useState(false);
+  const [invoiceConfirm, setInvoiceConfirm] = useState<PlatformInvoiceSummary | null>(null);
+  const [complianceConfirm, setComplianceConfirm] = useState<ComplianceRequestSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     if (!auth?.accessToken) return;
+    setLoading(true);
     setError(null);
-    const [inc, inv, comp, aud] = await Promise.allSettled([
-      platformAdminApi.listIncidents(auth.accessToken),
-      platformAdminApi.listInvoices(auth.accessToken),
-      platformAdminApi.listComplianceRequests(auth.accessToken),
-      platformAdminApi.listAuditEvents(auth.accessToken),
-    ]);
-    if (inc.status === 'fulfilled') setIncidents(inc.value);
-    if (inv.status === 'fulfilled') setInvoices(inv.value);
-    if (comp.status === 'fulfilled') setCompliance(comp.value);
-    if (aud.status === 'fulfilled') setAudit(aud.value);
+    try {
+      const [inc, inv, comp, aud] = await Promise.allSettled([
+        platformAdminApi.listIncidents(auth.accessToken),
+        platformAdminApi.listInvoices(auth.accessToken),
+        platformAdminApi.listComplianceRequests(auth.accessToken),
+        platformAdminApi.listAuditEvents(auth.accessToken),
+      ]);
+      const failures: string[] = [];
+      if (inc.status === 'fulfilled') setIncidents(inc.value);
+      else failures.push('incidents');
+      if (inv.status === 'fulfilled') setInvoices(inv.value);
+      else failures.push('invoices');
+      if (comp.status === 'fulfilled') setCompliance(comp.value);
+      else failures.push('compliance requests');
+      if (aud.status === 'fulfilled') setAudit(aud.value);
+      else failures.push('audit events');
+      if (failures.length > 0) {
+        setError(`Failed to load: ${failures.join(', ')}.`);
+      }
+    } finally {
+      setLoading(false);
+    }
   }, [auth?.accessToken]);
 
   useEffect(() => {
@@ -69,12 +88,27 @@ export default function AdminGovernancePage() {
   return (
     <AdminShell>
       <Stack gap="lg">
-        <div>
-          <h1 style={{ margin: '0 0 6px' }}>Governance, Billing &amp; Audit</h1>
-          <p style={{ margin: 0, color: 'var(--muted-foreground)' }}>
-            Manage incidents, settle SaaS invoices, fulfill compliance requests, and review security
-            audit events.
-          </p>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <h1 style={{ margin: '0 0 6px' }}>Governance, Billing &amp; Audit</h1>
+            <p style={{ margin: 0, color: 'var(--muted-foreground)' }}>
+              Manage incidents, settle SaaS invoices, fulfill compliance requests, and review
+              security audit events.
+            </p>
+          </div>
+          {auth?.accessToken && (
+            <Button variant="outline" loading={loading} onClick={() => void loadAll()}>
+              Refresh
+            </Button>
+          )}
         </div>
 
         {error && <Alert variant="destructive">{error}</Alert>}
@@ -157,10 +191,80 @@ export default function AdminGovernancePage() {
                       Log Incident
                     </Button>
                   </div>
+                  {incidents.length === 0 ? (
+                    <EmptyState
+                      title="No incidents logged"
+                      description="Platform operational incidents logged above will appear here."
+                    />
+                  ) : (
+                    <Stack gap="xs">
+                      {incidents.map((inc) => (
+                        <div
+                          key={inc.id}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 10,
+                            padding: '8px 0',
+                            borderBottom: '1px solid var(--border)',
+                          }}
+                        >
+                          <span>
+                            <strong>{inc.title}</strong> ({inc.severity})
+                          </span>
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                            <Badge>{inc.status}</Badge>
+                            {inc.status !== 'RESOLVED' && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={async () => {
+                                  setError(null);
+                                  try {
+                                    await platformAdminApi.updateIncident(
+                                      auth.accessToken!,
+                                      inc.id,
+                                      'RESOLVED',
+                                    );
+                                    setMessage(`Resolved "${inc.title}".`);
+                                    await loadAll();
+                                  } catch (err) {
+                                    setError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Unable to resolve incident.',
+                                    );
+                                  }
+                                }}
+                              >
+                                Resolve
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </Stack>
+                  )}
+                </Stack>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>SaaS Invoices ({invoices.length})</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {invoices.length === 0 ? (
+                  <EmptyState
+                    title="No SaaS invoices yet"
+                    description="Organization subscription invoices will appear here for reconciliation."
+                  />
+                ) : (
                   <Stack gap="xs">
-                    {incidents.map((inc) => (
+                    {invoices.map((inv) => (
                       <div
-                        key={inc.id}
+                        key={inv.id}
                         style={{
                           display: 'flex',
                           justifyContent: 'space-between',
@@ -171,78 +275,27 @@ export default function AdminGovernancePage() {
                         }}
                       >
                         <span>
-                          <strong>{inc.title}</strong> ({inc.severity})
+                          <strong>{inv.invoice_number}</strong> · {inv.currency_code}{' '}
+                          {(inv.amount_minor / 100).toFixed(2)}
                         </span>
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                          <Badge>{inc.status}</Badge>
-                          {inc.status !== 'RESOLVED' && (
+                          <Badge variant={inv.status === 'PAID' ? 'success' : 'outline'}>
+                            {inv.status}
+                          </Badge>
+                          {inv.status !== 'PAID' && (
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={async () => {
-                                await platformAdminApi.updateIncident(
-                                  auth.accessToken!,
-                                  inc.id,
-                                  'RESOLVED',
-                                );
-                                setMessage(`Resolved "${inc.title}".`);
-                                await loadAll();
-                              }}
+                              onClick={() => setInvoiceConfirm(inv)}
                             >
-                              Resolve
+                              Mark Paid
                             </Button>
                           )}
                         </div>
                       </div>
                     ))}
                   </Stack>
-                </Stack>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>SaaS Invoices ({invoices.length})</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <Stack gap="xs">
-                  {invoices.map((inv) => (
-                    <div
-                      key={inv.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: 10,
-                        padding: '8px 0',
-                        borderBottom: '1px solid var(--border)',
-                      }}
-                    >
-                      <span>
-                        <strong>{inv.invoice_number}</strong> · {inv.currency_code}{' '}
-                        {(inv.amount_minor / 100).toFixed(2)}
-                      </span>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <Badge variant={inv.status === 'PAID' ? 'success' : 'outline'}>
-                          {inv.status}
-                        </Badge>
-                        {inv.status !== 'PAID' && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={async () => {
-                              await platformAdminApi.markInvoicePaid(auth.accessToken!, inv.id);
-                              setMessage(`Invoice ${inv.invoice_number} marked PAID.`);
-                              await loadAll();
-                            }}
-                          >
-                            Mark Paid
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </Stack>
+                )}
               </CardContent>
             </Card>
 
@@ -251,44 +304,44 @@ export default function AdminGovernancePage() {
                 <CardTitle>Compliance Data Requests ({compliance.length})</CardTitle>
               </CardHeader>
               <CardContent>
-                <Stack gap="xs">
-                  {compliance.map((req) => (
-                    <div
-                      key={req.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: 10,
-                        padding: '8px 0',
-                        borderBottom: '1px solid var(--border)',
-                      }}
-                    >
-                      <span>
-                        <strong>{req.request_type}</strong> — {req.reason || 'No reason provided'}
-                      </span>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <Badge>{req.status}</Badge>
-                        {req.status !== 'COMPLETED' && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={async () => {
-                              await platformAdminApi.processComplianceRequest(
-                                auth.accessToken!,
-                                req.id,
-                              );
-                              setMessage('Compliance request marked completed.');
-                              await loadAll();
-                            }}
-                          >
-                            Complete
-                          </Button>
-                        )}
+                {compliance.length === 0 ? (
+                  <EmptyState
+                    title="No compliance requests"
+                    description="Export and deletion requests submitted by users will appear here."
+                  />
+                ) : (
+                  <Stack gap="xs">
+                    {compliance.map((req) => (
+                      <div
+                        key={req.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 10,
+                          padding: '8px 0',
+                          borderBottom: '1px solid var(--border)',
+                        }}
+                      >
+                        <span>
+                          <strong>{req.request_type}</strong> — {req.reason || 'No reason provided'}
+                        </span>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                          <Badge>{req.status}</Badge>
+                          {req.status !== 'COMPLETED' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setComplianceConfirm(req)}
+                            >
+                              Complete
+                            </Button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </Stack>
+                    ))}
+                  </Stack>
+                )}
               </CardContent>
             </Card>
 
@@ -297,34 +350,111 @@ export default function AdminGovernancePage() {
                 <CardTitle>Security Audit Events ({audit.length})</CardTitle>
               </CardHeader>
               <CardContent>
-                <Stack gap="xs">
-                  {audit.map((ev) => (
-                    <div
-                      key={ev.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        fontSize: 13,
-                        padding: '6px 0',
-                        borderBottom: '1px solid var(--border)',
-                      }}
-                    >
-                      <span>
-                        <strong>{ev.event_type}</strong> ({ev.action}) ·{' '}
-                        {new Date(ev.occurred_at).toLocaleString()}
-                      </span>
-                      <Badge variant={ev.outcome === 'success' ? 'success' : 'outline'}>
-                        {ev.outcome}
-                      </Badge>
-                    </div>
-                  ))}
-                </Stack>
+                {audit.length === 0 ? (
+                  <EmptyState
+                    title="No audit events recorded"
+                    description="Authentication, tenant lifecycle, and admin actions will appear here."
+                  />
+                ) : (
+                  <Stack gap="xs">
+                    {audit.map((ev) => (
+                      <div
+                        key={ev.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          fontSize: 13,
+                          padding: '6px 0',
+                          borderBottom: '1px solid var(--border)',
+                        }}
+                      >
+                        <span>
+                          <strong>{ev.event_type}</strong> ({ev.action}) ·{' '}
+                          {new Date(ev.occurred_at).toLocaleString()}
+                        </span>
+                        <Badge variant={ev.outcome === 'success' ? 'success' : 'outline'}>
+                          {ev.outcome}
+                        </Badge>
+                      </div>
+                    ))}
+                  </Stack>
+                )}
               </CardContent>
             </Card>
           </>
         )}
       </Stack>
+
+      <Dialog
+        open={Boolean(invoiceConfirm)}
+        onClose={() => setInvoiceConfirm(null)}
+        title="Mark invoice as paid?"
+        description={
+          invoiceConfirm
+            ? `Record manual settlement for ${invoiceConfirm.invoice_number} (${invoiceConfirm.currency_code} ${(invoiceConfirm.amount_minor / 100).toFixed(2)}) and activate associated entitlements?`
+            : undefined
+        }
+      >
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setInvoiceConfirm(null)}>
+            Cancel
+          </Button>
+          <Button
+            onClick={async () => {
+              if (!invoiceConfirm || !auth?.accessToken) return;
+              const inv = invoiceConfirm;
+              setInvoiceConfirm(null);
+              setError(null);
+              try {
+                await platformAdminApi.markInvoicePaid(auth.accessToken, inv.id);
+                setMessage(`Invoice ${inv.invoice_number} marked PAID.`);
+                await loadAll();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Unable to mark invoice paid.');
+              }
+            }}
+          >
+            Confirm Paid
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(complianceConfirm)}
+        onClose={() => setComplianceConfirm(null)}
+        title="Complete compliance request?"
+        description={
+          complianceConfirm
+            ? `Mark ${complianceConfirm.request_type} request as COMPLETED? Confirm all data fulfillment actions are finished first.`
+            : undefined
+        }
+      >
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setComplianceConfirm(null)}>
+            Cancel
+          </Button>
+          <Button
+            onClick={async () => {
+              if (!complianceConfirm || !auth?.accessToken) return;
+              const req = complianceConfirm;
+              setComplianceConfirm(null);
+              setError(null);
+              try {
+                await platformAdminApi.processComplianceRequest(auth.accessToken, req.id);
+                setMessage('Compliance request marked completed.');
+                await loadAll();
+              } catch (err) {
+                setError(
+                  err instanceof Error ? err.message : 'Unable to process compliance request.',
+                );
+              }
+            }}
+          >
+            Mark Completed
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </AdminShell>
   );
 }

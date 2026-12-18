@@ -356,6 +356,20 @@ export default function QRCodesStudioPage() {
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                       <Button
                         variant="outline"
+                        aria-label={`Copy link for QR code ${qr.label}`}
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(qr.target_url);
+                            notify({ title: 'QR link copied', variant: 'success' });
+                          } catch {
+                            notify({ title: 'Unable to copy link', variant: 'error' });
+                          }
+                        }}
+                      >
+                        Copy Link
+                      </Button>
+                      <Button
+                        variant="outline"
                         aria-label={`Preview SVG for QR code ${qr.label}`}
                         onClick={() => handlePreview(qr)}
                       >

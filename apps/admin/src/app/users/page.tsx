@@ -9,6 +9,9 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Dialog,
+  DialogFooter,
+  EmptyState,
   Input,
   Stack,
 } from '@menu-it/ui';
@@ -22,17 +25,22 @@ export default function AdminUsersPage() {
   const [password, setPassword] = useState('');
   const [query, setQuery] = useState('');
   const [users, setUsers] = useState<PlatformUserSummary[]>([]);
+  const [suspendTarget, setSuspendTarget] = useState<PlatformUserSummary | null>(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const loadUsers = useCallback(async () => {
     if (!auth?.accessToken) return;
+    setLoading(true);
     setError(null);
     try {
       const list = await platformAdminApi.listUsers(auth.accessToken, query.trim() || undefined);
       setUsers(list);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load users.');
+    } finally {
+      setLoading(false);
     }
   }, [auth?.accessToken, query]);
 
@@ -110,80 +118,113 @@ export default function AdminUsersPage() {
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                   />
-                  <Button variant="outline" onClick={() => void loadUsers()}>
+                  <Button variant="outline" loading={loading} onClick={() => void loadUsers()}>
                     Refresh
                   </Button>
                 </div>
               </div>
             </CardHeader>
             <CardContent>
-              <Stack gap="sm">
-                {users.map((u) => (
-                  <div
-                    key={u.id}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 12,
-                      padding: '10px 0',
-                      borderBottom: '1px solid var(--border)',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 600 }}>{u.display_name}</div>
-                      <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
-                        {u.email} · {u.email_verified ? 'Verified' : 'Unverified'}
+              {users.length === 0 ? (
+                <EmptyState
+                  title="No matching users"
+                  description={
+                    query.trim()
+                      ? `No platform accounts match "${query.trim()}".`
+                      : 'No registered platform accounts found.'
+                  }
+                />
+              ) : (
+                <Stack gap="sm">
+                  {users.map((u) => (
+                    <div
+                      key={u.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 12,
+                        padding: '10px 0',
+                        borderBottom: '1px solid var(--border)',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 600 }}>{u.display_name}</div>
+                        <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                          {u.email} · {u.email_verified ? 'Verified' : 'Unverified'}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <Badge variant={u.status === 'active' ? 'success' : 'outline'}>
+                          {u.status}
+                        </Badge>
+                        {u.status === 'active' ? (
+                          <Button size="sm" variant="outline" onClick={() => setSuspendTarget(u)}>
+                            Suspend
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={async () => {
+                              setError(null);
+                              try {
+                                await platformAdminApi.reactivateUser(auth.accessToken!, u.id);
+                                setMessage(`Reactivated ${u.email}.`);
+                                await loadUsers();
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : 'Action failed.');
+                              }
+                            }}
+                          >
+                            Reactivate
+                          </Button>
+                        )}
                       </div>
                     </div>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <Badge variant={u.status === 'active' ? 'success' : 'outline'}>
-                        {u.status}
-                      </Badge>
-                      {u.status === 'active' ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={async () => {
-                            setError(null);
-                            try {
-                              await platformAdminApi.suspendUser(auth.accessToken!, u.id);
-                              setMessage(`Suspended ${u.email}.`);
-                              await loadUsers();
-                            } catch (err) {
-                              setError(err instanceof Error ? err.message : 'Action failed.');
-                            }
-                          }}
-                        >
-                          Suspend
-                        </Button>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={async () => {
-                            setError(null);
-                            try {
-                              await platformAdminApi.reactivateUser(auth.accessToken!, u.id);
-                              setMessage(`Reactivated ${u.email}.`);
-                              await loadUsers();
-                            } catch (err) {
-                              setError(err instanceof Error ? err.message : 'Action failed.');
-                            }
-                          }}
-                        >
-                          Reactivate
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </Stack>
+                  ))}
+                </Stack>
+              )}
             </CardContent>
           </Card>
         )}
       </Stack>
+
+      <Dialog
+        open={Boolean(suspendTarget)}
+        onClose={() => setSuspendTarget(null)}
+        title="Suspend user account?"
+        description={
+          suspendTarget
+            ? `Suspend ${suspendTarget.display_name} (${suspendTarget.email})? They will lose access until reactivated.`
+            : undefined
+        }
+      >
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setSuspendTarget(null)}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={async () => {
+              if (!suspendTarget || !auth?.accessToken) return;
+              const target = suspendTarget;
+              setSuspendTarget(null);
+              setError(null);
+              try {
+                await platformAdminApi.suspendUser(auth.accessToken, target.id);
+                setMessage(`Suspended ${target.email}.`);
+                await loadUsers();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Action failed.');
+              }
+            }}
+          >
+            Suspend Account
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </AdminShell>
   );
 }

@@ -102,3 +102,30 @@ async def mark_notification_read(
         data={"id": str(notification_id), "status": "read"},
         meta=ResponseMeta(request_id=x_request_id or str(notification_id)),
     )
+
+
+@router.post(
+    "/mark-all-read",
+    response_model=APIResponse[dict[str, int]],
+    summary="Mark All Notifications as Read",
+)
+async def mark_all_notifications_read(
+    service: Annotated[NotificationService, Depends(get_notification_service)],
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    organization_id: Annotated[UUID | None, Depends(get_optional_organization_id)] = None,
+    x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
+) -> APIResponse[dict[str, int]]:
+    """Mark all unread in-app notifications as read for the authenticated user."""
+    count = 0
+    if service.repository is not None:
+        count = await service.repository.mark_all_as_read(
+            recipient_user_id=principal.user_id,
+            organization_id=organization_id,
+        )
+    await session.commit()
+    return APIResponse(
+        success=True,
+        data={"marked_read": count},
+        meta=ResponseMeta(request_id=x_request_id or "notifications-mark-all-read"),
+    )

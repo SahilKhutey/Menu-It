@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Annotated, Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
@@ -16,12 +17,19 @@ from menu_it.api.exceptions.responses import success_response
 from menu_it.api.schemas.common import APIResponse
 from menu_it.authorization.permissions import Permission
 from menu_it.authorization.policies import ORGANIZATION_ROLE_PERMISSIONS
+from menu_it.database.models.notification import NotificationModel
 from menu_it.database.models.ordering import (
     Order,
     OrderDeliveryAddress,
     OrderItem,
     OrderItemCustomization,
 )
+from menu_it.database.models.organization_membership import (
+    MembershipStatus,
+    OrganizationMembership,
+    OrganizationRole,
+)
+from menu_it.database.models.restaurant_configuration import RestaurantOperationalSetting
 from menu_it.database.models.table_operations import DiningTable
 from menu_it.database.session import get_db_session
 from menu_it.domain.base.errors import (
@@ -30,6 +38,8 @@ from menu_it.domain.base.errors import (
     EntityNotFoundError,
 )
 from menu_it.domain.ordering.rules import OrderStatus
+from menu_it.platform.realtime.broker import branch_event_broker
+from menu_it.services.kitchen import KitchenQueueService
 from menu_it.services.ordering import (
     CartService,
     CheckoutService,
@@ -58,6 +68,41 @@ def _handle_error(exc: Exception) -> None:
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
     raise exc
+
+
+async def _notify_org_operators(
+    session: AsyncSession,
+    *,
+    organization_id: UUID,
+    notification_type: str,
+    title: str,
+    body: str,
+    payload: dict[str, Any] | None = None,
+) -> None:
+    """Create in-app notifications for active owner/admin/manager members."""
+    res = await session.execute(
+        select(OrganizationMembership.user_id).where(
+            OrganizationMembership.organization_id == organization_id,
+            OrganizationMembership.status == MembershipStatus.ACTIVE,
+            OrganizationMembership.role.in_(
+                [OrganizationRole.OWNER, OrganizationRole.ADMIN, OrganizationRole.MANAGER]
+            ),
+        )
+    )
+    now = datetime.now(UTC)
+    for user_id in res.scalars().all():
+        session.add(
+            NotificationModel(
+                id=uuid4(),
+                organization_id=organization_id,
+                recipient_user_id=user_id,
+                type=notification_type,
+                title=title,
+                body=body,
+                payload=payload,
+                created_at=now,
+            )
+        )
 
 
 # ------------------------------------------------------------------
@@ -115,6 +160,7 @@ class CheckoutSubmitRequest(BaseModel):
     customer_email: str | None = Field(default=None, max_length=255)
     customer_notes: str | None = Field(default=None, max_length=500)
     delivery_address: DeliveryAddressInput | None = None
+    promotion_code: str | None = Field(default=None, max_length=50)
 
 
 class OrderStatusActionRequest(BaseModel):
@@ -353,8 +399,66 @@ async def submit_checkout(
             delivery_address=payload.delivery_address.model_dump()
             if payload.delivery_address
             else None,
+            promotion_code=payload.promotion_code,
         )
+        ingested_ticket = None
+        order_id_raw = data.get("order_id")
+        if order_id_raw:
+            order_uuid = UUID(str(order_id_raw))
+            order_obj = await session.get(Order, order_uuid)
+            if order_obj is not None and order_obj.order_status == OrderStatus.SUBMITTED.value:
+                ops_res = await session.execute(
+                    select(RestaurantOperationalSetting).where(
+                        RestaurantOperationalSetting.organization_id == order_obj.organization_id,
+                        RestaurantOperationalSetting.restaurant_id == order_obj.restaurant_id,
+                    )
+                )
+                ops = ops_res.scalar_one_or_none()
+                if ops is not None and ops.auto_accept_orders:
+                    order_obj = await OrderLifecycleService(session).transition_order(
+                        organization_id=order_obj.organization_id,
+                        order_id=order_obj.id,
+                        target_status=OrderStatus.ACCEPTED.value,
+                        actor_id=None,
+                        expected_version=order_obj.version,
+                        reason="Auto-accepted by restaurant settings",
+                    )
+                    ingested_ticket = await KitchenQueueService(session).ingest_accepted_order(
+                        organization_id=order_obj.organization_id,
+                        order_id=order_obj.id,
+                        event_id=f"order-accepted:{order_obj.id}",
+                    )
+                    data["order_status"] = order_obj.order_status
+                total_display = f"{order_obj.currency_code} {order_obj.grand_total_minor / 100:.2f}"
+                label = (
+                    f"Auto-accepted order {order_obj.order_number}"
+                    if ingested_ticket is not None
+                    else f"New order {order_obj.order_number}"
+                )
+                await _notify_org_operators(
+                    session,
+                    organization_id=order_obj.organization_id,
+                    notification_type="order.submitted",
+                    title=label,
+                    body=(
+                        f"{order_obj.order_type.replace('_', ' ')} · "
+                        f"{order_obj.customer_name or 'Guest'} · {total_display}"
+                    ),
+                    payload={"order_id": str(order_obj.id), "branch_id": str(order_obj.branch_id)},
+                )
         await session.commit()
+        if ingested_ticket is not None:
+            await branch_event_broker.publish(
+                "kitchen",
+                ingested_ticket.branch_id,
+                "ticket_ingested",
+                {
+                    "ticket_id": str(ingested_ticket.id),
+                    "order_id": str(ingested_ticket.order_id),
+                    "ticket_number": ingested_ticket.ticket_number,
+                    "status": ingested_ticket.status,
+                },
+            )
     except Exception as exc:
         _handle_error(exc)
     return success_response(data=data, request_id=get_request_id(request))
@@ -424,7 +528,35 @@ async def _run_order_transition(
             expected_version=payload.expected_version,
             reason=payload.reason,
         )
+        ingested_ticket = None
+        if target_status == OrderStatus.ACCEPTED:
+            ingested_ticket = await KitchenQueueService(session).ingest_accepted_order(
+                organization_id=tenant.organization_id,
+                order_id=order.id,
+                event_id=f"order-accepted:{order.id}",
+            )
+        if target_status in {OrderStatus.CANCELLED, OrderStatus.REJECTED}:
+            await _notify_org_operators(
+                session,
+                organization_id=tenant.organization_id,
+                notification_type=f"order.{target_status.value.lower()}",
+                title=f"Order {order.order_number} {target_status.value.lower()}",
+                body=payload.reason or f"Marked {target_status.value.lower()} by staff.",
+                payload={"order_id": str(order.id), "branch_id": str(order.branch_id)},
+            )
         await session.commit()
+        if ingested_ticket is not None:
+            await branch_event_broker.publish(
+                "kitchen",
+                ingested_ticket.branch_id,
+                "ticket_ingested",
+                {
+                    "ticket_id": str(ingested_ticket.id),
+                    "order_id": str(ingested_ticket.order_id),
+                    "ticket_number": ingested_ticket.ticket_number,
+                    "status": ingested_ticket.status,
+                },
+            )
     except Exception as exc:
         _handle_error(exc)
     return success_response(data=_ser_order(order), request_id=get_request_id(request))

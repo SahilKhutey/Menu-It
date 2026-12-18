@@ -39,6 +39,7 @@ export default function RestaurantPublicProfilePage(props: {
   const [revisions, setRevisions] = useState<ConfigurationRevisionDTO[]>([]);
   const [saving, setSaving] = useState(false);
   const [confirmUnpublishOpen, setConfirmUnpublishOpen] = useState(false);
+  const [restoreTargetRev, setRestoreTargetRev] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -196,13 +197,29 @@ export default function RestaurantPublicProfilePage(props: {
                   Unpublish
                 </Button>
                 {publicSlug && pubStatus === 'published' && (
-                  <Link
-                    href={`/r/${encodeURIComponent(publicSlug)}`}
-                    target="_blank"
-                    className="secondary-button"
-                  >
-                    Open Public Storefront
-                  </Link>
+                  <>
+                    <Link
+                      href={`/r/${encodeURIComponent(publicSlug)}`}
+                      target="_blank"
+                      className="secondary-button"
+                    >
+                      Open Public Storefront
+                    </Link>
+                    <Button
+                      variant="outline"
+                      onClick={async () => {
+                        try {
+                          const url = `${window.location.origin}/r/${encodeURIComponent(publicSlug)}`;
+                          await navigator.clipboard.writeText(url);
+                          notify({ title: 'Storefront URL copied', variant: 'success' });
+                        } catch {
+                          notify({ title: 'Unable to copy link', variant: 'error' });
+                        }
+                      }}
+                    >
+                      Copy Public Link
+                    </Button>
+                  </>
                 )}
               </div>
             </Stack>
@@ -246,7 +263,7 @@ export default function RestaurantPublicProfilePage(props: {
                       size="sm"
                       variant="outline"
                       disabled={saving || rev.revision_number === revision}
-                      onClick={() => void handleRestore(rev.revision_number)}
+                      onClick={() => setRestoreTargetRev(rev.revision_number)}
                     >
                       {rev.revision_number === revision ? 'Active' : 'Restore'}
                     </Button>
@@ -257,6 +274,22 @@ export default function RestaurantPublicProfilePage(props: {
           </Card>
         )}
       </Stack>
+
+      <ConfirmDialog
+        open={restoreTargetRev !== null}
+        loading={saving}
+        title={
+          restoreTargetRev !== null ? `Restore revision v${restoreTargetRev}?` : 'Restore revision?'
+        }
+        description="Your live public storefront profile will immediately revert to the selected revision."
+        confirmLabel="Restore revision"
+        onConfirm={() => {
+          const target = restoreTargetRev;
+          setRestoreTargetRev(null);
+          if (target !== null) void handleRestore(target);
+        }}
+        onCancel={() => setRestoreTargetRev(null)}
+      />
 
       <ConfirmDialog
         open={confirmUnpublishOpen}

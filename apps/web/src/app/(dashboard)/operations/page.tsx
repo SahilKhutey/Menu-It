@@ -10,6 +10,8 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Dialog,
+  DialogFooter,
   EmptyState,
   Input,
   Select,
@@ -21,6 +23,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/providers/ToastProvider';
 import {
   tableOpsApi,
+  type DiningSessionDTO,
   type DiningTableDTO,
   type LiveOperationsSnapshotDTO,
   type TableOperationalStatus,
@@ -41,10 +44,15 @@ export default function LiveOperationsPage() {
   const { notify } = useToast();
 
   const [branchId, setBranchId] = useState('');
+  const [floorFilter, setFloorFilter] = useState('ALL');
   const [snapshot, setSnapshot] = useState<LiveOperationsSnapshotDTO | null>(null);
-  const [selectedTable, setSelectedTable] = useState<DiningTableDTO | null>(null);
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [partySize, setPartySize] = useState('2');
   const [guestName, setGuestName] = useState('');
+  const [transferSession, setTransferSession] = useState<DiningSessionDTO | null>(null);
+  const [transferTableId, setTransferTableId] = useState('');
+  const [transferReason, setTransferReason] = useState('');
+  const [transferring, setTransferring] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -70,7 +78,27 @@ export default function LiveOperationsPage() {
     return () => clearInterval(timer);
   }, [loadSnapshot]);
 
-  const tables = useMemo(() => snapshot?.tables ?? [], [snapshot]);
+  const allTables = useMemo(() => snapshot?.tables ?? [], [snapshot]);
+  const floors = useMemo(() => snapshot?.floors ?? [], [snapshot]);
+  const tables = useMemo(
+    () => (floorFilter === 'ALL' ? allTables : allTables.filter((t) => t.floor_id === floorFilter)),
+    [allTables, floorFilter],
+  );
+  const selectedTable = useMemo<DiningTableDTO | null>(
+    () => allTables.find((t) => t.id === selectedTableId) ?? null,
+    [allTables, selectedTableId],
+  );
+  const transferableTables = useMemo(
+    () =>
+      allTables.filter(
+        (t) =>
+          t.is_active &&
+          (t.operational_status === 'AVAILABLE' ||
+            t.operational_status === 'RESERVED' ||
+            t.operational_status === 'HELD'),
+      ),
+    [allTables],
+  );
 
   async function handleSeatWalkIn(e: FormEvent) {
     e.preventDefault();
@@ -84,7 +112,7 @@ export default function LiveOperationsPage() {
       setGuestName('');
       notify({ title: `Seated at ${selectedTable.table_code}`, variant: 'success' });
       await loadSnapshot();
-      setSelectedTable(null);
+      setSelectedTableId(null);
     } catch (err) {
       notify({
         title: 'Seating failed',
@@ -109,16 +137,36 @@ export default function LiveOperationsPage() {
             flexWrap: 'wrap',
           }}
         >
-          {availableBranches.length > 0 && (
-            <div style={{ minWidth: 260 }}>
-              <Select
-                label="Branch"
-                value={branchId}
-                onChange={(e) => setBranchId(e.target.value)}
-                options={availableBranches.map((b) => ({ value: b.id, label: b.name }))}
-              />
-            </div>
-          )}
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            {availableBranches.length > 0 && (
+              <div style={{ minWidth: 240 }}>
+                <Select
+                  label="Branch"
+                  value={branchId}
+                  onChange={(e) => {
+                    setBranchId(e.target.value);
+                    setFloorFilter('ALL');
+                    setSelectedTableId(null);
+                  }}
+                  options={availableBranches.map((b) => ({ value: b.id, label: b.name }))}
+                />
+              </div>
+            )}
+            {floors.length > 1 && (
+              <div style={{ minWidth: 180 }}>
+                <Select
+                  label="Floor"
+                  value={floorFilter}
+                  onChange={(e) => setFloorFilter(e.target.value)}
+                  options={[
+                    { value: 'ALL', label: 'All Floors' },
+                    ...floors.map((f) => ({ value: f.id, label: f.name })),
+                  ]}
+                />
+              </div>
+            )}
+            <Badge variant="success">Live · 15s</Badge>
+          </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Link href="/operations/floors">
               <Button variant="outline">Floor Editor</Button>
@@ -172,7 +220,7 @@ export default function LiveOperationsPage() {
                   borderColor:
                     selectedTable?.id === t.id ? 'var(--brand-primary, #f97316)' : undefined,
                 }}
-                onClick={() => setSelectedTable(t)}
+                onClick={() => setSelectedTableId(t.id)}
               >
                 <CardHeader>
                   <div
@@ -207,7 +255,7 @@ export default function LiveOperationsPage() {
                 <CardTitle>
                   Table {selectedTable.table_code} ({selectedTable.display_name})
                 </CardTitle>
-                <Button variant="outline" onClick={() => setSelectedTable(null)}>
+                <Button variant="outline" onClick={() => setSelectedTableId(null)}>
                   Close
                 </Button>
               </div>
@@ -233,7 +281,7 @@ export default function LiveOperationsPage() {
                             'Marked available by staff',
                           );
                           await loadSnapshot();
-                          setSelectedTable(null);
+                          setSelectedTableId(null);
                         } catch (err) {
                           setError(
                             err instanceof Error ? err.message : 'Unable to update table status.',
@@ -260,7 +308,7 @@ export default function LiveOperationsPage() {
                             'Staff hold',
                           );
                           await loadSnapshot();
-                          setSelectedTable(null);
+                          setSelectedTableId(null);
                         } catch (err) {
                           setError(err instanceof Error ? err.message : 'Unable to hold table.');
                         }
@@ -285,7 +333,7 @@ export default function LiveOperationsPage() {
                             'Table marked for cleaning',
                           );
                           await loadSnapshot();
-                          setSelectedTable(null);
+                          setSelectedTableId(null);
                         } catch (err) {
                           setError(
                             err instanceof Error ? err.message : 'Unable to mark table cleaning.',
@@ -315,7 +363,7 @@ export default function LiveOperationsPage() {
                             'Marked out of service',
                           );
                           await loadSnapshot();
-                          setSelectedTable(null);
+                          setSelectedTableId(null);
                         } catch (err) {
                           setError(
                             err instanceof Error
@@ -338,9 +386,6 @@ export default function LiveOperationsPage() {
                           accessToken,
                           activeOrganization.id,
                           selectedTable.id,
-                        );
-                        setSelectedTable((prev) =>
-                          prev ? { ...prev, qr_public_url: res.data.public_url } : prev,
                         );
                         notify({
                           title: 'Table QR assigned',
@@ -444,29 +489,47 @@ export default function LiveOperationsPage() {
                       <strong>{sess.session_reference}</strong> · {sess.guest_name || 'Walk-in'} (
                       {sess.party_size} guests)
                     </div>
-                    <Button
-                      variant="outline"
-                      aria-label={`Complete session ${sess.session_reference}`}
-                      onClick={async () => {
-                        if (!accessToken || !activeOrganization) return;
-                        setError(null);
-                        try {
-                          await tableOpsApi.completeSession(
-                            accessToken,
-                            activeOrganization.id,
-                            sess.id,
-                          );
-                          notify({ title: 'Session completed', variant: 'success' });
-                          await loadSnapshot();
-                        } catch (err) {
-                          setError(
-                            err instanceof Error ? err.message : 'Unable to complete session.',
-                          );
-                        }
-                      }}
-                    >
-                      Complete Session
-                    </Button>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {transferableTables.length > 0 && (
+                        <Button
+                          variant="outline"
+                          aria-label={`Transfer session ${sess.session_reference}`}
+                          onClick={() => {
+                            setTransferSession(sess);
+                            const fitting =
+                              transferableTables.find((t) => t.capacity_max >= sess.party_size) ??
+                              transferableTables[0];
+                            setTransferTableId(fitting?.id ?? '');
+                            setTransferReason('');
+                          }}
+                        >
+                          Transfer
+                        </Button>
+                      )}
+                      <Button
+                        variant="outline"
+                        aria-label={`Complete session ${sess.session_reference}`}
+                        onClick={async () => {
+                          if (!accessToken || !activeOrganization) return;
+                          setError(null);
+                          try {
+                            await tableOpsApi.completeSession(
+                              accessToken,
+                              activeOrganization.id,
+                              sess.id,
+                            );
+                            notify({ title: 'Session completed', variant: 'success' });
+                            await loadSnapshot();
+                          } catch (err) {
+                            setError(
+                              err instanceof Error ? err.message : 'Unable to complete session.',
+                            );
+                          }
+                        }}
+                      >
+                        Complete Session
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </Stack>
@@ -474,6 +537,73 @@ export default function LiveOperationsPage() {
           </Card>
         )}
       </Stack>
+
+      <Dialog
+        open={Boolean(transferSession)}
+        onClose={() => setTransferSession(null)}
+        title={
+          transferSession
+            ? `Transfer ${transferSession.session_reference}`
+            : 'Transfer Dining Session'
+        }
+        description={
+          transferSession
+            ? `Move ${transferSession.guest_name || 'Walk-in'} (${transferSession.party_size} guests) to another table.`
+            : undefined
+        }
+      >
+        <Stack gap="md">
+          <Select
+            label="Destination Table"
+            value={transferTableId}
+            onChange={(e) => setTransferTableId(e.target.value)}
+            options={transferableTables.map((t) => ({
+              value: t.id,
+              label: `${t.table_code} — ${t.display_name} (${t.capacity_max} seats · ${t.operational_status})`,
+            }))}
+          />
+          <Input
+            label="Reason (optional)"
+            placeholder="Guest requested patio seating"
+            value={transferReason}
+            onChange={(e) => setTransferReason(e.target.value)}
+          />
+        </Stack>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setTransferSession(null)}>
+            Cancel
+          </Button>
+          <Button
+            loading={transferring}
+            disabled={!transferTableId}
+            onClick={async () => {
+              if (!transferSession || !transferTableId || !accessToken || !activeOrganization) {
+                return;
+              }
+              setTransferring(true);
+              setError(null);
+              try {
+                await tableOpsApi.transferSession(
+                  accessToken,
+                  activeOrganization.id,
+                  transferSession.id,
+                  [transferTableId],
+                  transferReason.trim() || undefined,
+                );
+                notify({ title: 'Session transferred', variant: 'success' });
+                setTransferSession(null);
+                await loadSnapshot();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Unable to transfer session.');
+              } finally {
+                setTransferring(false);
+              }
+            }}
+          >
+            Confirm Transfer
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </PageContainer>
   );
 }

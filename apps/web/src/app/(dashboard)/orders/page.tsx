@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   Alert,
   Badge,
@@ -12,6 +13,7 @@ import {
   Dialog,
   DialogFooter,
   EmptyState,
+  Input,
   Select,
   Stack,
 } from '@menu-it/ui';
@@ -47,6 +49,14 @@ const NEXT_ACTIONS: Record<
   DISPATCHED: [{ action: 'complete', label: 'Complete' }],
 };
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 export default function RestaurantOrdersBoardPage() {
   const { accessToken } = useAuth();
   const { activeOrganization, availableBranches } = useActiveOrganization();
@@ -55,6 +65,7 @@ export default function RestaurantOrdersBoardPage() {
   const [branchId, setBranchId] = useState('');
   const [orders, setOrders] = useState<OrderDTO[]>([]);
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
   const [confirmAction, setConfirmAction] = useState<{
     order: OrderDTO;
     action: 'reject' | 'cancel';
@@ -63,6 +74,11 @@ export default function RestaurantOrdersBoardPage() {
   const [detailOrder, setDetailOrder] = useState<OrderDetailDTO | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const seenSubmittedRef = useRef<Set<string> | null>(null);
+
+  useEffect(() => {
+    seenSubmittedRef.current = null;
+  }, [branchId]);
 
   useEffect(() => {
     if (!branchId && availableBranches.length > 0) {
@@ -79,20 +95,93 @@ export default function RestaurantOrdersBoardPage() {
         activeOrganization.id,
         branchId,
       );
-      setOrders(res.data ?? []);
+      const incoming = res.data ?? [];
+      const currentSubmitted = new Set(
+        incoming.filter((o) => o.order_status === 'SUBMITTED').map((o) => o.id),
+      );
+      if (seenSubmittedRef.current !== null) {
+        const fresh = incoming.filter(
+          (o) => o.order_status === 'SUBMITTED' && !seenSubmittedRef.current?.has(o.id),
+        );
+        if (fresh.length > 0) {
+          notify({
+            title:
+              fresh.length === 1
+                ? `New order ${fresh[0].order_number}`
+                : `${fresh.length} new orders received`,
+            description:
+              fresh.length === 1
+                ? `${fresh[0].order_type} · ${fresh[0].customer_name || 'Guest'}`
+                : 'Review and accept incoming orders below.',
+            variant: 'info',
+          });
+        }
+      }
+      seenSubmittedRef.current = currentSubmitted;
+      setOrders(incoming);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load restaurant orders.');
     }
-  }, [accessToken, activeOrganization, branchId]);
+  }, [accessToken, activeOrganization, branchId, notify]);
 
   useEffect(() => {
     void loadOrders();
-    const timer = setInterval(() => void loadOrders(), 10000);
+    const timer = setInterval(() => void loadOrders(), 5000);
     return () => clearInterval(timer);
   }, [loadOrders]);
 
-  const filtered =
-    statusFilter === 'ALL' ? orders : orders.filter((o) => o.order_status === statusFilter);
+  const newCount = orders.filter((o) => o.order_status === 'SUBMITTED').length;
+  const queryLower = searchQuery.trim().toLowerCase();
+  const filtered = orders.filter((o) => {
+    if (statusFilter !== 'ALL' && o.order_status !== statusFilter) return false;
+    if (!queryLower) return true;
+    return (
+      o.order_number.toLowerCase().includes(queryLower) ||
+      (o.customer_name ?? '').toLowerCase().includes(queryLower)
+    );
+  });
+
+  function printOrderSlip(order: OrderDetailDTO) {
+    const win = window.open('', '_blank', 'width=420,height=640');
+    if (!win) {
+      notify({
+        title: 'Pop-up blocked',
+        description: 'Allow pop-ups to print order slips.',
+        variant: 'error',
+      });
+      return;
+    }
+    const rows = order.items
+      .map((item) => {
+        const mods = item.customizations
+          .map((c) => `${c.quantity}x ${escapeHtml(c.option_name)}`)
+          .join(', ');
+        return `<tr>
+          <td style="padding:4px 0"><strong>${item.quantity}x ${escapeHtml(item.product_name)}</strong>${
+            mods ? `<div style="font-size:11px;color:#555">${mods}</div>` : ''
+          }${item.notes ? `<div style="font-size:11px;color:#b91c1c">Note: ${escapeHtml(item.notes)}</div>` : ''}</td>
+          <td style="text-align:right;vertical-align:top;padding:4px 0">${escapeHtml(order.currency_code)} ${(item.line_subtotal_minor / 100).toFixed(2)}</td>
+        </tr>`;
+      })
+      .join('');
+    win.document
+      .write(`<!doctype html><html><head><title>${escapeHtml(order.order_number)}</title></head>
+      <body style="font-family:monospace;padding:16px;color:#111;max-width:340px">
+        <h2 style="margin:0 0 4px">${escapeHtml(order.order_number)}</h2>
+        <div style="font-size:12px;margin-bottom:8px">${escapeHtml(order.order_type)} · ${escapeHtml(order.order_status)} · ${escapeHtml(order.payment_status)}</div>
+        <div style="font-size:12px;margin-bottom:8px">${escapeHtml(order.customer_name || 'Guest')}${order.customer_phone ? ` · ${escapeHtml(order.customer_phone)}` : ''}${order.table_code ? ` · Table ${escapeHtml(order.table_code)}` : ''}</div>
+        <hr/>
+        <table style="width:100%;border-collapse:collapse;font-size:12px">${rows}</table>
+        <hr/>
+        <div style="display:flex;justify-content:space-between;font-size:12px"><span>Subtotal</span><span>${escapeHtml(order.currency_code)} ${(order.subtotal_minor / 100).toFixed(2)}</span></div>
+        <div style="display:flex;justify-content:space-between;font-size:12px"><span>Tax</span><span>${escapeHtml(order.currency_code)} ${(order.tax_minor / 100).toFixed(2)}</span></div>
+        <div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px;margin-top:4px"><span>Total</span><span>${escapeHtml(order.currency_code)} ${(order.grand_total_minor / 100).toFixed(2)}</span></div>
+        ${order.customer_notes ? `<p style="font-size:11px;margin-top:10px"><strong>Notes:</strong> ${escapeHtml(order.customer_notes)}</p>` : ''}
+      </body></html>`);
+    win.document.close();
+    win.focus();
+    win.print();
+  }
 
   return (
     <PageContainer
@@ -130,6 +219,21 @@ export default function RestaurantOrdersBoardPage() {
               ]}
             />
           </div>
+          <div style={{ minWidth: 200 }}>
+            <Input
+              label="Search"
+              placeholder="Order # or guest name"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+          <Badge variant="success" data-testid="orders-live-badge">
+            Live · 5s
+          </Badge>
+          {newCount > 0 && <Badge variant="primary">{newCount} new</Badge>}
+          <Link href="/kitchen">
+            <Button variant="outline">Kitchen Display</Button>
+          </Link>
           <Button variant="outline" onClick={() => void loadOrders()}>
             Refresh
           </Button>
@@ -392,15 +496,43 @@ export default function RestaurantOrdersBoardPage() {
                 ))
               )}
             </Stack>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600 }}>
-              <span>Total</span>
-              <span>
-                {detailOrder.currency_code} {(detailOrder.grand_total_minor / 100).toFixed(2)}
-              </span>
+            <div style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>Subtotal</span>
+                <span>
+                  {detailOrder.currency_code} {(detailOrder.subtotal_minor / 100).toFixed(2)}
+                </span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>Tax</span>
+                <span>
+                  {detailOrder.currency_code} {(detailOrder.tax_minor / 100).toFixed(2)}
+                </span>
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontWeight: 700,
+                  fontSize: 15,
+                  paddingTop: 4,
+                  borderTop: '1px solid var(--border)',
+                }}
+              >
+                <span>Total</span>
+                <span>
+                  {detailOrder.currency_code} {(detailOrder.grand_total_minor / 100).toFixed(2)}
+                </span>
+              </div>
             </div>
           </Stack>
         )}
         <DialogFooter>
+          {detailOrder && (
+            <Button variant="outline" onClick={() => printOrderSlip(detailOrder)}>
+              Print Slip
+            </Button>
+          )}
           <Button variant="outline" onClick={() => setDetailOrder(null)}>
             Close
           </Button>

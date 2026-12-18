@@ -80,13 +80,33 @@ export interface OrderDetailDTO extends OrderDTO {
 export interface OrderTrackingDTO {
   order_id: string;
   order_number: string;
+  restaurant_name?: string | null;
+  branch_name?: string | null;
   order_type: string;
   order_status: string;
+  payment_status?: string | null;
   fulfillment_status: string;
   currency_code: string;
+  subtotal_minor?: number;
+  discount_minor?: number;
+  tax_minor?: number;
   grand_total_minor: number;
+  customer_name?: string | null;
+  customer_notes?: string | null;
   submitted_at: string;
   timeline: Array<{ status: string; occurred_at: string }>;
+  items?: Array<{
+    id: string;
+    product_name: string;
+    quantity: number;
+    line_subtotal_minor: number;
+    notes?: string | null;
+    customizations: Array<{
+      option_name: string;
+      customization_type: string;
+      quantity: number;
+    }>;
+  }>;
 }
 
 async function fetchJson<T>(path: string, init?: RequestInit): Promise<{ data: T }> {
@@ -161,6 +181,7 @@ export const orderingApi = {
       customer_notes?: string;
       table_id?: string | null;
       dining_session_id?: string | null;
+      promotion_code?: string | null;
       delivery_address?: {
         recipient_name: string;
         recipient_phone: string;

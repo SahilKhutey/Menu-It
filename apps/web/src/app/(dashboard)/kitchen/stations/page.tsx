@@ -26,10 +26,17 @@ import {
   type KitchenStationDTO,
   type KitchenStationRouteDTO,
 } from '@/services/kitchen-api';
+import { menuApi } from '@/services/menu-api';
+
+interface RouteOption {
+  id: string;
+  label: string;
+}
 
 export default function KitchenStationsPage() {
   const { accessToken } = useAuth();
-  const { activeOrganization, availableBranches } = useActiveOrganization();
+  const { activeOrganization, availableBranches, selectedRestaurantId, availableRestaurants } =
+    useActiveOrganization();
   const { notify } = useToast();
 
   const [branchId, setBranchId] = useState('');
@@ -44,10 +51,50 @@ export default function KitchenStationsPage() {
   const [deletingStation, setDeletingStation] = useState<KitchenStationDTO | null>(null);
   const [routingStation, setRoutingStation] = useState<KitchenStationDTO | null>(null);
   const [routes, setRoutes] = useState<KitchenStationRouteDTO[]>([]);
+  const [categoryOptions, setCategoryOptions] = useState<RouteOption[]>([]);
+  const [productOptions, setProductOptions] = useState<RouteOption[]>([]);
   const [routeTargetType, setRouteTargetType] = useState<'category' | 'product'>('category');
   const [routeTargetId, setRouteTargetId] = useState('');
   const [routePrepSeconds, setRoutePrepSeconds] = useState('300');
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const selectedBranchRestaurantId =
+    availableBranches.find((b) => b.id === branchId)?.restaurant_id ||
+    selectedRestaurantId ||
+    availableRestaurants[0]?.id ||
+    '';
+
+  const loadCatalogOptions = useCallback(async () => {
+    if (!accessToken || !activeOrganization || !selectedBranchRestaurantId) return;
+    try {
+      const menusRes = await menuApi.listMenus(
+        accessToken,
+        activeOrganization.id,
+        selectedBranchRestaurantId,
+      );
+      const cats: RouteOption[] = [];
+      const prods: RouteOption[] = [];
+      for (const menu of menusRes.data ?? []) {
+        const catRes = await menuApi
+          .listCategories(accessToken, activeOrganization.id, menu.id)
+          .catch(() => ({ data: [] }));
+        for (const cat of catRes.data ?? []) {
+          cats.push({ id: cat.id, label: `${menu.name} › ${cat.name}` });
+          const prodRes = await menuApi
+            .listProducts(accessToken, activeOrganization.id, cat.id)
+            .catch(() => ({ data: [] }));
+          for (const prod of prodRes.data ?? []) {
+            prods.push({ id: prod.id, label: `${cat.name} › ${prod.name}` });
+          }
+        }
+      }
+      setCategoryOptions(cats);
+      setProductOptions(prods);
+    } catch {
+      // Non-blocking fallback to manual UUID input
+    }
+  }, [accessToken, activeOrganization, selectedBranchRestaurantId]);
 
   useEffect(() => {
     if (!branchId && availableBranches.length > 0) {
@@ -57,12 +104,15 @@ export default function KitchenStationsPage() {
 
   const loadStations = useCallback(async () => {
     if (!accessToken || !activeOrganization || !branchId) return;
+    setLoading(true);
     setError(null);
     try {
       const res = await kitchenApi.listStations(accessToken, activeOrganization.id, branchId);
       setStations(res.data ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load stations.');
+    } finally {
+      setLoading(false);
     }
   }, [accessToken, activeOrganization, branchId]);
 
@@ -121,9 +171,14 @@ export default function KitchenStationsPage() {
               />
             </div>
           )}
-          <Link href="/kitchen">
-            <Button variant="outline">Back to Kitchen Display</Button>
-          </Link>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button variant="outline" loading={loading} onClick={() => void loadStations()}>
+              Refresh
+            </Button>
+            <Link href="/kitchen">
+              <Button variant="outline">Back to Kitchen Display</Button>
+            </Link>
+          </div>
         </div>
 
         {!accessToken && (
@@ -209,6 +264,7 @@ export default function KitchenStationsPage() {
                           setRoutingStation(s);
                           setRouteTargetId('');
                           if (!accessToken || !activeOrganization) return;
+                          void loadCatalogOptions();
                           try {
                             const res = await kitchenApi.listStationRoutes(
                               accessToken,
@@ -357,25 +413,48 @@ export default function KitchenStationsPage() {
         open={Boolean(routingStation)}
         onClose={() => setRoutingStation(null)}
         title={routingStation ? `Routing rules — ${routingStation.name}` : 'Routing rules'}
-        description="Route items by category ID or product ID to this station with a default prep time."
+        description="Route menu categories or individual dishes to this station with a default prep time."
       >
         <Stack gap="md">
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <Select
               label="Match By"
               value={routeTargetType}
-              onChange={(e) => setRouteTargetType(e.target.value as 'category' | 'product')}
+              onChange={(e) => {
+                setRouteTargetType(e.target.value as 'category' | 'product');
+                setRouteTargetId('');
+              }}
               options={[
-                { value: 'category', label: 'Category ID' },
-                { value: 'product', label: 'Product ID' },
+                { value: 'category', label: 'Category' },
+                { value: 'product', label: 'Dish / Product' },
               ]}
             />
-            <Input
-              label="Target UUID"
-              placeholder="00000000-0000-..."
-              value={routeTargetId}
-              onChange={(e) => setRouteTargetId(e.target.value)}
-            />
+            {(() => {
+              const opts = routeTargetType === 'category' ? categoryOptions : productOptions;
+              if (opts.length > 0) {
+                return (
+                  <div style={{ minWidth: 220, flex: '1 1 220px' }}>
+                    <Select
+                      label={routeTargetType === 'category' ? 'Category' : 'Dish / Product'}
+                      value={routeTargetId}
+                      onChange={(e) => setRouteTargetId(e.target.value)}
+                      options={[
+                        { value: '', label: 'Select target...' },
+                        ...opts.map((o) => ({ value: o.id, label: o.label })),
+                      ]}
+                    />
+                  </div>
+                );
+              }
+              return (
+                <Input
+                  label="Target UUID"
+                  placeholder="00000000-0000-..."
+                  value={routeTargetId}
+                  onChange={(e) => setRouteTargetId(e.target.value)}
+                />
+              );
+            })()}
             <Input
               label="Prep Seconds"
               type="number"
@@ -441,21 +520,33 @@ export default function KitchenStationsPage() {
                   }}
                 >
                   <span>
-                    {rt.category_id ? `Category: ${rt.category_id}` : `Product: ${rt.product_id}`} ·{' '}
-                    {rt.default_prep_seconds}s
+                    {rt.category_id
+                      ? `Category: ${categoryOptions.find((o) => o.id === rt.category_id)?.label ?? rt.category_id}`
+                      : `Dish: ${productOptions.find((o) => o.id === rt.product_id)?.label ?? rt.product_id}`}{' '}
+                    · {rt.default_prep_seconds}s
                   </span>
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={async () => {
                       if (!routingStation || !accessToken || !activeOrganization) return;
-                      await kitchenApi.deleteStationRoute(
-                        accessToken,
-                        activeOrganization.id,
-                        routingStation.id,
-                        rt.id,
-                      );
-                      setRoutes((prev) => prev.filter((item) => item.id !== rt.id));
+                      try {
+                        await kitchenApi.deleteStationRoute(
+                          accessToken,
+                          activeOrganization.id,
+                          routingStation.id,
+                          rt.id,
+                        );
+                        setRoutes((prev) => prev.filter((item) => item.id !== rt.id));
+                        notify({ title: 'Routing rule removed', variant: 'info' });
+                      } catch (err) {
+                        notify({
+                          title: 'Remove failed',
+                          description:
+                            err instanceof Error ? err.message : 'Unable to remove routing rule.',
+                          variant: 'error',
+                        });
+                      }
                     }}
                   >
                     Remove

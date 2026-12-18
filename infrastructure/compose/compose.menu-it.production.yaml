@@ -31,6 +31,10 @@ services:
   web:
     image: ghcr.io/sahilkhutey/menu-it-web:${IMAGE_TAG:?IMAGE_TAG is required}
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
@@ -51,6 +55,10 @@ services:
   admin:
     image: ghcr.io/sahilkhutey/menu-it-admin:${IMAGE_TAG:?IMAGE_TAG is required}
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
@@ -71,6 +79,10 @@ services:
   api:
     image: ghcr.io/sahilkhutey/menu-it-api:${IMAGE_TAG:?IMAGE_TAG is required}
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     env_file:
       - ${RUNTIME_ENV_FILE:-/opt/menu-it/.env.production}
     environment:
@@ -93,6 +105,7 @@ services:
     networks:
       - application
       - database
+      - egress
     depends_on:
       postgres:
         condition: service_healthy
@@ -112,6 +125,10 @@ services:
   worker:
     image: ghcr.io/sahilkhutey/menu-it-api:${IMAGE_TAG:?IMAGE_TAG is required}
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     command: ["arq", "menu_it.platform.jobs.worker.WorkerSettings"]
     env_file:
       - ${RUNTIME_ENV_FILE:-/opt/menu-it/.env.production}
@@ -127,6 +144,7 @@ services:
       - menu_it_storage:/app/storage
     networks:
       - database
+      - egress
     depends_on:
       postgres:
         condition: service_healthy
@@ -136,6 +154,10 @@ services:
   outbox-worker:
     image: ghcr.io/sahilkhutey/menu-it-api:${IMAGE_TAG:?IMAGE_TAG is required}
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     command: ["python", "-m", "menu_it.worker"]
     env_file:
       - ${RUNTIME_ENV_FILE:-/opt/menu-it/.env.production}
@@ -151,6 +173,7 @@ services:
       - menu_it_storage:/app/storage
     networks:
       - database
+      - egress
     depends_on:
       postgres:
         condition: service_healthy
@@ -200,6 +223,7 @@ services:
 
 networks:
   edge:
+  egress:
   application:
     internal: true
   database:

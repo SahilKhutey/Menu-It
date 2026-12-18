@@ -4,6 +4,7 @@ import { use } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle, Grid } from '@menu-it/ui';
 import { PageContainer } from '@/components/shell';
+import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
 
 const SECTIONS = [
   {
@@ -57,10 +58,14 @@ export default function RestaurantSettingsOverviewPage(props: {
   params: Promise<{ restaurantId: string }>;
 }) {
   const params = use(props.params);
+  const orgCtx = useOptionalActiveOrganization();
+  const restaurantName = orgCtx?.availableRestaurants.find(
+    (r) => r.id === params.restaurantId,
+  )?.name;
   return (
     <PageContainer
-      title="Restaurant Configuration"
-      description={`Centralized identity, branding, hours, service modes, and public profile settings for ${params.restaurantId}.`}
+      title={restaurantName ? `${restaurantName} Settings` : 'Restaurant Configuration'}
+      description={`Centralized identity, branding, hours, service modes, and public profile settings${restaurantName ? ` for ${restaurantName}` : ''}.`}
       breadcrumbs={[
         { label: 'Organizations', href: '/dashboard/organizations' },
         { label: 'Restaurant Settings' },

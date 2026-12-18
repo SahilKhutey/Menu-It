@@ -11,6 +11,8 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Dialog,
+  DialogFooter,
   EmptyState,
   Grid,
   Input,
@@ -22,7 +24,12 @@ import { PageContainer } from '@/components/shell';
 import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useOptionalAuth } from '@/hooks/useAuth';
 import { useToast } from '@/providers/ToastProvider';
-import { createOrgInvitation, listOrgInvitations, listOrgMembers } from '@/services/org-api';
+import {
+  createOrgInvitation,
+  listOrgInvitations,
+  listOrgMembers,
+  revokeOrgInvitation,
+} from '@/services/org-api';
 
 export default function StaffManagementPage() {
   const auth = useOptionalAuth();
@@ -44,6 +51,7 @@ export default function StaffManagementPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [lastInviteLink, setLastInviteLink] = useState<string | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<OrganizationInvitationDTO | null>(null);
 
   const loadStaff = useCallback(async () => {
     if (!organizationId) return;
@@ -108,6 +116,9 @@ export default function StaffManagementPage() {
       description="Invite team members, review active organization memberships, and configure role permissions."
       actions={
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Button variant="outline" loading={loading} onClick={() => void loadStaff()}>
+            Refresh
+          </Button>
           <Link href="/settings/roles">
             <Button variant="outline">Configure Roles</Button>
           </Link>
@@ -128,8 +139,26 @@ export default function StaffManagementPage() {
         {message && <Alert variant="success">{message}</Alert>}
         {lastInviteLink && (
           <Alert variant="info">
-            Share this invitation link directly if email delivery is disabled:{' '}
-            <code style={{ wordBreak: 'break-all' }}>{lastInviteLink}</code>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span>
+                Share this invitation link directly if email delivery is disabled:{' '}
+                <code style={{ wordBreak: 'break-all' }}>{lastInviteLink}</code>
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(lastInviteLink);
+                    notify({ title: 'Invitation link copied', variant: 'success' });
+                  } catch {
+                    notify({ title: 'Copy failed', variant: 'error' });
+                  }
+                }}
+              >
+                Copy Link
+              </Button>
+            </div>
           </Alert>
         )}
 
@@ -306,11 +335,28 @@ export default function StaffManagementPage() {
                                 Expires {new Date(inv.expires_at).toLocaleDateString()}
                               </div>
                             </div>
-                            <div style={{ display: 'flex', gap: 6 }}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                gap: 6,
+                                alignItems: 'center',
+                                flexWrap: 'wrap',
+                              }}
+                            >
                               <Badge variant="outline">{inv.role}</Badge>
                               <Badge variant={inv.status === 'pending' ? 'warning' : 'success'}>
                                 {inv.status}
                               </Badge>
+                              {inv.status === 'pending' && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  aria-label={`Revoke invitation for ${inv.email}`}
+                                  onClick={() => setRevokeTarget(inv)}
+                                >
+                                  Revoke
+                                </Button>
+                              )}
                             </div>
                           </div>
                         ))}
@@ -323,6 +369,40 @@ export default function StaffManagementPage() {
           </>
         )}
       </Stack>
+      <Dialog
+        open={Boolean(revokeTarget)}
+        onClose={() => setRevokeTarget(null)}
+        title="Revoke pending invitation?"
+        description={
+          revokeTarget
+            ? `Revoke the invitation sent to ${revokeTarget.email}? The existing invite link will immediately stop working.`
+            : undefined
+        }
+      >
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setRevokeTarget(null)}>
+            Keep Invitation
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={async () => {
+              const target = revokeTarget;
+              setRevokeTarget(null);
+              if (!target || !organizationId) return;
+              setError(null);
+              try {
+                await revokeOrgInvitation(organizationId, target.id, accessToken || undefined);
+                notify({ title: 'Invitation revoked', variant: 'info' });
+                await loadStaff();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Unable to revoke invitation.');
+              }
+            }}
+          >
+            Revoke Invitation
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </PageContainer>
   );
 }

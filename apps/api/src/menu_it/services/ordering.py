@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from menu_it.database.models.branch import Branch, BranchStatus
+from menu_it.database.models.customer_experience import Promotion, PromotionRedemption
 from menu_it.database.models.event_outbox import EventOutboxModel
 from menu_it.database.models.menu import (
     MenuProduct,
@@ -483,21 +484,24 @@ class CheckoutService(_OrderingBase):
         customer_email: str | None = None,
         customer_notes: str | None = None,
         delivery_address: dict[str, Any] | None = None,
+        promotion_code: str | None = None,
     ) -> dict[str, Any]:
         if not idempotency_key or not idempotency_key.strip():
             raise BusinessRuleViolationError("Idempotency-Key is required.")
 
+        clean_promo_code = promotion_code.strip().upper() if promotion_code else None
         cart = await self._get_owned_cart(cart_id, customer_id=customer_id, guest_token=guest_token)
         key_hash = hash_token(idempotency_key.strip())
-        fingerprint = compute_request_fingerprint(
-            {
-                "cart_id": str(cart_id),
-                "order_type": order_type,
-                "table_id": str(table_id) if table_id else None,
-                "dining_session_id": str(dining_session_id) if dining_session_id else None,
-                "delivery_address": delivery_address,
-            }
-        )
+        fingerprint_payload: dict[str, Any] = {
+            "cart_id": str(cart_id),
+            "order_type": order_type,
+            "table_id": str(table_id) if table_id else None,
+            "dining_session_id": str(dining_session_id) if dining_session_id else None,
+            "delivery_address": delivery_address,
+        }
+        if clean_promo_code is not None:
+            fingerprint_payload["promotion_code"] = clean_promo_code
+        fingerprint = compute_request_fingerprint(fingerprint_payload)
 
         idem_res = await self.session.execute(
             select(OrderIdempotencyRecord).where(
@@ -526,7 +530,34 @@ class CheckoutService(_OrderingBase):
         )
 
         branch, _ = await self._require_active_branch(cart.branch_id)
-        totals = validated["totals"]
+        totals = dict(validated["totals"])
+        applied_promo: Promotion | None = None
+        promo_discount_minor = 0
+        if clean_promo_code:
+            from menu_it.services.customer_experience import (
+                CustomerExperienceError,
+                PromotionService,
+            )
+
+            try:
+                promo_result = await PromotionService(self.session).validate_promotion(
+                    restaurant_id=cart.restaurant_id,
+                    code=clean_promo_code,
+                    order_subtotal_minor=int(totals["subtotal_minor"]),
+                    order_channel=order_type,
+                    user_id=customer_id,
+                )
+            except CustomerExperienceError as exc:
+                raise BusinessRuleViolationError(str(exc)) from exc
+            promo_discount_minor = min(
+                int(totals["subtotal_minor"]), int(promo_result["discount_minor"])
+            )
+            totals["discount_minor"] = int(totals["discount_minor"]) + promo_discount_minor
+            totals["grand_total_minor"] = max(
+                0, int(totals["grand_total_minor"]) - promo_discount_minor
+            )
+            applied_promo = await self.session.get(Promotion, promo_result["promotion_id"])
+
         raw_tracking_token = generate_opaque_token()
         now = datetime.now(UTC)
 
@@ -560,6 +591,21 @@ class CheckoutService(_OrderingBase):
         )
         self.session.add(order)
         await self.session.flush()
+
+        if applied_promo is not None and promo_discount_minor > 0:
+            applied_promo.current_uses = int(applied_promo.current_uses or 0) + 1
+            self.session.add(
+                PromotionRedemption(
+                    promotion_id=applied_promo.id,
+                    organization_id=cart.organization_id,
+                    restaurant_id=cart.restaurant_id,
+                    user_id=customer_id,
+                    order_id=order.id,
+                    discount_applied_minor=promo_discount_minor,
+                    status="REDEEMED",
+                    redeemed_at=now,
+                )
+            )
 
         # Persist immutable order items & customizations
         items_res = await self.session.execute(select(CartItem).where(CartItem.cart_id == cart.id))
@@ -901,14 +947,67 @@ class OrderLifecycleService(_OrderingBase):
             {"status": h.new_status, "occurred_at": h.created_at.isoformat()}
             for h in hist_res.scalars().all()
         ]
+        restaurant_id = getattr(order, "restaurant_id", None)
+        branch_id = getattr(order, "branch_id", None)
+        organization_id = getattr(order, "organization_id", None)
+        restaurant = (
+            await self.session.get(Restaurant, restaurant_id) if restaurant_id is not None else None
+        )
+        branch = await self.session.get(Branch, branch_id) if branch_id is not None else None
+        order_items: list[OrderItem] = []
+        cust_by_item: dict[UUID, list[dict[str, Any]]] = {}
+        if organization_id is not None:
+            items_res = await self.session.execute(
+                select(OrderItem)
+                .where(
+                    OrderItem.order_id == order.id,
+                    OrderItem.organization_id == organization_id,
+                )
+                .order_by(OrderItem.created_at.asc())
+            )
+            order_items = list(items_res.scalars().all())
+            if order_items:
+                cust_res = await self.session.execute(
+                    select(OrderItemCustomization).where(
+                        OrderItemCustomization.order_item_id.in_([i.id for i in order_items]),
+                        OrderItemCustomization.organization_id == organization_id,
+                    )
+                )
+                for c in cust_res.scalars().all():
+                    cust_by_item.setdefault(c.order_item_id, []).append(
+                        {
+                            "option_name": c.option_name,
+                            "customization_type": c.customization_type,
+                            "quantity": c.quantity,
+                        }
+                    )
         return {
             "order_id": str(order.id),
             "order_number": order.order_number,
+            "restaurant_name": restaurant.name if restaurant is not None else None,
+            "branch_name": branch.name if branch is not None else None,
             "order_type": order.order_type,
             "order_status": order.order_status,
+            "payment_status": getattr(order, "payment_status", None),
             "fulfillment_status": order.fulfillment_status,
             "currency_code": order.currency_code,
+            "subtotal_minor": getattr(order, "subtotal_minor", order.grand_total_minor),
+            "discount_minor": getattr(order, "discount_minor", 0),
+            "tax_minor": getattr(order, "tax_minor", 0),
             "grand_total_minor": order.grand_total_minor,
+            "customer_name": getattr(order, "customer_name", None),
+            "customer_notes": getattr(order, "customer_notes", None),
             "submitted_at": order.submitted_at.isoformat(),
             "timeline": timeline,
+            "items": [
+                {
+                    "id": str(it.id),
+                    "product_name": it.product_name,
+                    "quantity": it.quantity,
+                    "line_subtotal_minor": it.line_subtotal_minor,
+                    "notes": it.notes,
+                    "customizations": cust_by_item.get(it.id, []),
+                }
+                for it in order_items
+            ],
         }

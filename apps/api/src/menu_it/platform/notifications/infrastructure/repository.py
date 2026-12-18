@@ -78,6 +78,21 @@ class NotificationRepository:
         result = await self.session.execute(stmt)
         return result.rowcount > 0
 
+    async def mark_all_as_read(
+        self, recipient_user_id: UUID, *, organization_id: UUID | None = None
+    ) -> int:
+        stmt = update(NotificationModel).where(
+            NotificationModel.recipient_user_id == recipient_user_id,
+            NotificationModel.read_at.is_(None),
+        )
+        if organization_id is not None:
+            stmt = stmt.where(
+                (NotificationModel.organization_id == organization_id)
+                | (NotificationModel.organization_id.is_(None))
+            )
+        result = await self.session.execute(stmt.values(read_at=datetime.now(UTC)))
+        return int(result.rowcount or 0)
+
     async def record_delivery(
         self,
         *,

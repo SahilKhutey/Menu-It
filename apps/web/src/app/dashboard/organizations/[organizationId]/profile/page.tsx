@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent, use } from 'react';
+import Link from 'next/link';
 import {
   Alert,
   Badge,
@@ -114,6 +115,11 @@ export default function OrganizationProfilePage(props: {
       }
     >
       {loading && <LoadingState message="Loading organization profile..." />}
+      {!loading && !accessToken && (
+        <Alert variant="info" title="Sign in required">
+          Please <Link href="/login">sign in</Link> to manage your organization legal profile.
+        </Alert>
+      )}
       {error && <Alert variant="destructive">{error}</Alert>}
       {!loading && accessToken && (
         <Card>

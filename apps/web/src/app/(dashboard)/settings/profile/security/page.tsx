@@ -181,7 +181,8 @@ export default function AccountSecurityPage() {
                           color: 'var(--muted-foreground)',
                         }}
                       >
-                        IP: {s.ip_address || 'Unknown'} · Last active: {s.last_activity_at}
+                        IP: {s.ip_address || 'Unknown'} · Last active:{' '}
+                        {new Date(s.last_activity_at).toLocaleString()}
                       </p>
                     </div>
                     <Button

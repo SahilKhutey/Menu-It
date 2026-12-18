@@ -47,12 +47,15 @@ export default function LocalizationSettingsPage(props: {
     if (auth && !auth.accessToken) return;
     if (orgCtx && !orgCtx.activeOrganization) return;
 
+    setError(null);
     restaurantConfigApi
       .getLocalization(params.restaurantId, reqCtx)
       .then((res) => {
         if (res.data) setConfig(res.data);
       })
-      .catch(() => {});
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : 'Unable to load localization settings.'),
+      );
   }, [params.restaurantId, auth?.status, auth?.accessToken, orgCtx?.activeOrganization?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = async (e: FormEvent) => {
@@ -95,6 +98,7 @@ export default function LocalizationSettingsPage(props: {
               <Stack gap="md">
                 <Input
                   label="Default language"
+                  hint="ISO language code (e.g., en, hi, ar)"
                   value={config.default_language}
                   onChange={(e) =>
                     setConfig((prev) => ({ ...prev, default_language: e.target.value }))
@@ -126,6 +130,7 @@ export default function LocalizationSettingsPage(props: {
                 />
                 <Input
                   label="IANA Timezone"
+                  hint="Used for open/closed badges and operating hours (e.g., Asia/Kolkata, UTC, America/New_York)"
                   value={config.timezone}
                   onChange={(e) => setConfig((prev) => ({ ...prev, timezone: e.target.value }))}
                 />

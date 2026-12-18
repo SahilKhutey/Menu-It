@@ -89,6 +89,14 @@ export interface SupportTicketDTO {
   created_at: string;
 }
 
+export interface SupportTicketMessageDTO {
+  id: string;
+  sender_role: string;
+  body: string;
+  is_internal_note: boolean;
+  created_at: string;
+}
+
 export const customerExperienceApi = {
   getProfile: () => apiClient.get<CustomerProfileDTO>('/customer/profile'),
   updateProfile: (payload: Record<string, unknown>) =>
@@ -103,6 +111,19 @@ export const customerExperienceApi = {
   listFavorites: () => apiClient.get<Array<Record<string, unknown>>>('/customer/favorites'),
   getLoyalty: () => apiClient.get<Array<Record<string, unknown>>>('/customer/loyalty'),
   listMyReviews: () => apiClient.get<Array<Record<string, unknown>>>('/customer/reviews'),
+  submitReview: (payload: {
+    restaurant_id: string;
+    order_id?: string;
+    rating: number;
+    title?: string;
+    comment?: string;
+  }) =>
+    apiClient.post<{
+      id: string;
+      rating: number;
+      is_verified_purchase: boolean;
+      moderation_status: string;
+    }>('/customer/reviews', payload),
   listMyTickets: () => apiClient.get<SupportTicketDTO[]>('/customer/support/tickets'),
   createTicket: (payload: {
     restaurant_id: string;
@@ -110,6 +131,12 @@ export const customerExperienceApi = {
     body: string;
     category?: string;
   }) => apiClient.post<SupportTicketDTO>('/customer/support/tickets', payload),
+  listMyTicketMessages: (ticketId: string) =>
+    apiClient.get<SupportTicketMessageDTO[]>(`/customer/support/tickets/${ticketId}/messages`),
+  postMyTicketMessage: (ticketId: string, body: string) =>
+    apiClient.post<SupportTicketMessageDTO>(`/customer/support/tickets/${ticketId}/messages`, {
+      body,
+    }),
 
   // Merchant engagement APIs
   listMerchantCustomers: (restaurantId: string) =>
@@ -131,10 +158,19 @@ export const customerExperienceApi = {
     apiClient.get<PromotionDTO[]>(`/engagement/restaurants/${restaurantId}/promotions`),
   createPromotion: (restaurantId: string, payload: Record<string, unknown>) =>
     apiClient.post<PromotionDTO>(`/engagement/restaurants/${restaurantId}/promotions`, payload),
+  updatePromotion: (promotionId: string, payload: Record<string, unknown>) =>
+    apiClient.patch<PromotionDTO>(`/engagement/promotions/${promotionId}`, payload),
   listMerchantTickets: (restaurantId: string) =>
     apiClient.get<SupportTicketDTO[]>(`/engagement/restaurants/${restaurantId}/support/tickets`),
   updateTicketStatus: (ticketId: string, status: string) =>
     apiClient.patch(`/engagement/support/tickets/${ticketId}`, { status }),
+  listMerchantTicketMessages: (ticketId: string) =>
+    apiClient.get<SupportTicketMessageDTO[]>(`/engagement/support/tickets/${ticketId}/messages`),
+  postMerchantTicketMessage: (ticketId: string, body: string, is_internal_note = false) =>
+    apiClient.post<SupportTicketMessageDTO>(`/engagement/support/tickets/${ticketId}/messages`, {
+      body,
+      is_internal_note,
+    }),
   getEngagementSummary: (restaurantId: string) =>
     apiClient.get<Record<string, unknown>>(`/engagement/restaurants/${restaurantId}/analytics`),
 };

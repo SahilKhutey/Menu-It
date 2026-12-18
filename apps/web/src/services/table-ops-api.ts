@@ -131,6 +131,27 @@ export const tableOpsApi = {
     );
   },
 
+  updateFloor(
+    accessToken: string,
+    organizationId: string,
+    floorId: string,
+    payload: {
+      name?: string;
+      description?: string | null;
+      layout_width?: number;
+      layout_height?: number;
+      is_active?: boolean;
+      expected_version?: number;
+    },
+  ) {
+    return requestJson<FloorDTO>(
+      `/table-operations/floors/${floorId}`,
+      accessToken,
+      organizationId,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    );
+  },
+
   listSections(accessToken: string, organizationId: string, floorId: string) {
     return requestJson<SectionDTO[]>(
       `/table-operations/floors/${floorId}/sections`,

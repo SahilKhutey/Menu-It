@@ -250,6 +250,36 @@ export function PublicStorefrontClient({
   const [guestToken, setGuestToken] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'razorpay'>('cash');
   const [cartOpen, setCartOpen] = useState(false);
+  const [publicReviews, setPublicReviews] = useState<{
+    review_count: number;
+    average_rating: string;
+    reviews: Array<{
+      id: string;
+      rating: number;
+      title?: string | null;
+      comment?: string | null;
+      is_verified_purchase?: boolean;
+      staff_reply?: string | null;
+      created_at: string;
+    }>;
+  } | null>(null);
+  const [publicPromos, setPublicPromos] = useState<
+    Array<{
+      id: string;
+      code: string;
+      title: string;
+      discount_type: string;
+      discount_value: number;
+    }>
+  >([]);
+  const [promoCodeInput, setPromoCodeInput] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    title: string;
+    discount_minor: number;
+  } | null>(null);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [promoBusy, setPromoBusy] = useState(false);
 
   const cartStorageKey = `menu-it:cart:${storefront.public_slug}:${storefront.active_branch?.id || storefront.branches?.[0]?.id || 'default'}`;
   useEffect(() => {
@@ -437,12 +467,101 @@ export function PublicStorefrontClient({
   ];
   const todayPythonDow = String((new Date().getDay() + 6) % 7);
   const todayIntervals = effectiveWeeklyHours?.[todayPythonDow] ?? [];
+  const isOpenNow = useMemo(() => {
+    if (!effectiveWeeklyHours || Object.keys(effectiveWeeklyHours).length === 0) return null;
+    const toMinutes = (hhmm: string): number | null => {
+      const m = /^(\d{1,2}):(\d{2})/.exec(hhmm.trim());
+      if (!m) return null;
+      return Number(m[1]) * 60 + Number(m[2]);
+    };
+    const now = new Date();
+    const currentDow = (now.getDay() + 6) % 7;
+    const prevDow = (currentDow + 6) % 7;
+    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
+    for (const iv of effectiveWeeklyHours[String(currentDow)] ?? []) {
+      const start = toMinutes(iv.opens_at);
+      const end = toMinutes(iv.closes_at);
+      if (start === null || end === null) continue;
+      if (iv.closes_next_day || end <= start) {
+        if (currentMinutes >= start) return true;
+      } else if (currentMinutes >= start && currentMinutes < end) {
+        return true;
+      }
+    }
+    for (const iv of effectiveWeeklyHours[String(prevDow)] ?? []) {
+      const start = toMinutes(iv.opens_at);
+      const end = toMinutes(iv.closes_at);
+      if (start === null || end === null) continue;
+      if ((iv.closes_next_day || end <= start) && currentMinutes < end) {
+        return true;
+      }
+    }
+    return false;
+  }, [effectiveWeeklyHours]);
 
   useEffect(() => {
     sendAnalyticsEvent(storefront.public_slug, 'menu_view', {
       branch_id: storefront.active_branch?.id,
     });
   }, [storefront.public_slug, storefront.active_branch?.id]);
+
+  useEffect(() => {
+    let active = true;
+    const slug = encodeURIComponent(storefront.public_slug);
+    Promise.all([
+      fetch(`${apiConfig.baseUrl}/public/restaurants/${slug}/reviews`)
+        .then(async (r) =>
+          r && r.ok && r.status !== 204
+            ? ((await r.json()) as {
+                data?: {
+                  summary?: { review_count: number; average_rating: string };
+                  reviews?: Array<{
+                    id: string;
+                    rating: number;
+                    title?: string | null;
+                    comment?: string | null;
+                    is_verified_purchase?: boolean;
+                    staff_reply?: string | null;
+                    created_at: string;
+                  }>;
+                };
+              })
+            : null,
+        )
+        .catch(() => null),
+      fetch(`${apiConfig.baseUrl}/public/restaurants/${slug}/promotions`)
+        .then(async (r) =>
+          r && r.ok && r.status !== 204
+            ? ((await r.json()) as {
+                data?: Array<{
+                  id: string;
+                  code: string;
+                  title: string;
+                  discount_type: string;
+                  discount_value: number;
+                }>;
+              })
+            : null,
+        )
+        .catch(() => null),
+    ]).then(([revJson, promoJson]) => {
+      if (!active) return;
+      if (revJson?.data?.summary) {
+        setPublicReviews({
+          review_count: revJson.data.summary.review_count ?? 0,
+          average_rating: revJson.data.summary.average_rating ?? '0.00',
+          reviews: Array.isArray(revJson.data.reviews) ? revJson.data.reviews : [],
+        });
+      }
+      if (Array.isArray(promoJson?.data)) {
+        setPublicPromos(promoJson.data);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [storefront.public_slug]);
 
   const allDietaryTags = useMemo(() => {
     const tags = new Set<string>();
@@ -596,6 +715,20 @@ export function PublicStorefrontClient({
                     {svc.replace('_', ' ')}
                   </Badge>
                 ))}
+                {hasWeeklyHours && isOpenNow !== null && (
+                  <Badge
+                    variant={isOpenNow ? 'success' : 'outline'}
+                    data-testid="open-status-badge"
+                  >
+                    {isOpenNow ? 'Open now' : 'Closed now'}
+                  </Badge>
+                )}
+                {publicReviews && publicReviews.review_count > 0 && (
+                  <Badge variant="primary" data-testid="rating-summary-badge">
+                    ★ {Number(publicReviews.average_rating).toFixed(1)} (
+                    {publicReviews.review_count})
+                  </Badge>
+                )}
                 {hasWeeklyHours && (
                   <Badge variant="outline" data-testid="today-hours-badge">
                     {todayIntervals.length > 0
@@ -1010,6 +1143,110 @@ export function PublicStorefrontClient({
               </section>
             ))}
           </div>
+        )}
+
+        {publicPromos.length > 0 && (
+          <section
+            aria-label="Active promotions"
+            style={{ marginTop: 28, display: 'flex', gap: 10, flexWrap: 'wrap' }}
+          >
+            {publicPromos.map((promo) => (
+              <button
+                key={promo.id}
+                type="button"
+                onClick={() => {
+                  setPromoCodeInput(promo.code);
+                  setPromoError(null);
+                  if (cart && cart.items.length > 0) setCartOpen(true);
+                }}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 0,
+                  cursor: 'pointer',
+                }}
+                title="Click to apply promo code at checkout"
+              >
+                <Badge variant="primary">
+                  {promo.code} · {promo.title} (
+                  {promo.discount_type === 'PERCENTAGE'
+                    ? `${promo.discount_value / 100}% off`
+                    : `${formatMoney(promo.discount_value, storefront.currency_code || currencyFallback, locale)} off`}
+                  )
+                </Badge>
+              </button>
+            ))}
+          </section>
+        )}
+
+        {publicReviews && publicReviews.reviews.length > 0 && (
+          <section aria-labelledby="customer-reviews-heading" style={{ marginTop: 40 }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 10,
+                flexWrap: 'wrap',
+                marginBottom: 14,
+              }}
+            >
+              <h2 id="customer-reviews-heading" style={{ margin: 0, fontSize: '1.25rem' }}>
+                Customer Reviews
+              </h2>
+              <Badge variant="outline">
+                ★ {Number(publicReviews.average_rating).toFixed(1)} across{' '}
+                {publicReviews.review_count} review
+                {publicReviews.review_count === 1 ? '' : 's'}
+              </Badge>
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                gap: 14,
+              }}
+            >
+              {publicReviews.reviews.slice(0, 6).map((rev) => (
+                <Card key={rev.id}>
+                  <CardContent style={{ padding: 16 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        marginBottom: 6,
+                      }}
+                    >
+                      <strong>{'★'.repeat(Math.max(1, Math.min(5, rev.rating)))}</strong>
+                      {rev.is_verified_purchase && <Badge variant="success">Verified Order</Badge>}
+                    </div>
+                    {rev.title && (
+                      <div style={{ fontWeight: 600, marginBottom: 4 }}>{rev.title}</div>
+                    )}
+                    {rev.comment && (
+                      <p style={{ margin: 0, fontSize: 14, color: 'var(--muted-foreground)' }}>
+                        {rev.comment}
+                      </p>
+                    )}
+                    {rev.staff_reply && (
+                      <div
+                        style={{
+                          marginTop: 10,
+                          padding: 8,
+                          borderRadius: 6,
+                          border: '1px solid var(--border)',
+                          fontSize: 12,
+                        }}
+                      >
+                        <strong>Restaurant reply:</strong> {rev.staff_reply}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </section>
         )}
 
         {/* Item Detail Modal */}
@@ -1623,8 +1860,140 @@ export function PublicStorefrontClient({
                     </div>
                   </div>
                 ))}
+                <div
+                  style={{
+                    display: 'grid',
+                    gap: 6,
+                    padding: 10,
+                    borderRadius: 8,
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <label htmlFor="checkout-promo-code" style={{ fontSize: 13, fontWeight: 600 }}>
+                    Promo code (optional)
+                  </label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      id="checkout-promo-code"
+                      type="text"
+                      placeholder="WELCOME10"
+                      value={promoCodeInput}
+                      onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
+                      style={{
+                        flex: 1,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={promoBusy || !promoCodeInput.trim()}
+                      onClick={async () => {
+                        if (!promoCodeInput.trim()) return;
+                        setPromoBusy(true);
+                        setPromoError(null);
+                        try {
+                          const resp = await fetch(
+                            `${apiConfig.baseUrl}/public/restaurants/${encodeURIComponent(storefront.public_slug)}/promotions/validate`,
+                            {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                code: promoCodeInput.trim(),
+                                order_subtotal_minor: cart.totals.subtotal_minor,
+                                order_channel: orderType,
+                              }),
+                            },
+                          );
+                          const json = (await resp.json()) as {
+                            data?: { code: string; title: string; discount_minor: number };
+                            detail?: string;
+                            error?: { message?: string };
+                          };
+                          if (!resp.ok || !json.data) {
+                            setAppliedPromo(null);
+                            setPromoError(
+                              json.detail || json.error?.message || 'Invalid promo code.',
+                            );
+                          } else {
+                            setAppliedPromo({
+                              code: json.data.code,
+                              title: json.data.title,
+                              discount_minor: json.data.discount_minor,
+                            });
+                          }
+                        } catch {
+                          setPromoError('Unable to validate promo code.');
+                        } finally {
+                          setPromoBusy(false);
+                        }
+                      }}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                        background: 'transparent',
+                        cursor: 'pointer',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {promoBusy ? '...' : 'Apply'}
+                    </button>
+                    {appliedPromo && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAppliedPromo(null);
+                          setPromoCodeInput('');
+                          setPromoError(null);
+                        }}
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: 8,
+                          border: '1px solid var(--border)',
+                          background: 'transparent',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  {promoError && (
+                    <span style={{ fontSize: 12, color: '#dc2626' }}>{promoError}</span>
+                  )}
+                  {appliedPromo && (
+                    <span style={{ fontSize: 12, color: '#15803d', fontWeight: 600 }}>
+                      Applied {appliedPromo.code} (−
+                      {formatMoney(appliedPromo.discount_minor, cart.currency_code, locale)})
+                    </span>
+                  )}
+                </div>
                 <div style={{ fontWeight: 700, fontSize: 16 }}>
-                  Total: {formatMoney(cart.totals.grand_total_minor, cart.currency_code, locale)}
+                  {appliedPromo ? (
+                    <>
+                      <div
+                        style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted-foreground)' }}
+                      >
+                        Subtotal:{' '}
+                        {formatMoney(cart.totals.grand_total_minor, cart.currency_code, locale)} ·
+                        Discount: −
+                        {formatMoney(appliedPromo.discount_minor, cart.currency_code, locale)}
+                      </div>
+                      Total:{' '}
+                      {formatMoney(
+                        Math.max(0, cart.totals.grand_total_minor - appliedPromo.discount_minor),
+                        cart.currency_code,
+                        locale,
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      Total:{' '}
+                      {formatMoney(cart.totals.grand_total_minor, cart.currency_code, locale)}
+                    </>
+                  )}
                 </div>
                 {availableOrderTypes.length > 1 && (
                   <fieldset
@@ -1823,6 +2192,7 @@ export function PublicStorefrontClient({
                         customer_name: customerName.trim() || 'Guest',
                         ...(customerPhone.trim() ? { customer_phone: customerPhone.trim() } : {}),
                         ...(orderNotes.trim() ? { customer_notes: orderNotes.trim() } : {}),
+                        ...(appliedPromo ? { promotion_code: appliedPromo.code } : {}),
                         ...(orderType === 'DINE_IN'
                           ? {
                               table_id: tableId,

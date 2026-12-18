@@ -144,6 +144,8 @@ export default function RestaurantProfileSettingsPage(props: {
                 />
                 <Input
                   label="Website URL"
+                  type="url"
+                  placeholder="https://myrestaurant.com"
                   value={websiteUrl}
                   onChange={(e) => setWebsiteUrl(e.target.value)}
                 />
@@ -155,6 +157,8 @@ export default function RestaurantProfileSettingsPage(props: {
                 />
                 <Input
                   label="Public Phone"
+                  type="tel"
+                  placeholder="+91 98765 43210"
                   value={publicPhone}
                   onChange={(e) => setPublicPhone(e.target.value)}
                 />

@@ -26,6 +26,7 @@ from menu_it.database.models.customer_experience import (
     RatingAggregate,
     Review,
     SupportTicket,
+    SupportTicketMessage,
 )
 from menu_it.database.models.ordering import Order
 from menu_it.database.models.restaurant import Restaurant
@@ -744,6 +745,48 @@ async def create_support_ticket(
     )
 
 
+@router.get(
+    "/customer/support/tickets/{ticket_id}/messages",
+    response_model=APIResponse[list[dict[str, Any]]],
+)
+async def list_customer_ticket_messages(
+    ticket_id: UUID,
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[list[dict[str, Any]]]:
+    ticket = await session.get(SupportTicket, ticket_id)
+    if not ticket or ticket.user_id != principal.user_id:
+        raise HTTPException(status_code=404, detail="Support ticket not found.")
+    rows = list(
+        (
+            await session.execute(
+                select(SupportTicketMessage)
+                .where(
+                    SupportTicketMessage.ticket_id == ticket_id,
+                    SupportTicketMessage.is_internal_note.is_(False),
+                )
+                .order_by(SupportTicketMessage.created_at.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return success_response(
+        data=[
+            {
+                "id": str(m.id),
+                "sender_role": m.sender_role,
+                "body": m.body,
+                "is_internal_note": m.is_internal_note,
+                "created_at": m.created_at.isoformat(),
+            }
+            for m in rows
+        ],
+        request_id=get_request_id(request),
+    )
+
+
 @router.post(
     "/customer/support/tickets/{ticket_id}/messages",
     status_code=status.HTTP_201_CREATED,
@@ -767,7 +810,13 @@ async def post_customer_ticket_message(
         is_internal_note=False,
     )
     return success_response(
-        data={"id": str(msg.id), "body": msg.body, "created_at": msg.created_at.isoformat()},
+        data={
+            "id": str(msg.id),
+            "sender_role": msg.sender_role,
+            "body": msg.body,
+            "is_internal_note": msg.is_internal_note,
+            "created_at": msg.created_at.isoformat(),
+        },
         request_id=get_request_id(request),
     )
 
@@ -869,6 +918,49 @@ async def get_public_restaurant_promotions(
             }
             for p in promos
         ],
+        request_id=get_request_id(request),
+    )
+
+
+class PublicPromotionValidateIn(BaseModel):
+    code: str
+    order_subtotal_minor: int = Field(ge=0)
+    order_channel: str = "TAKEAWAY"
+
+
+@router.post(
+    "/public/restaurants/{slug}/promotions/validate",
+    response_model=APIResponse[dict[str, Any]],
+)
+async def validate_public_promotion_code(
+    slug: str,
+    payload: PublicPromotionValidateIn,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[dict[str, Any]]:
+    rest = (
+        await session.execute(select(Restaurant).where(Restaurant.slug == slug))
+    ).scalar_one_or_none()
+    if not rest:
+        raise HTTPException(status_code=404, detail="Restaurant not found.")
+    try:
+        res = await PromotionService(session).validate_promotion(
+            restaurant_id=rest.id,
+            code=payload.code,
+            order_subtotal_minor=payload.order_subtotal_minor,
+            order_channel=payload.order_channel,
+            user_id=None,
+        )
+    except CustomerExperienceError as exc:
+        raise _handle_domain_error(exc) from exc
+    return success_response(
+        data={
+            "promotion_id": str(res["promotion_id"]),
+            "code": res["code"],
+            "title": res["title"],
+            "discount_type": res["discount_type"],
+            "discount_minor": res["discount_minor"],
+        },
         request_id=get_request_id(request),
     )
 
@@ -1274,6 +1366,46 @@ async def update_merchant_support_ticket(
     )
 
 
+@router.get(
+    "/engagement/support/tickets/{ticket_id}/messages",
+    response_model=APIResponse[list[dict[str, Any]]],
+)
+async def list_merchant_ticket_messages(
+    ticket_id: UUID,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> APIResponse[list[dict[str, Any]]]:
+    _require_permission(tenant, Permission.SUPPORT_MANAGE)
+    ticket = await session.get(SupportTicket, ticket_id)
+    if not ticket or ticket.organization_id != tenant.organization_id:
+        raise HTTPException(status_code=404, detail="Support ticket not found.")
+    rows = list(
+        (
+            await session.execute(
+                select(SupportTicketMessage)
+                .where(SupportTicketMessage.ticket_id == ticket_id)
+                .order_by(SupportTicketMessage.created_at.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return success_response(
+        data=[
+            {
+                "id": str(m.id),
+                "sender_role": m.sender_role,
+                "body": m.body,
+                "is_internal_note": m.is_internal_note,
+                "created_at": m.created_at.isoformat(),
+            }
+            for m in rows
+        ],
+        request_id=get_request_id(request),
+    )
+
+
 @router.post(
     "/engagement/support/tickets/{ticket_id}/messages",
     status_code=status.HTTP_201_CREATED,
@@ -1298,7 +1430,13 @@ async def post_merchant_ticket_message(
         is_internal_note=payload.is_internal_note,
     )
     return success_response(
-        data={"id": str(msg.id), "is_internal_note": msg.is_internal_note},
+        data={
+            "id": str(msg.id),
+            "sender_role": msg.sender_role,
+            "body": msg.body,
+            "is_internal_note": msg.is_internal_note,
+            "created_at": msg.created_at.isoformat(),
+        },
         request_id=get_request_id(request),
     )
 

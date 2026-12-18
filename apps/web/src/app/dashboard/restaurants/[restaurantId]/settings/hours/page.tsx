@@ -216,9 +216,32 @@ export default function RestaurantHoursSettingsPage(props: {
                   </div>
                 );
               })}
-              <div>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 <Button onClick={handleSave} loading={saving} disabled={isPending}>
                   Save Weekly Hours
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    const monday = schedule[0] ?? {
+                      isClosed: false,
+                      opensAt: '09:00',
+                      closesAt: '22:00',
+                    };
+                    const copied: Record<number, DayScheduleState> = {};
+                    for (let i = 0; i < 7; i += 1) {
+                      copied[i] = { ...monday };
+                    }
+                    setSchedule(copied);
+                    notify({
+                      title: 'Copied Monday schedule to all days',
+                      description: 'Review any exceptions and click Save Weekly Hours.',
+                      variant: 'info',
+                    });
+                  }}
+                >
+                  Copy Monday to All Days
                 </Button>
               </div>
             </Stack>

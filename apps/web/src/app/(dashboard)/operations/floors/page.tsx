@@ -4,11 +4,15 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import {
   Alert,
+  Badge,
   Button,
   Card,
   CardContent,
   CardHeader,
   CardTitle,
+  Checkbox,
+  Dialog,
+  DialogFooter,
   Input,
   Select,
   Stack,
@@ -34,6 +38,19 @@ export default function FloorEditorPage() {
   const [tableCode, setTableCode] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [capacityMax, setCapacityMax] = useState('4');
+  const [editingFloor, setEditingFloor] = useState<FloorDTO | null>(null);
+  const [editFloorName, setEditFloorName] = useState('');
+  const [editFloorWidth, setEditFloorWidth] = useState('1000');
+  const [editFloorHeight, setEditFloorHeight] = useState('700');
+  const [editingTable, setEditingTable] = useState<DiningTableDTO | null>(null);
+  const [editTableName, setEditTableName] = useState('');
+  const [editTableMin, setEditTableMin] = useState('1');
+  const [editTableMax, setEditTableMax] = useState('4');
+  const [editTableShape, setEditTableShape] = useState('RECTANGLE');
+  const [editTableX, setEditTableX] = useState('60');
+  const [editTableY, setEditTableY] = useState('60');
+  const [editTableActive, setEditTableActive] = useState(true);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -115,6 +132,72 @@ export default function FloorEditorPage() {
     }
   }
 
+  function openEditFloor(floor: FloorDTO) {
+    setEditingFloor(floor);
+    setEditFloorName(floor.name);
+    setEditFloorWidth(String(floor.layout_width || 1000));
+    setEditFloorHeight(String(floor.layout_height || 700));
+  }
+
+  async function handleSaveFloor() {
+    if (!editingFloor || !accessToken || !activeOrganization || !editFloorName.trim()) return;
+    setSavingEdit(true);
+    setError(null);
+    try {
+      await tableOpsApi.updateFloor(accessToken, activeOrganization.id, editingFloor.id, {
+        name: editFloorName.trim(),
+        layout_width: Math.max(400, Number(editFloorWidth) || 1000),
+        layout_height: Math.max(300, Number(editFloorHeight) || 700),
+        expected_version: editingFloor.version,
+      });
+      setEditingFloor(null);
+      notify({ title: 'Floor updated', variant: 'success' });
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update floor.');
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  function openEditTable(table: DiningTableDTO) {
+    setEditingTable(table);
+    setEditTableName(table.display_name);
+    setEditTableMin(String(table.capacity_min || 1));
+    setEditTableMax(String(table.capacity_max || 4));
+    setEditTableShape(table.shape || 'RECTANGLE');
+    setEditTableX(String(Math.round(table.position_x)));
+    setEditTableY(String(Math.round(table.position_y)));
+    setEditTableActive(table.is_active);
+  }
+
+  async function handleSaveTable() {
+    if (!editingTable || !accessToken || !activeOrganization || !editTableName.trim()) return;
+    setSavingEdit(true);
+    setError(null);
+    try {
+      const minCap = Math.max(1, Number(editTableMin) || 1);
+      const maxCap = Math.max(minCap, Number(editTableMax) || 4);
+      await tableOpsApi.updateTable(accessToken, activeOrganization.id, editingTable.id, {
+        display_name: editTableName.trim(),
+        capacity_min: minCap,
+        capacity_max: maxCap,
+        shape: editTableShape,
+        position_x: Math.max(0, Number(editTableX) || 0),
+        position_y: Math.max(0, Number(editTableY) || 0),
+        is_active: editTableActive,
+        expected_version: editingTable.version,
+      });
+      setEditingTable(null);
+      notify({ title: 'Table updated', variant: 'success' });
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update table.');
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
   const floorTables = tables.filter((t) => t.floor_id === selectedFloorId);
   const activeFloor = floors.find((f) => f.id === selectedFloorId);
 
@@ -146,9 +229,14 @@ export default function FloorEditorPage() {
               />
             </div>
           )}
-          <Link href="/operations">
-            <Button variant="outline">Back to Live Floor</Button>
-          </Link>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Link href="/publishing/qr-codes">
+              <Button variant="outline">Table QR Codes</Button>
+            </Link>
+            <Link href="/operations">
+              <Button variant="outline">Back to Live Floor</Button>
+            </Link>
+          </div>
         </div>
 
         {!accessToken && (
@@ -242,52 +330,230 @@ export default function FloorEditorPage() {
             </Card>
 
             {activeFloor && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Visual Floor Canvas — {activeFloor.name}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <svg
-                    role="img"
-                    aria-label={`Floor layout map for ${activeFloor.name} (${floorTables.length} tables)`}
-                    viewBox={`0 0 ${activeFloor.layout_width} ${activeFloor.layout_height}`}
-                    style={{
-                      width: '100%',
-                      maxHeight: 460,
-                      border: '1px solid var(--border)',
-                      borderRadius: 12,
-                      background: 'var(--card)',
-                    }}
-                  >
-                    {floorTables.map((t) => (
-                      <g key={t.id} transform={`translate(${t.position_x}, ${t.position_y})`}>
-                        <rect
-                          width={t.width}
-                          height={t.height}
-                          rx={t.shape === 'CIRCLE' ? t.width / 2 : 10}
-                          fill={t.operational_status === 'AVAILABLE' ? '#dcfce7' : '#fef3c7'}
-                          stroke="#334155"
-                          strokeWidth={2}
-                        />
-                        <text
-                          x={t.width / 2}
-                          y={t.height / 2 + 4}
-                          textAnchor="middle"
-                          fontSize={14}
-                          fontWeight={700}
-                          fill="#0f172a"
+              <>
+                <Card>
+                  <CardHeader>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 10,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <CardTitle>Visual Floor Canvas — {activeFloor.name}</CardTitle>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => openEditFloor(activeFloor)}
+                      >
+                        Edit Floor
+                      </Button>
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <svg
+                      role="img"
+                      aria-label={`Floor layout map for ${activeFloor.name} (${floorTables.length} tables)`}
+                      viewBox={`0 0 ${activeFloor.layout_width} ${activeFloor.layout_height}`}
+                      style={{
+                        width: '100%',
+                        maxHeight: 460,
+                        border: '1px solid var(--border)',
+                        borderRadius: 12,
+                        background: 'var(--card)',
+                      }}
+                    >
+                      {floorTables.map((t) => (
+                        <g
+                          key={t.id}
+                          transform={`translate(${t.position_x}, ${t.position_y})`}
+                          style={{ cursor: 'pointer', opacity: t.is_active ? 1 : 0.45 }}
+                          onClick={() => openEditTable(t)}
                         >
-                          {t.table_code} ({t.capacity_max})
-                        </text>
-                      </g>
-                    ))}
-                  </svg>
-                </CardContent>
-              </Card>
+                          <rect
+                            width={t.width}
+                            height={t.height}
+                            rx={t.shape === 'CIRCLE' ? t.width / 2 : 10}
+                            fill={t.operational_status === 'AVAILABLE' ? '#dcfce7' : '#fef3c7'}
+                            stroke="#334155"
+                            strokeWidth={2}
+                          />
+                          <text
+                            x={t.width / 2}
+                            y={t.height / 2 + 4}
+                            textAnchor="middle"
+                            fontSize={14}
+                            fontWeight={700}
+                            fill="#0f172a"
+                          >
+                            {t.table_code} ({t.capacity_max})
+                          </text>
+                        </g>
+                      ))}
+                    </svg>
+                    <p
+                      style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--muted-foreground)' }}
+                    >
+                      Click any table on the canvas or in the list below to edit seats, shape, or
+                      position.
+                    </p>
+                  </CardContent>
+                </Card>
+
+                {floorTables.length > 0 && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Tables on {activeFloor.name}</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <Stack gap="sm">
+                        {floorTables.map((t) => (
+                          <div
+                            key={t.id}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: 10,
+                              flexWrap: 'wrap',
+                              padding: '10px 0',
+                              borderBottom: '1px solid var(--border)',
+                            }}
+                          >
+                            <div>
+                              <strong>
+                                {t.table_code} — {t.display_name}
+                              </strong>
+                              <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                                {t.capacity_min}–{t.capacity_max} seats · {t.shape} · (
+                                {Math.round(t.position_x)}, {Math.round(t.position_y)})
+                              </div>
+                            </div>
+                            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                              <Badge variant={t.is_active ? 'success' : 'outline'}>
+                                {t.is_active ? t.operational_status : 'INACTIVE'}
+                              </Badge>
+                              <Button size="sm" variant="outline" onClick={() => openEditTable(t)}>
+                                Edit
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </Stack>
+                    </CardContent>
+                  </Card>
+                )}
+              </>
             )}
           </>
         )}
       </Stack>
+
+      <Dialog open={Boolean(editingFloor)} onClose={() => setEditingFloor(null)} title="Edit Floor">
+        <Stack gap="md">
+          <Input
+            label="Floor Name"
+            value={editFloorName}
+            onChange={(e) => setEditFloorName(e.target.value)}
+            required
+          />
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <Input
+              label="Canvas Width"
+              type="number"
+              min={400}
+              value={editFloorWidth}
+              onChange={(e) => setEditFloorWidth(e.target.value)}
+            />
+            <Input
+              label="Canvas Height"
+              type="number"
+              min={300}
+              value={editFloorHeight}
+              onChange={(e) => setEditFloorHeight(e.target.value)}
+            />
+          </div>
+        </Stack>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setEditingFloor(null)}>
+            Cancel
+          </Button>
+          <Button loading={savingEdit} onClick={() => void handleSaveFloor()}>
+            Save Floor
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(editingTable)}
+        onClose={() => setEditingTable(null)}
+        title={editingTable ? `Edit Table ${editingTable.table_code}` : 'Edit Table'}
+      >
+        <Stack gap="md">
+          <Input
+            label="Display Name"
+            value={editTableName}
+            onChange={(e) => setEditTableName(e.target.value)}
+            required
+          />
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <Input
+              label="Min Seats"
+              type="number"
+              min={1}
+              value={editTableMin}
+              onChange={(e) => setEditTableMin(e.target.value)}
+            />
+            <Input
+              label="Max Seats"
+              type="number"
+              min={1}
+              value={editTableMax}
+              onChange={(e) => setEditTableMax(e.target.value)}
+            />
+          </div>
+          <Select
+            label="Shape"
+            value={editTableShape}
+            onChange={(e) => setEditTableShape(e.target.value)}
+            options={[
+              { value: 'RECTANGLE', label: 'Rectangle' },
+              { value: 'CIRCLE', label: 'Circle / Round' },
+            ]}
+          />
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <Input
+              label="Position X"
+              type="number"
+              min={0}
+              value={editTableX}
+              onChange={(e) => setEditTableX(e.target.value)}
+            />
+            <Input
+              label="Position Y"
+              type="number"
+              min={0}
+              value={editTableY}
+              onChange={(e) => setEditTableY(e.target.value)}
+            />
+          </div>
+          <Checkbox
+            label="Table is active and available for seating"
+            checked={editTableActive}
+            onChange={(e) => setEditTableActive(e.target.checked)}
+          />
+        </Stack>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setEditingTable(null)}>
+            Cancel
+          </Button>
+          <Button loading={savingEdit} onClick={() => void handleSaveTable()}>
+            Save Table
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </PageContainer>
   );
 }

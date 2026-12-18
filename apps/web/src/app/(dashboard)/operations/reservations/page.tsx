@@ -21,7 +21,7 @@ import { PageContainer } from '@/components/shell';
 import { useActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/providers/ToastProvider';
-import { tableOpsApi, type ReservationDTO } from '@/services/table-ops-api';
+import { tableOpsApi, type DiningTableDTO, type ReservationDTO } from '@/services/table-ops-api';
 
 export default function ReservationsPage() {
   const { accessToken } = useAuth();
@@ -30,10 +30,16 @@ export default function ReservationsPage() {
 
   const [branchId, setBranchId] = useState('');
   const [reservations, setReservations] = useState<ReservationDTO[]>([]);
+  const [tables, setTables] = useState<DiningTableDTO[]>([]);
   const [guestName, setGuestName] = useState('');
+  const [guestPhone, setGuestPhone] = useState('');
   const [partySize, setPartySize] = useState('4');
   const [reservationAt, setReservationAt] = useState('');
+  const [loading, setLoading] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState<ReservationDTO | null>(null);
+  const [seatTarget, setSeatTarget] = useState<ReservationDTO | null>(null);
+  const [selectedTableId, setSelectedTableId] = useState('');
+  const [seating, setSeating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -44,12 +50,21 @@ export default function ReservationsPage() {
 
   const loadReservations = useCallback(async () => {
     if (!accessToken || !activeOrganization || !branchId) return;
+    setLoading(true);
     setError(null);
     try {
-      const res = await tableOpsApi.listReservations(accessToken, activeOrganization.id, branchId);
+      const [res, snap] = await Promise.all([
+        tableOpsApi.listReservations(accessToken, activeOrganization.id, branchId),
+        tableOpsApi.getLiveSnapshot(accessToken, activeOrganization.id, branchId).catch(() => null),
+      ]);
       setReservations(res.data ?? []);
+      if (snap?.data?.tables) {
+        setTables(snap.data.tables);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load reservations.');
+    } finally {
+      setLoading(false);
     }
   }, [accessToken, activeOrganization, branchId]);
 
@@ -67,8 +82,10 @@ export default function ReservationsPage() {
         guest_name: guestName.trim(),
         party_size: Number(partySize) || 2,
         reservation_at: new Date(reservationAt).toISOString(),
+        ...(guestPhone.trim() ? { guest_phone: guestPhone.trim() } : {}),
       });
       setGuestName('');
+      setGuestPhone('');
       notify({ title: 'Reservation created', variant: 'success' });
       await loadReservations();
     } catch (err) {
@@ -105,9 +122,14 @@ export default function ReservationsPage() {
               />
             </div>
           )}
-          <Link href="/operations">
-            <Button variant="outline">Back to Live Floor</Button>
-          </Link>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button variant="outline" loading={loading} onClick={() => void loadReservations()}>
+              Refresh
+            </Button>
+            <Link href="/operations">
+              <Button variant="outline">Back to Live Floor</Button>
+            </Link>
+          </div>
         </div>
 
         {error && <Alert variant="destructive">{error}</Alert>}
@@ -124,6 +146,13 @@ export default function ReservationsPage() {
                 value={guestName}
                 onChange={(e) => setGuestName(e.target.value)}
                 required
+              />
+              <Input
+                label="Phone (optional)"
+                type="tel"
+                placeholder="+91 98765 43210"
+                value={guestPhone}
+                onChange={(e) => setGuestPhone(e.target.value)}
               />
               <Input
                 label="Party Size"
@@ -168,7 +197,15 @@ export default function ReservationsPage() {
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <strong>{r.guest_name}</strong>
-                        <Badge variant={r.status === 'CONFIRMED' ? 'success' : 'outline'}>
+                        <Badge
+                          variant={
+                            r.status === 'CONFIRMED' || r.status === 'SEATED'
+                              ? 'success'
+                              : r.status === 'CHECKED_IN'
+                                ? 'primary'
+                                : 'outline'
+                          }
+                        >
                           {r.status}
                         </Badge>
                         <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
@@ -177,6 +214,7 @@ export default function ReservationsPage() {
                       </div>
                       <div style={{ fontSize: 13, color: 'var(--muted-foreground)', marginTop: 4 }}>
                         Party of {r.party_size} · {new Date(r.reservation_at).toLocaleString()}
+                        {r.guest_notes ? ` · ${r.guest_notes}` : ''}
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -259,6 +297,28 @@ export default function ReservationsPage() {
                           </Button>
                         </>
                       )}
+                      {r.status === 'CHECKED_IN' && (
+                        <Button
+                          variant="primary"
+                          aria-label={`Seat reservation for ${r.guest_name}`}
+                          onClick={() => {
+                            setSeatTarget(r);
+                            const openTables = tables.filter(
+                              (t) =>
+                                t.is_active &&
+                                (t.operational_status === 'AVAILABLE' ||
+                                  t.operational_status === 'RESERVED' ||
+                                  t.operational_status === 'HELD'),
+                            );
+                            const fitting =
+                              openTables.find((t) => t.capacity_max >= r.party_size) ??
+                              openTables[0];
+                            setSelectedTableId(fitting?.id ?? '');
+                          }}
+                        >
+                          Seat at Table
+                        </Button>
+                      )}
                       {(r.status === 'PENDING' || r.status === 'CONFIRMED') && (
                         <Button
                           variant="outline"
@@ -276,6 +336,79 @@ export default function ReservationsPage() {
           </Stack>
         )}
       </Stack>
+      <Dialog
+        open={Boolean(seatTarget)}
+        onClose={() => setSeatTarget(null)}
+        title={seatTarget ? `Seat ${seatTarget.guest_name}` : 'Seat Reservation'}
+        description={
+          seatTarget
+            ? `Assign a table for party of ${seatTarget.party_size} to open a live dining session.`
+            : undefined
+        }
+      >
+        <Stack gap="md">
+          {(() => {
+            const seatable = tables.filter(
+              (t) =>
+                t.is_active &&
+                (t.operational_status === 'AVAILABLE' ||
+                  t.operational_status === 'RESERVED' ||
+                  t.operational_status === 'HELD'),
+            );
+            if (seatable.length === 0) {
+              return (
+                <Alert variant="warning">
+                  No available, reserved, or held tables are currently open on this branch. Free a
+                  table on the Live Floor or add tables in the Floor Editor.
+                </Alert>
+              );
+            }
+            return (
+              <Select
+                label="Assign Table"
+                value={selectedTableId}
+                onChange={(e) => setSelectedTableId(e.target.value)}
+                options={seatable.map((t) => ({
+                  value: t.id,
+                  label: `${t.table_code} — ${t.display_name} (${t.capacity_max} seats · ${t.operational_status})`,
+                }))}
+              />
+            );
+          })()}
+        </Stack>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setSeatTarget(null)}>
+            Cancel
+          </Button>
+          <Button
+            loading={seating}
+            disabled={!selectedTableId}
+            onClick={async () => {
+              if (!seatTarget || !selectedTableId || !accessToken || !activeOrganization) return;
+              setSeating(true);
+              setError(null);
+              try {
+                await tableOpsApi.seatReservation(
+                  accessToken,
+                  activeOrganization.id,
+                  seatTarget.id,
+                  [selectedTableId],
+                );
+                notify({ title: `${seatTarget.guest_name} seated`, variant: 'success' });
+                setSeatTarget(null);
+                await loadReservations();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Unable to seat reservation.');
+              } finally {
+                setSeating(false);
+              }
+            }}
+          >
+            Confirm Seating
+          </Button>
+        </DialogFooter>
+      </Dialog>
+
       <Dialog
         open={Boolean(confirmCancel)}
         onClose={() => setConfirmCancel(null)}

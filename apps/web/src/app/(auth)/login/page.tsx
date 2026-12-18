@@ -79,7 +79,15 @@ function LoginForm() {
           style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-sm)' }}
         >
           <Link href="/forgot-password">Forgot password?</Link>
-          <Link href="/register">Create account</Link>
+          <Link
+            href={
+              searchParams.get('next')
+                ? `/register?next=${encodeURIComponent(resolveSafeNextPath(searchParams.get('next')))}`
+                : '/register'
+            }
+          >
+            Create account
+          </Link>
         </div>
       </Stack>
     </form>

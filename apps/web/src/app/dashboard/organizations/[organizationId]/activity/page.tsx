@@ -1,7 +1,18 @@
 'use client';
 
-import { useEffect, useState, use } from 'react';
-import { Alert, Badge, Card, CardContent, CardHeader, CardTitle, Stack } from '@menu-it/ui';
+import { useCallback, useEffect, useMemo, useState, use } from 'react';
+import Link from 'next/link';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Select,
+  Stack,
+} from '@menu-it/ui';
 import { LoadingState } from '@/components/common/StateViews';
 import { PageContainer } from '@/components/shell';
 import { useAuth } from '@/hooks/useAuth';
@@ -16,22 +27,42 @@ export default function OrganizationActivityPage(props: {
   const params = use(props.params);
   const { status, accessToken } = useAuth();
   const [events, setEvents] = useState<OrganizationActivityDTO[]>([]);
+  const [entityFilter, setEntityFilter] = useState('ALL');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadActivity = useCallback(async () => {
     if (status === 'loading') return;
     if (!accessToken) {
       setLoading(false);
       return;
     }
-
-    businessContextService
-      .listOrgActivity(accessToken, params.organizationId, 30)
-      .then((res) => setEvents(res.data ?? []))
-      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load activity.'))
-      .finally(() => setLoading(false));
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await businessContextService.listOrgActivity(
+        accessToken,
+        params.organizationId,
+        50,
+      );
+      setEvents(res.data ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load activity.');
+    } finally {
+      setLoading(false);
+    }
   }, [status, accessToken, params.organizationId]);
+
+  useEffect(() => {
+    void loadActivity();
+  }, [loadActivity]);
+
+  const entityTypes = useMemo(
+    () => Array.from(new Set(events.map((ev) => ev.entity_type))).sort(),
+    [events],
+  );
+  const filteredEvents =
+    entityFilter === 'ALL' ? events : events.filter((ev) => ev.entity_type === entityFilter);
 
   return (
     <PageContainer
@@ -42,30 +73,67 @@ export default function OrganizationActivityPage(props: {
         { label: 'Overview', href: `/dashboard/organizations/${params.organizationId}` },
         { label: 'Activity' },
       ]}
+      actions={
+        accessToken ? (
+          <Button variant="outline" loading={loading} onClick={() => void loadActivity()}>
+            Refresh
+          </Button>
+        ) : undefined
+      }
     >
       {loading && <LoadingState message="Loading activity history..." />}
+      {!loading && !accessToken && (
+        <Alert variant="info" title="Sign in required">
+          Please <Link href="/login">sign in</Link> to view organization activity history.
+        </Alert>
+      )}
       {error && <Alert variant="destructive">{error}</Alert>}
-      {!loading && !error && (
+      {!loading && !error && accessToken && (
         <Card>
           <CardHeader>
-            <CardTitle>Recent Events ({events.length})</CardTitle>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <CardTitle>Recent Events ({filteredEvents.length})</CardTitle>
+              {entityTypes.length > 1 && (
+                <div style={{ minWidth: 180 }}>
+                  <Select
+                    label="Entity Type"
+                    value={entityFilter}
+                    onChange={(e) => setEntityFilter(e.target.value)}
+                    options={[
+                      { value: 'ALL', label: 'All Entities' },
+                      ...entityTypes.map((type) => ({ value: type, label: type })),
+                    ]}
+                  />
+                </div>
+              )}
+            </div>
           </CardHeader>
           <CardContent>
-            {events.length === 0 ? (
+            {filteredEvents.length === 0 ? (
               <p style={{ margin: 0, color: 'var(--muted-foreground)' }}>
                 No activity recorded yet.
               </p>
             ) : (
               <Stack gap="sm">
-                {events.map((ev) => (
+                {filteredEvents.map((ev) => (
                   <div
                     key={ev.id}
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
+                      gap: 12,
                       padding: '8px 0',
                       borderBottom: '1px solid var(--border)',
+                      flexWrap: 'wrap',
                     }}
                   >
                     <div>
@@ -77,7 +145,7 @@ export default function OrganizationActivityPage(props: {
                           color: 'var(--muted-foreground)',
                         }}
                       >
-                        {ev.entity_type} · {ev.created_at}
+                        {ev.entity_type} · {new Date(ev.created_at).toLocaleString()}
                       </p>
                     </div>
                     <Badge variant="outline">{ev.entity_type}</Badge>

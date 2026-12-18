@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Alert,
@@ -10,6 +10,7 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Checkbox,
   EmptyState,
   LiveRegion,
   Select,
@@ -25,6 +26,14 @@ import {
   type KitchenStationDTO,
   type KitchenTicketDTO,
 } from '@/services/kitchen-api';
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 function handoffChannel(
   type: KitchenTicketDTO['fulfillment_type'],
@@ -45,6 +54,41 @@ export default function KitchenDisplayPage() {
   const [dashboard, setDashboard] = useState<KitchenDashboardDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [hideHandedOver, setHideHandedOver] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const seenTicketIdsRef = useRef<Set<string> | null>(null);
+
+  useEffect(() => {
+    seenTicketIdsRef.current = null;
+  }, [branchId]);
+
+  useEffect(() => {
+    const tick = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(tick);
+  }, []);
+
+  const playChime = useCallback(() => {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.35);
+    } catch {
+      // Ignore audio autoplay blocks
+    }
+  }, []);
 
   useEffect(() => {
     if (!branchId && availableBranches.length > 0) {
@@ -65,12 +109,31 @@ export default function KitchenDisplayPage() {
         ),
         kitchenApi.listStations(accessToken, activeOrganization.id, branchId),
       ]);
-      setDashboard(dashRes.data);
+      const nextDash = dashRes.data;
+      const nextTickets = nextDash?.tickets ?? [];
+      const currentIds = new Set(nextTickets.map((t) => t.id));
+      if (seenTicketIdsRef.current !== null) {
+        const fresh = nextTickets.filter((t) => !seenTicketIdsRef.current?.has(t.id));
+        if (fresh.length > 0) {
+          notify({
+            title:
+              fresh.length === 1
+                ? `New ticket ${fresh[0].ticket_number}`
+                : `${fresh.length} new kitchen tickets`,
+            description: `${fresh[0].fulfillment_type.replace(/_/g, ' ')} · ${fresh[0].items.length} item(s)`,
+            variant: 'info',
+          });
+          setAnnouncement(`New kitchen ticket ${fresh[0].ticket_number} received.`);
+          if (soundEnabled) playChime();
+        }
+      }
+      seenTicketIdsRef.current = currentIds;
+      setDashboard(nextDash);
       setStations(stRes.data ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load kitchen display.');
     }
-  }, [accessToken, activeOrganization, branchId, stationId]);
+  }, [accessToken, activeOrganization, branchId, stationId, notify, soundEnabled, playChime]);
 
   const runKitchenAction = useCallback(
     async (action: () => Promise<void>, successAnnouncement: string) => {
@@ -88,9 +151,51 @@ export default function KitchenDisplayPage() {
 
   useEffect(() => {
     void loadDashboard();
-    const timer = setInterval(() => void loadDashboard(), 8000);
+    const timer = setInterval(() => void loadDashboard(), 5000);
     return () => clearInterval(timer);
   }, [loadDashboard]);
+
+  function printKitchenTicket(ticket: KitchenTicketDTO) {
+    const win = window.open('', '_blank', 'width=380,height=560');
+    if (!win) {
+      notify({
+        title: 'Pop-up blocked',
+        description: 'Allow pop-ups to print kitchen tickets.',
+        variant: 'error',
+      });
+      return;
+    }
+    const itemsHtml = ticket.items
+      .map((item) => {
+        const mods = (item.modifiers ?? [])
+          .map((m) =>
+            m.quantity > 1 ? `${m.quantity}x ${escapeHtml(m.name)}` : escapeHtml(m.name),
+          )
+          .join(', ');
+        return `<li style="margin-bottom:8px">
+          <strong style="font-size:15px">${item.quantity}x ${escapeHtml(item.product_name)}</strong>
+          ${mods ? `<div style="font-size:12px">${mods}</div>` : ''}
+          ${item.special_instructions ? `<div style="font-size:12px;font-weight:700;color:#b91c1c">NOTE: ${escapeHtml(item.special_instructions)}</div>` : ''}
+        </li>`;
+      })
+      .join('');
+    win.document
+      .write(`<!doctype html><html><head><title>KOT ${escapeHtml(ticket.ticket_number)}</title></head>
+      <body style="font-family:monospace;padding:16px;color:#111;max-width:320px">
+        <h2 style="margin:0 0 4px">KOT ${escapeHtml(ticket.ticket_number)}</h2>
+        <div style="font-size:12px;margin-bottom:6px">${escapeHtml(ticket.fulfillment_type)} · ${escapeHtml(ticket.priority.toUpperCase())}</div>
+        <div style="font-size:11px;margin-bottom:8px">Queued: ${escapeHtml(new Date(ticket.queued_at).toLocaleTimeString())}</div>
+        <hr/>
+        <ul style="padding-left:18px;margin:8px 0">${itemsHtml}</ul>
+      </body></html>`);
+    win.document.close();
+    win.focus();
+    win.print();
+  }
+
+  const visibleTickets = (dashboard?.tickets ?? []).filter((t) =>
+    hideHandedOver ? t.status !== 'handed_over' : true,
+  );
 
   return (
     <PageContainer
@@ -130,7 +235,29 @@ export default function KitchenDisplayPage() {
               />
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <Checkbox
+              label="Hide handed over"
+              checked={hideHandedOver}
+              onChange={(e) => setHideHandedOver(e.target.checked)}
+            />
+            <Badge variant="success" data-testid="kitchen-live-badge">
+              Live · 5s
+            </Badge>
+            <Button
+              variant="outline"
+              aria-pressed={soundEnabled}
+              onClick={() => {
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                if (next) playChime();
+              }}
+            >
+              {soundEnabled ? 'Sound: On' : 'Sound: Off'}
+            </Button>
+            <Link href="/orders">
+              <Button variant="outline">Order Board</Button>
+            </Link>
             <Link href="/kitchen/stations">
               <Button variant="outline">Manage Stations</Button>
             </Link>
@@ -152,7 +279,7 @@ export default function KitchenDisplayPage() {
           </div>
         )}
 
-        {!dashboard || dashboard.tickets.length === 0 ? (
+        {!dashboard || visibleTickets.length === 0 ? (
           <EmptyState
             title="Kitchen queue is clear"
             description="Accepted orders will appear here automatically for preparation."
@@ -165,7 +292,7 @@ export default function KitchenDisplayPage() {
               gap: 14,
             }}
           >
-            {dashboard.tickets.map((ticket) => (
+            {visibleTickets.map((ticket) => (
               <Card key={ticket.id}>
                 <CardHeader>
                   <div
@@ -191,11 +318,82 @@ export default function KitchenDisplayPage() {
                 </CardHeader>
                 <CardContent>
                   <Stack gap="sm">
-                    <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
-                      Queued: {new Date(ticket.queued_at).toLocaleTimeString()}
-                      {ticket.estimated_ready_at
-                        ? ` · Est Ready: ${new Date(ticket.estimated_ready_at).toLocaleTimeString()}`
-                        : ''}
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                        fontSize: 12,
+                        color: 'var(--muted-foreground)',
+                      }}
+                    >
+                      <span>
+                        Queued: {new Date(ticket.queued_at).toLocaleTimeString()}
+                        {ticket.estimated_ready_at
+                          ? ` · Est Ready: ${new Date(ticket.estimated_ready_at).toLocaleTimeString()}`
+                          : ''}
+                      </span>
+                      {(() => {
+                        const waitMin = Math.max(
+                          0,
+                          Math.floor((nowMs - new Date(ticket.queued_at).getTime()) / 60000),
+                        );
+                        function printKitchenTicket(ticket: KitchenTicketDTO) {
+                          const win = window.open('', '_blank', 'width=380,height=560');
+                          if (!win) {
+                            notify({
+                              title: 'Pop-up blocked',
+                              description: 'Allow pop-ups to print kitchen tickets.',
+                              variant: 'error',
+                            });
+                            return;
+                          }
+                          const itemsHtml = ticket.items
+                            .map((item) => {
+                              const mods = (item.modifiers ?? [])
+                                .map((m) =>
+                                  m.quantity > 1
+                                    ? `${m.quantity}x ${escapeHtml(m.name)}`
+                                    : escapeHtml(m.name),
+                                )
+                                .join(', ');
+                              return `<li style="margin-bottom:8px">
+          <strong style="font-size:15px">${item.quantity}x ${escapeHtml(item.product_name)}</strong>
+          ${mods ? `<div style="font-size:12px">${mods}</div>` : ''}
+          ${item.special_instructions ? `<div style="font-size:12px;font-weight:700;color:#b91c1c">NOTE: ${escapeHtml(item.special_instructions)}</div>` : ''}
+        </li>`;
+                            })
+                            .join('');
+                          win.document
+                            .write(`<!doctype html><html><head><title>KOT ${escapeHtml(ticket.ticket_number)}</title></head>
+      <body style="font-family:monospace;padding:16px;color:#111;max-width:320px">
+        <h2 style="margin:0 0 4px">KOT ${escapeHtml(ticket.ticket_number)}</h2>
+        <div style="font-size:12px;margin-bottom:6px">${escapeHtml(ticket.fulfillment_type)} · ${escapeHtml(ticket.priority.toUpperCase())}</div>
+        <div style="font-size:11px;margin-bottom:8px">Queued: ${escapeHtml(new Date(ticket.queued_at).toLocaleTimeString())}</div>
+        <hr/>
+        <ul style="padding-left:18px;margin:8px 0">${itemsHtml}</ul>
+      </body></html>`);
+                          win.document.close();
+                          win.focus();
+                          win.print();
+                        }
+
+                        const visibleTickets = (dashboard?.tickets ?? []).filter((t) =>
+                          hideHandedOver ? t.status !== 'handed_over' : true,
+                        );
+
+                        return (
+                          <Badge
+                            variant={
+                              waitMin >= 20 ? 'destructive' : waitMin >= 10 ? 'primary' : 'outline'
+                            }
+                          >
+                            {waitMin}m waiting
+                          </Badge>
+                        );
+                      })()}
                     </div>
 
                     <Stack gap="xs">
@@ -216,6 +414,15 @@ export default function KitchenDisplayPage() {
                             <div style={{ fontWeight: 600 }}>
                               {item.quantity} × {item.product_name}
                             </div>
+                            {item.modifiers && item.modifiers.length > 0 && (
+                              <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                                {item.modifiers
+                                  .map((m) =>
+                                    m.quantity > 1 ? `${m.quantity}× ${m.name}` : m.name,
+                                  )
+                                  .join(', ')}
+                              </div>
+                            )}
                             {item.special_instructions && (
                               <div style={{ fontSize: 12, color: '#dc2626', fontWeight: 600 }}>
                                 Note: {item.special_instructions}
@@ -279,6 +486,13 @@ export default function KitchenDisplayPage() {
                     </Stack>
 
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                      <Button
+                        variant="outline"
+                        aria-label={`Print KOT for ticket ${ticket.ticket_number}`}
+                        onClick={() => printKitchenTicket(ticket)}
+                      >
+                        Print KOT
+                      </Button>
                       {ticket.status === 'queued' && (
                         <Button
                           variant="outline"

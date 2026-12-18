@@ -36,6 +36,10 @@ services:
       dockerfile: Dockerfile
     container_name: menu-it-api
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       APP_ENV: production
       APP_DEBUG: 'false'
@@ -96,6 +100,10 @@ services:
     container_name: menu-it-worker
     command: ['python', '-m', 'menu_it.worker']
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       APP_ENV: production
       APP_DEBUG: 'false'
@@ -132,8 +140,14 @@ services:
     build:
       context: ..
       dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:?PUBLIC_API_BASE_URL is required}
     container_name: menu-it-web
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: '1'
@@ -150,8 +164,14 @@ services:
     build:
       context: ..
       dockerfile: apps/admin/Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:?PUBLIC_API_BASE_URL is required}
     container_name: menu-it-admin
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: '1'

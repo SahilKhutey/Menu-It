@@ -813,4 +813,24 @@ svg {
     box-shadow: none;
     break-inside: avoid;
   }
+
+  body:has([data-testid='printable-qr-card']) * {
+    visibility: hidden;
+  }
+
+  body:has([data-testid='printable-qr-card']) [data-testid='printable-qr-card'],
+  body:has([data-testid='printable-qr-card']) [data-testid='printable-qr-card'] * {
+    visibility: visible;
+  }
+
+  [data-testid='printable-qr-card'] {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 340px !important;
+    max-width: 90vw !important;
+    box-shadow: none !important;
+    border: 2px solid #111827 !important;
+  }
 }

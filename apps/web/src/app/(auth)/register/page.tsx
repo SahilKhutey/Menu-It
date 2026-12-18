@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { Alert, Button, Input, Progress, Stack } from '@menu-it/ui';
 import { useAuth } from '@/hooks/useAuth';
@@ -24,6 +24,15 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [nextPath, setNextPath] = useState<string | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const next = params.get('next');
+    if (next && next.startsWith('/') && !next.startsWith('//')) {
+      setNextPath(next);
+    }
+  }, []);
 
   const strength = evaluatePasswordStrength(password);
 
@@ -70,7 +79,10 @@ export default function RegisterPage() {
           token.
         </Alert>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-          <Link href="/login" className="primary-button">
+          <Link
+            href={nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : '/login'}
+            className="primary-button"
+          >
             Sign in to workspace
           </Link>
           <Link href="/verify-email" className="secondary-button">

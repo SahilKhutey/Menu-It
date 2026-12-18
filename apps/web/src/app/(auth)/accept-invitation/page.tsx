@@ -19,6 +19,7 @@ function AcceptInvitationForm() {
     ? `/accept-invitation?token=${encodeURIComponent(token.trim())}`
     : '/accept-invitation';
   const loginHref = `/login?next=${encodeURIComponent(returnPath)}`;
+  const registerHref = `/register?next=${encodeURIComponent(returnPath)}`;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -49,7 +50,7 @@ function AcceptInvitationForm() {
         {status !== 'loading' && !accessToken && (
           <Alert variant="info">
             Please <Link href={loginHref}>sign in</Link> or{' '}
-            <Link href="/register">create an account</Link> first to accept this organization
+            <Link href={registerHref}>create an account</Link> first to accept this organization
             invitation.
           </Alert>
         )}

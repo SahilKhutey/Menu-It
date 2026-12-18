@@ -81,24 +81,36 @@ export default function OrganizationSettingsPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSave} style={{ display: 'grid', gap: '16px' }}>
+            {auth && auth.status === 'unauthenticated' && (
+              <Alert variant="info">
+                Please <Link href="/login">sign in</Link> to update organization settings.
+              </Alert>
+            )}
             {error && <Alert variant="destructive">{error}</Alert>}
             {statusMsg && <Alert variant="success">{statusMsg}</Alert>}
-            <label style={{ display: 'grid', gap: '6px' }}>
-              <span>Display Name</span>
-              <Input value={name} onChange={(e) => setName(e.target.value)} required />
-            </label>
-            <label style={{ display: 'grid', gap: '6px' }}>
-              <span>Legal Name</span>
-              <Input value={legalName} onChange={(e) => setLegalName(e.target.value)} />
-            </label>
-            <label style={{ display: 'grid', gap: '6px' }}>
-              <span>Business Email</span>
-              <Input value={email} onChange={(e) => setEmail(e.target.value)} type="email" />
-            </label>
-            <label style={{ display: 'grid', gap: '6px' }}>
-              <span>Phone</span>
-              <Input value={phone} onChange={(e) => setPhone(e.target.value)} />
-            </label>
+            <Input
+              label="Display Name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+            <Input
+              label="Legal Name"
+              value={legalName}
+              onChange={(e) => setLegalName(e.target.value)}
+            />
+            <Input
+              label="Business Email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              type="email"
+            />
+            <Input
+              label="Phone"
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
             <Button type="submit" loading={saving}>
               Save Settings
             </Button>

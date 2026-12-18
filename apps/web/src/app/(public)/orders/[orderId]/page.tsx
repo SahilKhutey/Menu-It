@@ -18,6 +18,7 @@ import { PublicLayout } from '@/components/layout';
 import { orderingApi, type OrderTrackingDTO } from '@/services/ordering-api';
 
 const TERMINAL_ORDER_STATUSES = new Set(['COMPLETED', 'CANCELLED', 'REJECTED']);
+const PROGRESS_STEPS = ['SUBMITTED', 'ACCEPTED', 'PREPARING', 'READY', 'COMPLETED'] as const;
 
 export default function OrderTrackingPage() {
   return (
@@ -41,6 +42,7 @@ function OrderTrackingContent() {
   const token = searchParams.get('token') || '';
 
   const [tracking, setTracking] = useState<OrderTrackingDTO | null>(null);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadTracking = useCallback(async () => {
@@ -62,51 +64,254 @@ function OrderTrackingContent() {
     const timer = setInterval(() => {
       if (tracking && TERMINAL_ORDER_STATUSES.has(tracking.order_status)) return;
       void loadTracking();
-    }, 10000);
+    }, 5000);
     return () => clearInterval(timer);
   }, [loadTracking, tracking]);
+
+  const currentStepIdx = tracking
+    ? PROGRESS_STEPS.indexOf(
+        tracking.order_status === 'SERVED' || tracking.order_status === 'DISPATCHED'
+          ? 'READY'
+          : (tracking.order_status as (typeof PROGRESS_STEPS)[number]),
+      )
+    : -1;
+  const isAborted = tracking?.order_status === 'CANCELLED' || tracking?.order_status === 'REJECTED';
 
   return (
     <PublicLayout>
       <Container size="md" style={{ padding: '40px 20px' }}>
         <Stack gap="lg">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div
+            className="no-print"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+            }}
+          >
             <h1 style={{ margin: 0, fontSize: '1.75rem' }}>Order Tracking</h1>
-            <Button variant="outline" onClick={() => void loadTracking()}>
-              Refresh
-            </Button>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              {tracking && !TERMINAL_ORDER_STATUSES.has(tracking.order_status) && (
+                <Badge variant="success">Live · 5s</Badge>
+              )}
+              <Button variant="outline" onClick={() => void loadTracking()}>
+                Refresh
+              </Button>
+              {tracking && (
+                <Button variant="outline" onClick={() => window.print()}>
+                  Print Receipt
+                </Button>
+              )}
+            </div>
           </div>
 
           {error && <Alert variant="destructive">{error}</Alert>}
 
           {tracking && (
-            <Card>
+            <Card className="receipt">
               <CardHeader>
                 <div
                   style={{
                     display: 'flex',
                     justifyContent: 'space-between',
-                    alignItems: 'center',
+                    alignItems: 'flex-start',
                     gap: 12,
                     flexWrap: 'wrap',
                   }}
                 >
-                  <CardTitle>Order {tracking.order_number}</CardTitle>
-                  <Badge variant={tracking.order_status === 'COMPLETED' ? 'success' : 'outline'}>
-                    {tracking.order_status}
-                  </Badge>
+                  <div>
+                    <CardTitle>Order {tracking.order_number}</CardTitle>
+                    {(tracking.restaurant_name || tracking.branch_name) && (
+                      <p
+                        style={{
+                          margin: '4px 0 0',
+                          fontSize: 13,
+                          color: 'var(--muted-foreground)',
+                        }}
+                      >
+                        {tracking.restaurant_name}
+                        {tracking.branch_name ? ` — ${tracking.branch_name}` : ''}
+                      </p>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <Badge
+                      variant={
+                        tracking.order_status === 'COMPLETED'
+                          ? 'success'
+                          : isAborted
+                            ? 'destructive'
+                            : 'primary'
+                      }
+                    >
+                      {tracking.order_status}
+                    </Badge>
+                    {tracking.payment_status && (
+                      <Badge variant="outline">Payment: {tracking.payment_status}</Badge>
+                    )}
+                  </div>
                 </div>
               </CardHeader>
               <CardContent>
-                <Stack gap="md">
+                <Stack gap="lg">
+                  {!isAborted ? (
+                    <div
+                      aria-label="Order progress"
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: `repeat(${PROGRESS_STEPS.length}, minmax(0, 1fr))`,
+                        gap: 6,
+                      }}
+                    >
+                      {PROGRESS_STEPS.map((step, idx) => {
+                        const reached = currentStepIdx >= idx;
+                        return (
+                          <div
+                            key={step}
+                            style={{
+                              textAlign: 'center',
+                              fontSize: 11,
+                              fontWeight: reached ? 700 : 500,
+                              color: reached ? 'var(--foreground)' : 'var(--muted-foreground)',
+                            }}
+                          >
+                            <div
+                              style={{
+                                height: 6,
+                                borderRadius: 999,
+                                background: reached ? 'var(--primary)' : 'var(--border)',
+                                marginBottom: 6,
+                              }}
+                            />
+                            {step.replace(/_/g, ' ')}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <Alert variant="destructive">
+                      This order was {tracking.order_status.toLowerCase()}. Please contact the
+                      restaurant if you need assistance.
+                    </Alert>
+                  )}
+
                   <div style={{ fontSize: 14, color: 'var(--muted-foreground)' }}>
-                    Channel: <strong>{tracking.order_type}</strong> · Total:{' '}
-                    <strong>
-                      {tracking.currency_code} {(tracking.grand_total_minor / 100).toFixed(2)}
-                    </strong>
+                    Channel: <strong>{tracking.order_type.replace(/_/g, ' ')}</strong>
+                    {tracking.customer_name ? ` · For: ${tracking.customer_name}` : ''} · Placed:{' '}
+                    {new Date(tracking.submitted_at).toLocaleString()}
                   </div>
+
+                  {tracking.customer_notes && (
+                    <div
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                        fontSize: 13,
+                      }}
+                    >
+                      <strong>Order note:</strong> {tracking.customer_notes}
+                    </div>
+                  )}
+
+                  {tracking.items && tracking.items.length > 0 && (
+                    <div>
+                      <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>Order Receipt</h2>
+                      <Stack gap="xs">
+                        {tracking.items.map((item) => (
+                          <div
+                            key={item.id}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              padding: '8px 12px',
+                              border: '1px solid var(--border)',
+                              borderRadius: 8,
+                              fontSize: 14,
+                            }}
+                          >
+                            <div>
+                              <strong>
+                                {item.quantity} × {item.product_name}
+                              </strong>
+                              {item.customizations.length > 0 && (
+                                <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                                  {item.customizations
+                                    .map((c) => `${c.quantity}× ${c.option_name}`)
+                                    .join(', ')}
+                                </div>
+                              )}
+                              {item.notes && (
+                                <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                                  Note: {item.notes}
+                                </div>
+                              )}
+                            </div>
+                            <span>
+                              {tracking.currency_code} {(item.line_subtotal_minor / 100).toFixed(2)}
+                            </span>
+                          </div>
+                        ))}
+                      </Stack>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gap: 4,
+                          marginTop: 12,
+                          paddingTop: 10,
+                          borderTop: '1px solid var(--border)',
+                          fontSize: 14,
+                        }}
+                      >
+                        {typeof tracking.subtotal_minor === 'number' && (
+                          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                            <span>Subtotal</span>
+                            <span>
+                              {tracking.currency_code} {(tracking.subtotal_minor / 100).toFixed(2)}
+                            </span>
+                          </div>
+                        )}
+                        {typeof tracking.discount_minor === 'number' &&
+                          tracking.discount_minor > 0 && (
+                            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                              <span>Discount</span>
+                              <span>
+                                -{tracking.currency_code}{' '}
+                                {(tracking.discount_minor / 100).toFixed(2)}
+                              </span>
+                            </div>
+                          )}
+                        {typeof tracking.tax_minor === 'number' && tracking.tax_minor > 0 && (
+                          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                            <span>Tax</span>
+                            <span>
+                              {tracking.currency_code} {(tracking.tax_minor / 100).toFixed(2)}
+                            </span>
+                          </div>
+                        )}
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            fontWeight: 700,
+                            fontSize: 15,
+                            marginTop: 4,
+                          }}
+                        >
+                          <span>Total</span>
+                          <span>
+                            {tracking.currency_code} {(tracking.grand_total_minor / 100).toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   <div>
-                    <h2 style={{ fontSize: 15, marginBottom: 8 }}>Status Timeline</h2>
+                    <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>Status Timeline</h2>
                     <Stack gap="xs">
                       {tracking.timeline.map((step, idx) => (
                         <div
@@ -128,7 +333,22 @@ function OrderTrackingContent() {
                       ))}
                     </Stack>
                   </div>
-                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+
+                  <div className="no-print" style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <Button
+                      variant="outline"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(window.location.href);
+                          setCopied(true);
+                          setTimeout(() => setCopied(false), 2000);
+                        } catch {
+                          setCopied(false);
+                        }
+                      }}
+                    >
+                      {copied ? 'Link Copied' : 'Copy Tracking Link'}
+                    </Button>
                     <Link href="/restaurants">
                       <Button variant="outline">Back to Restaurants</Button>
                     </Link>

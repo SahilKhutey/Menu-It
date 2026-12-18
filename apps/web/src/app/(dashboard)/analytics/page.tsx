@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert, Badge, Button, Card, EmptyState, Input, Select, Stack } from '@menu-it/ui';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { PageContainer } from '@/components/shell';
 import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useOptionalAuth } from '@/hooks/useAuth';
@@ -61,16 +62,19 @@ export default function AnalyticsModulePage() {
   const [hookName, setHookName] = useState('');
   const [hookUrl, setHookUrl] = useState('');
   const [createdSecret, setCreatedSecret] = useState<string | null>(null);
+  const [deleteWebhookTarget, setDeleteWebhookTarget] = useState<WebhookEndpointDTO | null>(null);
+  const [loading, setLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadAnalytics = useCallback(() => {
     if (auth && (auth.status === 'loading' || !auth.accessToken)) return;
     if (orgCtx && !orgCtx.activeOrganization?.id) return;
 
-    let cancelled = false;
     const token = auth?.accessToken ?? '';
     const parsedDays = Number(daysWindow) || 30;
+    setLoading(true);
+    setActionError(null);
 
     Promise.allSettled([
       analyticsAdminApi.getOverview(),
@@ -84,23 +88,38 @@ export default function AnalyticsModulePage() {
       restaurantId
         ? publishingApi.listQrCodes(token, organizationId, restaurantId)
         : Promise.resolve(null),
-    ]).then(([ov, pr, br, wh, ex, ms, qrs]) => {
-      if (cancelled) return;
-      if (ov.status === 'fulfilled') setOverview(ov.value);
-      if (pr.status === 'fulfilled') setProducts(pr.value);
-      if (br.status === 'fulfilled') setBranches(br.value);
-      if (wh.status === 'fulfilled') setWebhooks(wh.value);
-      if (ex.status === 'fulfilled') setExportsList(ex.value);
-      if (ms.status === 'fulfilled' && ms.value) setMenuSummary(ms.value.data ?? null);
-      if (qrs.status === 'fulfilled' && qrs.value) setQrCodes(qrs.value.data ?? []);
-    });
-
-    return () => {
-      cancelled = true;
-    };
+    ])
+      .then(([ov, pr, br, wh, ex, ms, qrs]) => {
+        const failures: string[] = [];
+        if (ov.status === 'fulfilled') setOverview(ov.value);
+        else failures.push('overview');
+        if (pr.status === 'fulfilled') setProducts(pr.value);
+        else failures.push('products');
+        if (br.status === 'fulfilled') setBranches(br.value);
+        else failures.push('branches');
+        if (wh.status === 'fulfilled') setWebhooks(wh.value);
+        else failures.push('webhooks');
+        if (ex.status === 'fulfilled') setExportsList(ex.value);
+        else failures.push('exports');
+        if (ms.status === 'fulfilled' && ms.value) setMenuSummary(ms.value.data ?? null);
+        else if (ms.status === 'rejected') failures.push('menu engagement');
+        if (qrs.status === 'fulfilled' && qrs.value) setQrCodes(qrs.value.data ?? []);
+        else if (qrs.status === 'rejected') failures.push('QR codes');
+        if (failures.length > 0) {
+          setActionError(`Unable to load: ${failures.join(', ')}.`);
+        }
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }, [auth?.status, auth?.accessToken, organizationId, restaurantId, daysWindow]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    loadAnalytics();
+  }, [loadAnalytics]);
+
   const currencyEntries = Object.entries(overview?.currencies ?? {});
+  const primaryCurrency = currencyEntries.length === 1 ? `${currencyEntries[0][0]} ` : '';
   const menuViews = menuSummary?.totals?.menu_view ?? 0;
   const qrScans = menuSummary?.totals?.qr_scan ?? 0;
   const itemViews = menuSummary?.totals?.item_view ?? 0;
@@ -143,12 +162,15 @@ export default function AnalyticsModulePage() {
     }
   }
 
-  async function handleDeleteWebhook(endpointId: string) {
+  async function handleConfirmDeleteWebhook() {
+    if (!deleteWebhookTarget) return;
+    const target = deleteWebhookTarget;
+    setDeleteWebhookTarget(null);
     setActionError(null);
     try {
-      await analyticsAdminApi.deleteWebhook(endpointId);
-      setWebhooks((prev) => prev.filter((w) => w.id !== endpointId));
-      setActionSuccess('Webhook deleted.');
+      await analyticsAdminApi.deleteWebhook(target.id);
+      setWebhooks((prev) => prev.filter((w) => w.id !== target.id));
+      setActionSuccess(`Webhook "${target.name}" deleted.`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to delete webhook.');
     }
@@ -203,6 +225,9 @@ export default function AnalyticsModulePage() {
               { value: '90', label: 'Last 90 days' },
             ]}
           />
+          <Button variant="outline" loading={loading} onClick={loadAnalytics}>
+            Refresh
+          </Button>
         </div>
       }
     >
@@ -447,7 +472,8 @@ export default function AnalyticsModulePage() {
                     <div key={p.product_id} style={rowStyle}>
                       <strong>{p.product_name}</strong>
                       <span style={{ fontSize: 14, color: 'var(--muted-foreground)' }}>
-                        {p.units_sold} sold · {(p.gross_minor / 100).toFixed(2)}
+                        {p.units_sold} sold · {primaryCurrency}
+                        {(p.gross_minor / 100).toFixed(2)}
                       </span>
                     </div>
                   ))}
@@ -469,7 +495,7 @@ export default function AnalyticsModulePage() {
                     <div key={b.branch_id} style={rowStyle}>
                       <strong>{b.branch_name}</strong>
                       <span style={{ fontSize: 14, color: 'var(--muted-foreground)' }}>
-                        {b.completed_orders}/{b.order_count} completed ·{' '}
+                        {b.completed_orders}/{b.order_count} completed · {primaryCurrency}
                         {(b.gross_order_value_minor / 100).toFixed(2)}
                       </span>
                     </div>
@@ -503,33 +529,40 @@ export default function AnalyticsModulePage() {
                   <Button onClick={() => void handleCreateWebhook()}>Add Webhook</Button>
                 </div>
                 <div>
-                  {webhooks.map((w) => (
-                    <div key={w.id} style={rowStyle}>
-                      <div>
-                        <div style={{ fontWeight: 600 }}>{w.name}</div>
-                        <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
-                          {w.target_url}
+                  {webhooks.length === 0 ? (
+                    <EmptyState
+                      title="No webhook endpoints configured"
+                      description="Register an HTTPS endpoint above to receive real-time order events."
+                    />
+                  ) : (
+                    webhooks.map((w) => (
+                      <div key={w.id} style={rowStyle}>
+                        <div>
+                          <div style={{ fontWeight: 600 }}>{w.name}</div>
+                          <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                            {w.target_url}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                          <Badge>{w.status}</Badge>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void handleTestWebhook(w.id)}
+                          >
+                            Test
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setDeleteWebhookTarget(w)}
+                          >
+                            Delete
+                          </Button>
                         </div>
                       </div>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <Badge>{w.status}</Badge>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void handleTestWebhook(w.id)}
-                        >
-                          Test
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void handleDeleteWebhook(w.id)}
-                        >
-                          Delete
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </Stack>
             </Card>
@@ -548,29 +581,46 @@ export default function AnalyticsModulePage() {
                   </Button>
                 </div>
                 <div>
-                  {exportsList.map((ex) => (
-                    <div key={ex.id} style={rowStyle}>
-                      <span>
-                        {ex.report_type} ({ex.format}) · {ex.row_count} rows
-                      </span>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <Badge>{ex.status}</Badge>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void handleDownloadExport(ex)}
-                        >
-                          Download
-                        </Button>
+                  {exportsList.length === 0 ? (
+                    <EmptyState
+                      title="No exports generated yet"
+                      description="Generate a CSV, XLSX, or PDF daily sales report using the buttons above."
+                    />
+                  ) : (
+                    exportsList.map((ex) => (
+                      <div key={ex.id} style={rowStyle}>
+                        <span>
+                          {ex.report_type} ({ex.format}) · {ex.row_count} rows
+                        </span>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                          <Badge>{ex.status}</Badge>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void handleDownloadExport(ex)}
+                          >
+                            Download
+                          </Button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </Stack>
             </Card>
           )}
         </div>
       </Stack>
+
+      <ConfirmDialog
+        open={Boolean(deleteWebhookTarget)}
+        title="Delete Webhook Endpoint"
+        description={`Stop delivering events to "${deleteWebhookTarget?.name ?? ''}" (${deleteWebhookTarget?.target_url ?? ''})?`}
+        confirmLabel="Delete webhook"
+        destructive
+        onConfirm={() => void handleConfirmDeleteWebhook()}
+        onCancel={() => setDeleteWebhookTarget(null)}
+      />
     </PageContainer>
   );
 }
