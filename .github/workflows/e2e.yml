@@ -51,6 +51,10 @@ jobs:
       NOTIFICATION_EMAIL_ENABLED: "false"
       NOTIFICATION_EMAIL_PROVIDER: console
       PAYMENT_GATEWAY_MODE: disabled
+      RATE_LIMIT_ENABLED: "false"
+      AUTH_COOKIE_SECURE: "false"
+      E2E_REQUIRE_API: "1"
+      TEST_RESTAURANT_MENU_URL: http://127.0.0.1:3000/r/pilot-bistro
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4

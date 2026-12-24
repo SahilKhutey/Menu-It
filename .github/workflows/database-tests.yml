@@ -43,8 +43,6 @@ jobs:
         working-directory: apps/api
     env:
       DATABASE_URL: postgresql+asyncpg://postgres:test_password@localhost:5432/menu_it_test
-      DATABASE_TEST_URL: postgresql+asyncpg://postgres:test_password@localhost:5432/menu_it_test
-      DATABASE_RLS_TEST_URL: postgresql+asyncpg://menu_it_app:rls_test_password@localhost:5432/menu_it_test
       APP_ENV: test
     steps:
       - name: Checkout Code
@@ -71,6 +69,9 @@ jobs:
           alembic upgrade head
 
       - name: Provision NOBYPASSRLS Test Role & Verify Kernel RLS Isolation
+        env:
+          DATABASE_TEST_URL: postgresql+asyncpg://postgres:test_password@localhost:5432/menu_it_test
+          DATABASE_RLS_TEST_URL: postgresql+asyncpg://menu_it_app:rls_test_password@localhost:5432/menu_it_test
         run: |
           python tests/security/provision_rls_role.py
           python -m pytest tests/security/test_postgres_rls_live.py -v --tb=short
