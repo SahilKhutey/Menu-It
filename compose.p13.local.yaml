@@ -1,7 +1,7 @@
 name: menu-it
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     environment:
       POSTGRES_DB: menu_it
       POSTGRES_USER: menu_it

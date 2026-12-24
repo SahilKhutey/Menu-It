@@ -56,7 +56,7 @@
 
 ### 🎨 1. Configuration-Driven Theme & Layout Engine (Zero-Fork Invariant)
 
-- **Zero Bespoke Code:** Visual styling (color palettes, typography pairings, spacing density, card styles) is 100% driven by JSON design token configurations validated via JSON Schema (`packages/contracts/theme_schema.json`).
+- **Zero Bespoke Code:** Visual styling (color palettes, typography pairings, spacing density, card styles) is 100% driven by typed design token presets (`packages/theme-engine` and `packages/design-tokens`).
 - **6 Pre-Built Visual Presets:**
   - **Luxury:** Dark obsidian surface (`#0D0E12`), Cinzel serif typography, gold accents (`#D4AF37`), elevated card styling.
   - **Minimal:** Stark monochrome, ultra-clean Inter typography, high-contrast flat styling.
