@@ -182,7 +182,7 @@ services:
         condition: service_healthy
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     restart: unless-stopped
     env_file:
       - ${RUNTIME_ENV_FILE:-/opt/menu-it/.env.production}

@@ -41,7 +41,9 @@ jobs:
         run: bandit -r apps/api/src -ll -i
 
       - name: Python Dependency Audit
-        run: pip-audit --desc on
+        # CVE-2026-137940 (Pillow 13.0.0 ImageMath INT32_MIN % -1 on TIFF mode-I) has no upstream
+        # fix version yet; Menu-It does not call ImageMath or allow TIFF uploads. Remove once patched.
+        run: pip-audit --desc on --ignore-vuln CVE-2026-137940
 
   frontend-security:
     name: Frontend Dependency Audit

@@ -32,7 +32,7 @@ docker run -d \
   --name "$TEST_CONTAINER" \
   -e POSTGRES_PASSWORD="$TEST_PASSWORD" \
   -e POSTGRES_DB="$TEST_DB" \
-  postgres:16-alpine
+  postgres:17-alpine
 
 echo "[4/6] Waiting for PostgreSQL readiness..."
 for _attempt in $(seq 1 40); do

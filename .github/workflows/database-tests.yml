@@ -73,7 +73,7 @@ jobs:
       - name: Provision NOBYPASSRLS Test Role & Verify Kernel RLS Isolation
         run: |
           python tests/security/provision_rls_role.py
-          python -m pytest tests/security/test_rls_isolation.py -v --tb=short
+          python -m pytest tests/security/test_postgres_rls_live.py -v --tb=short
 
       - name: Run Integration Database Tests
         run: python -m pytest tests/integration -v -m "not slow" --tb=short
