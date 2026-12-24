@@ -18,10 +18,15 @@ if [ ! -f .env ]; then
   ENC_KEY=$(openssl rand -hex 32)
   WEBHOOK_SECRET=$(openssl rand -hex 32)
   DB_PASS=$(openssl rand -hex 24)
-  sed -i "s|replace_with_random_64_char_hex_secret|$AUTH_SECRET|" .env
-  sed -i "s|replace_with_random_64_char_hex_secret|$ENC_KEY|" .env
-  sed -i "s|replace_with_random_64_char_hex_secret|$WEBHOOK_SECRET|" .env
-  sed -i "s|replace_with_strong_database_password|$DB_PASS|" .env
+  sed -i "s|^AUTH_SECRET_KEY=.*|AUTH_SECRET_KEY=$AUTH_SECRET|" .env
+  sed -i "s|^INTEGRATION_ENCRYPTION_KEY=.*|INTEGRATION_ENCRYPTION_KEY=$ENC_KEY|" .env
+  sed -i "s|^PAYMENT_WEBHOOK_SECRET=.*|PAYMENT_WEBHOOK_SECRET=$WEBHOOK_SECRET|" .env
+  sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$DB_PASS|" .env
+  if [ "$AUTH_SECRET" = "$ENC_KEY" ] || [ "$AUTH_SECRET" = "$WEBHOOK_SECRET" ] || [ "$ENC_KEY" = "$WEBHOOK_SECRET" ]; then
+    echo "Error: Generated secrets must be distinct." >&2
+    rm -f .env
+    exit 1
+  fi
   echo "Generated .env (chmod 600) with random secrets."
   echo "ACTION REQUIRED: Edit .env to replace example.com URLs, CORS_ORIGINS, storage (S3 or local), and SMTP settings, then re-run this script."
   exit 0

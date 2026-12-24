@@ -152,11 +152,11 @@ async def stream_kitchen_events(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> StreamingResponse:
     _require_permission(tenant, Permission.KITCHEN_DASHBOARD_READ)
+    # Fetch initial snapshot and release DB connection immediately before opening long-lived SSE.
+    snapshot = await KitchenQueueService(session).get_dashboard(tenant.organization_id, branch_id)
+    await session.close()
 
     async def event_stream() -> AsyncGenerator[str, None]:
-        snapshot = await KitchenQueueService(session).get_dashboard(
-            tenant.organization_id, branch_id
-        )
         yield f"event: snapshot\ndata: {json.dumps(snapshot)}\n\n"
         async with branch_event_broker.subscribe("kitchen", branch_id) as queue:
             while not await request.is_disconnected():

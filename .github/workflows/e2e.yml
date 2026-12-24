@@ -3,10 +3,16 @@ name: End-to-End Testing
 on:
   pull_request:
     paths:
+      - "apps/api/**"
       - "apps/web/**"
       - "apps/admin/**"
+      - "packages/**"
       - "tests/e2e/**"
       - ".github/workflows/e2e.yml"
+  push:
+    branches:
+      - main
+      - develop
   workflow_dispatch:
 
 permissions:
@@ -14,11 +20,69 @@ permissions:
 
 jobs:
   playwright-e2e:
-    name: Playwright Browser Workflows
+    name: Playwright Browser Workflows (Full Stack)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: menu_it_e2e
+          POSTGRES_USER: menu_it
+          POSTGRES_PASSWORD: e2e_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U menu_it -d menu_it_e2e"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      APP_ENV: development
+      APP_DEBUG: "false"
+      DATABASE_URL: postgresql+asyncpg://menu_it:e2e_test_password@localhost:5432/menu_it_e2e
+      AUTH_SECRET_KEY: e2e-test-auth-secret-key-at-least-32-chars-long
+      PUBLIC_WEB_BASE_URL: http://127.0.0.1:3000
+      CORS_ORIGINS: http://127.0.0.1:3000,http://127.0.0.1:3001,http://localhost:3000,http://localhost:3001
+      API_BASE_URL: http://127.0.0.1:8000/api/v1
+      NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:8000/api/v1
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+      FILE_STORAGE_BACKEND: local
+      FILE_STORAGE_ROOT: /tmp/menu-it-e2e-storage
+      NOTIFICATION_EMAIL_ENABLED: "false"
+      NOTIFICATION_EMAIL_PROVIDER: console
+      PAYMENT_GATEWAY_MODE: disabled
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install API, Migrate & Seed Database
+        working-directory: apps/api
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          alembic upgrade head
+          python -m menu_it.scripts.seed_mvp
+
+      - name: Start FastAPI Backend
+        working-directory: apps/api
+        run: |
+          mkdir -p /tmp/menu-it-e2e-storage
+          nohup uvicorn menu_it.main:app --app-dir src --host 127.0.0.1 --port 8000 > /tmp/api-e2e.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/api/v1/health/live > /dev/null; then
+              echo "API is ready."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/api-e2e.log
+          exit 1
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -46,7 +110,18 @@ jobs:
         env:
           CI: "true"
 
-      - name: Run E2E Test Suite
-        run: pnpm exec playwright test
+      - name: Run E2E Test Suite (Chromium)
+        run: pnpm exec playwright test --project=chromium
         env:
           CI: "true"
+
+      - name: Upload Playwright Report & API Logs on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure-artifacts
+          path: |
+            playwright-report/
+            test-results/
+            /tmp/api-e2e.log
+          if-no-files-found: ignore

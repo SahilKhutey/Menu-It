@@ -166,7 +166,7 @@ class TenantUsageRecord(UUIDPrimaryKeyMixin, Base):
 
     __tablename__ = "tenant_usage_records"
     __table_args__ = (
-        UniqueConstraint("dedup_key", name="uq_tenant_usage_dedup"),
+        UniqueConstraint("organization_id", "dedup_key", name="uq_tenant_usage_dedup"),
         Index("ix_tenant_usage_org_metric", "organization_id", "metric_key", "period_start"),
     )
 
@@ -237,7 +237,11 @@ class IntegrationSyncJob(UUIDPrimaryKeyMixin, Base):
     """Idempotent external sync job record."""
 
     __tablename__ = "integration_sync_jobs"
-    __table_args__ = (UniqueConstraint("idempotency_key", name="uq_integration_sync_idempotency"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id", "idempotency_key", name="uq_integration_sync_idempotency"
+        ),
+    )
 
     tenant_integration_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("tenant_integrations.id", ondelete="CASCADE"), nullable=False

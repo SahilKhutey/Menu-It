@@ -432,14 +432,16 @@ async def delete_menu(
     try:
         menu = await svc.get_menu(tenant.organization_id, menu_id)
         rest_id = menu.restaurant_id
+        was_published = menu.published_version_id is not None
         await svc.delete_menu(organization_id=tenant.organization_id, menu_id=menu_id)
         await session.commit()
-        await invalidate_restaurant_storefront(
-            session,
-            getattr(request.app.state, "cache", None),
-            tenant.organization_id,
-            rest_id,
-        )
+        if was_published:
+            await invalidate_restaurant_storefront(
+                session,
+                getattr(request.app.state, "cache", None),
+                tenant.organization_id,
+                rest_id,
+            )
     except Exception as exc:
         await session.rollback()
         _handle_menu_error(exc)

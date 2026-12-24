@@ -815,15 +815,15 @@ class PromotionService:
         order_subtotal_minor: int,
         order_channel: str,
         user_id: uuid.UUID | None = None,
+        for_update: bool = False,
     ) -> dict[str, Any]:
         normalized = code.strip().upper()
-        promo = (
-            await self.session.execute(
-                select(Promotion).where(
-                    Promotion.restaurant_id == restaurant_id, Promotion.code == normalized
-                )
-            )
-        ).scalar_one_or_none()
+        stmt = select(Promotion).where(
+            Promotion.restaurant_id == restaurant_id, Promotion.code == normalized
+        )
+        if for_update:
+            stmt = stmt.with_for_update()
+        promo = (await self.session.execute(stmt)).scalar_one_or_none()
         if not promo or not promo.is_active:
             raise CustomerExperienceError(
                 "Promotion code is invalid or inactive.", code="INVALID_PROMO"

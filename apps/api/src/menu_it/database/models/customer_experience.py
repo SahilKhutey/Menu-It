@@ -235,7 +235,7 @@ class LoyaltyTransaction(UUIDPrimaryKeyMixin, Base):
 
     __tablename__ = "loyalty_transactions"
     __table_args__ = (
-        UniqueConstraint("idempotency_key", name="uq_loyalty_tx_idempotency"),
+        UniqueConstraint("organization_id", "idempotency_key", name="uq_loyalty_tx_idempotency"),
         Index("ix_loyalty_tx_account_time", "account_id", "created_at"),
     )
 

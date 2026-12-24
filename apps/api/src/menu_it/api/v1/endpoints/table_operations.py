@@ -1078,11 +1078,13 @@ async def stream_live_branch_events(
 ) -> StreamingResponse:
     """Authorized branch-scoped Server-Sent Events (SSE) snapshot/heartbeat stream."""
     await _require_branch_permission(session, tenant, branch_id, Permission.TABLE_READ)
+    # Fetch initial snapshot and release DB connection immediately before opening long-lived SSE.
+    snapshot = await LiveOperationsService(session).get_live_snapshot(
+        tenant.organization_id, branch_id
+    )
+    await session.close()
 
     async def event_stream() -> AsyncGenerator[str, None]:
-        snapshot = await LiveOperationsService(session).get_live_snapshot(
-            tenant.organization_id, branch_id
-        )
         yield f"event: snapshot\ndata: {json.dumps(snapshot)}\n\n"
         async with branch_event_broker.subscribe("floor", branch_id) as queue:
             while not await request.is_disconnected():

@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from menu_it.core.config import settings
 from menu_it.credentials.hashing import hash_password
 from menu_it.database.models.branch import Branch, BranchStatus
 from menu_it.database.models.credential import UserCredential
@@ -40,11 +41,40 @@ from menu_it.services.restaurant_publication import RestaurantPublicationService
 
 
 async def seed_mvp(session: AsyncSession, owner_password: str | None = None) -> dict[str, str]:
-    """Seed an idempotent pilot organization, restaurant, branch, published menu, and QR code."""
+    """Seed an idempotent pilot organization, restaurant, branch, published menu, and QR code.
+
+    Refuses to run when ``APP_ENV=production`` unless ``ALLOW_DEMO_SEED=1`` is explicitly set,
+    and requires explicit ``MVP_OWNER_PASSWORD`` / ``MVP_ADMIN_PASSWORD`` outside local dev/test
+    environments (never falls back to hardcoded demo credentials in staging/production).
+    """
+    app_env = settings.app_env.lower()
+    if app_env == "production" and os.environ.get("ALLOW_DEMO_SEED") != "1":
+        raise RuntimeError(
+            "Refusing to run demo seed_mvp in production. "
+            "Set ALLOW_DEMO_SEED=1 along with explicit MVP_OWNER_PASSWORD and "
+            "MVP_ADMIN_PASSWORD to override."
+        )
+
+    is_local_env = app_env in {"development", "dev", "local", "test"}
     owner_email = os.environ.get("MVP_OWNER_EMAIL", "pilot-owner@menuit.dev").lower()
-    password = owner_password or os.environ.get("MVP_OWNER_PASSWORD") or "PilotPass123!"
+    resolved_owner_password = owner_password or os.environ.get("MVP_OWNER_PASSWORD")
+    if not resolved_owner_password:
+        if not is_local_env:
+            raise RuntimeError(
+                f"MVP_OWNER_PASSWORD is required when running seed_mvp in APP_ENV={app_env!r}."
+            )
+        resolved_owner_password = "PilotPass123!"
+    password = resolved_owner_password
+
     admin_email = os.environ.get("MVP_ADMIN_EMAIL", "platform-admin@menuit.dev").lower()
-    admin_password = os.environ.get("MVP_ADMIN_PASSWORD") or "AdminPass123!"
+    resolved_admin_password = os.environ.get("MVP_ADMIN_PASSWORD")
+    if not resolved_admin_password:
+        if not is_local_env:
+            raise RuntimeError(
+                f"MVP_ADMIN_PASSWORD is required when running seed_mvp in APP_ENV={app_env!r}."
+            )
+        resolved_admin_password = "AdminPass123!"
+    admin_password = resolved_admin_password
 
     owner = (
         await session.execute(select(User).where(User.normalized_email == owner_email))

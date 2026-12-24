@@ -546,6 +546,7 @@ class CheckoutService(_OrderingBase):
                     order_subtotal_minor=int(totals["subtotal_minor"]),
                     order_channel=order_type,
                     user_id=customer_id,
+                    for_update=True,
                 )
             except CustomerExperienceError as exc:
                 raise BusinessRuleViolationError(str(exc)) from exc

@@ -103,7 +103,7 @@ The engineering specifications of ModularMenu are formally documented in the 12-
 | :--------------- | :----------------------------------------------------------------------------------------------------------------------------------- | :------------------------- | :----------------------------------------------------------------------------------------------------------------- |
 | **ARC-01**       | [System Architecture Overview](documentation/03_System_Architecture/ARC-01_System_Architecture_Overview.md)                          | **Approved**               | 7-layer architecture, 7 external actors, system boundaries, and 10 non-negotiables.                                |
 | **ARC-02**       | [Principles, Standards & Constraints](documentation/03_System_Architecture/ARC-02_Architectural_Principles_Standards_Constraints.md) | **Approved & Implemented** | Principles P-01 to P-10, Constraints CON-01 to CON-16, 10 Work Packages, and 32 tests.                             |
-| **ARC-03**       | [Application Architecture](documentation/03_System_Architecture/ARC-03_Application_Architecture.md)                                  | **Approved & Implemented** | Modular monolith, Next.js 14 + FastAPI, Layered boundaries, Repository & UoW, 46 tests.                            |
+| **ARC-03**       | [Application Architecture](documentation/03_System_Architecture/ARC-03_Application_Architecture.md)                                  | **Approved & Implemented** | Modular monolith, Next.js 15 + FastAPI, Layered boundaries, Repository & UoW, 46 tests.                            |
 | **ARC-04**       | [Modular Domain Architecture](documentation/03_System_Architecture/ARC-04_Modular_Domain_Architecture.md)                            | **Approved & Implemented** | 16 discrete domain modules, 18 domain events, pure domain entities, AST checks, 94 tests.                          |
 | **ARC-05**       | [Multi-Tenant Architecture](documentation/03_System_Architecture/ARC-05_Multi_Tenant_Architecture.md)                                | **Approved & Implemented** | Organization primary tenancy, 8-layer defense in depth, PostgreSQL RLS, storage/cache isolation, 144 tests.        |
 | **ARC-06**       | [Data Architecture](documentation/03_System_Architecture/ARC-06_Data_Architecture.md)                                                | **Approved & Implemented** | Relational schema, composite FKs, 30+ SQLAlchemy models, immutable published snapshots, 199 tests.                 |
@@ -198,10 +198,12 @@ pnpm dev:admin
 - **FastAPI OpenAPI Docs:** [http://localhost:8000/api/v1/docs](http://localhost:8000/api/v1/docs)
 - **Health Probe:** [http://localhost:8000/api/v1/health/platform](http://localhost:8000/api/v1/health/platform)
 
-#### Seeded Local Accounts (`pnpm seed:mvp`)
+#### Local Demo Accounts (`pnpm seed:mvp`, local dev/test only)
 
-- **Restaurant Owner:** `pilot-owner@menuit.dev` / `PilotPass123!`
-- **Platform Admin:** `platform-admin@menuit.dev` / `AdminPass123!`
+`seed_mvp` refuses to run when `APP_ENV=production` unless `ALLOW_DEMO_SEED=1` is set, and requires explicit `MVP_OWNER_PASSWORD` / `MVP_ADMIN_PASSWORD` outside local development/test environments. In local dev, it creates:
+
+- **Restaurant Owner:** `pilot-owner@menuit.dev` (override with `MVP_OWNER_EMAIL` / `MVP_OWNER_PASSWORD`)
+- **Platform Admin:** `platform-admin@menuit.dev` (override with `MVP_ADMIN_EMAIL` / `MVP_ADMIN_PASSWORD`)
 
 ### 3. Production Docker Deployment & Smoke Test
 
