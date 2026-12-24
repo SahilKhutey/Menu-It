@@ -115,7 +115,7 @@ jobs:
           CI: "true"
 
       - name: Run E2E Test Suite (Chromium)
-        run: pnpm exec playwright test --project=chromium
+        run: pnpm exec playwright test --project=chromium --reporter=list,github
         env:
           CI: "true"
 
