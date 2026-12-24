@@ -20,19 +20,26 @@ export default function UserProfileSettingsPage() {
   const [timezone, setTimezone] = useState('UTC');
   const [locale, setLocale] = useState('en-US');
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (status === 'loading') return;
     if (!accessToken) {
+      setLoaded(false);
       setLoading(false);
       return;
     }
 
+    let cancelled = false;
+    setLoading(true);
+    setLoaded(false);
+    setError(null);
     userService
       .getProfile(accessToken)
       .then((res) => {
+        if (cancelled) return;
         const p = res.data;
         if (!p) return;
         setDisplayName(p.display_name);
@@ -41,14 +48,26 @@ export default function UserProfileSettingsPage() {
         setPhoneNumber(p.phone_number ?? '');
         setTimezone(p.timezone);
         setLocale(p.locale);
+        setLoaded(true);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load profile.'))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Unable to load profile.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [status, accessToken]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!accessToken || saving) return;
+    if (!accessToken || !loaded || saving) return;
+    if (!displayName.trim()) {
+      setError('Display name is required.');
+      return;
+    }
     setError(null);
     setSaving(true);
 
@@ -94,11 +113,12 @@ export default function UserProfileSettingsPage() {
       {loading && <LoadingState message="Loading your profile..." />}
       {!loading && !accessToken && (
         <Alert variant="info" title="Sign in required">
-          Please <Link href="/login">sign in</Link> to view and manage your profile.
+          Please <Link href="/login?next=/settings/profile">sign in</Link> to view and manage your
+          profile.
         </Alert>
       )}
       {!loading && error && <ErrorState message={error} />}
-      {!loading && accessToken && (
+      {!loading && accessToken && loaded && (
         <Card>
           <CardHeader>
             <CardTitle>Personal Information</CardTitle>

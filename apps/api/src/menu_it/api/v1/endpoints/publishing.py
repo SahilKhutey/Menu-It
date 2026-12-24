@@ -221,7 +221,10 @@ async def download_qr_svg(
     return Response(
         content=svg,
         media_type="image/svg+xml",
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={
+            "Cache-Control": "private, max-age=86400",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -248,8 +251,9 @@ async def download_qr_png(
         content=png_bytes,
         media_type="image/png",
         headers={
-            "Cache-Control": "public, max-age=86400",
+            "Cache-Control": "private, max-age=86400",
             "Content-Disposition": f'attachment; filename="qr-{qr_id}.png"',
+            "X-Content-Type-Options": "nosniff",
         },
     )
 

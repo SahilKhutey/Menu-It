@@ -10,6 +10,8 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Dialog,
+  DialogFooter,
   EmptyState,
   Input,
   Spinner,
@@ -51,29 +53,46 @@ export function PlatformDirectoryClient({
   const [restaurants, setRestaurants] = useState<PlatformRestaurantSummary[]>([]);
   const [branches, setBranches] = useState<PlatformBranchSummary[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [busyTenantId, setBusyTenantId] = useState<string | null>(null);
+  const [tenantConfirm, setTenantConfirm] = useState<{
+    tenant: PlatformTenantSummary;
+    action: 'suspend' | 'reactivate' | 'verify';
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(searchQuery.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
   const loadDirectory = useCallback(async () => {
-    if (!accessToken) return;
+    if (!accessToken) {
+      setTenants([]);
+      setRestaurants([]);
+      setBranches([]);
+      setNotice(null);
+      return;
+    }
     setLoading(true);
     setError(null);
+    const qParam = debouncedQuery || undefined;
     try {
       if (kind === 'organizations') {
-        setTenants(await platformAdminApi.listTenants(accessToken));
+        setTenants(await platformAdminApi.listTenants(accessToken, qParam));
       } else if (kind === 'restaurants') {
-        setRestaurants(await platformAdminApi.listRestaurants(accessToken));
+        setRestaurants(await platformAdminApi.listRestaurants(accessToken, qParam));
       } else {
-        setBranches(await platformAdminApi.listBranches(accessToken));
+        setBranches(await platformAdminApi.listBranches(accessToken, qParam));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load platform directory.');
     } finally {
       setLoading(false);
     }
-  }, [accessToken, kind]);
+  }, [accessToken, kind, debouncedQuery]);
 
   useEffect(() => {
     void loadDirectory();
@@ -126,6 +145,7 @@ export function PlatformDirectoryClient({
     try {
       await platformAdminApi.verifyOrganization(accessToken, tenant.id, decision);
       setNotice(`Organization ${tenant.name} marked ${decision}.`);
+      await loadDirectory();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update verification status.');
     } finally {
@@ -183,9 +203,14 @@ export function PlatformDirectoryClient({
         <h1 style={{ margin: 0 }}>{title}</h1>
         <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
           <Link href="/">← Admin Home</Link>
-          {accessToken && auth && (
-            <Button variant="outline" size="sm" onClick={() => void auth.logout()}>
-              Sign Out
+          {accessToken && (
+            <Button
+              variant="outline"
+              size="sm"
+              loading={loading}
+              onClick={() => void loadDirectory()}
+            >
+              Refresh
             </Button>
           )}
         </div>
@@ -200,13 +225,20 @@ export function PlatformDirectoryClient({
             <CardTitle>{sectionTitle}</CardTitle>
           </CardHeader>
           <CardContent>
-            {!accessToken ? (
+            {authStatus === 'loading' ? (
+              <div
+                style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '16px 0' }}
+              >
+                <Spinner />
+                <span>Checking session...</span>
+              </div>
+            ) : !accessToken ? (
               <Stack gap="md">
                 <EmptyState
                   title="Platform Admin Authentication Required"
                   description={unauthDescription}
                 />
-                {auth && authStatus !== 'loading' && (
+                {auth && (
                   <form
                     onSubmit={handleSignIn}
                     style={{
@@ -295,7 +327,12 @@ export function PlatformDirectoryClient({
                                 ? `Suspend organization ${tenant.name}`
                                 : `Reactivate organization ${tenant.name}`
                             }
-                            onClick={() => void handleToggleTenant(tenant)}
+                            onClick={() =>
+                              setTenantConfirm({
+                                tenant,
+                                action: tenant.status === 'active' ? 'suspend' : 'reactivate',
+                              })
+                            }
                           >
                             {tenant.status === 'active' ? 'Suspend' : 'Reactivate'}
                           </Button>
@@ -304,7 +341,7 @@ export function PlatformDirectoryClient({
                             size="sm"
                             disabled={busyTenantId === tenant.id}
                             aria-label={`Verify organization ${tenant.name}`}
-                            onClick={() => void handleVerifyOrg(tenant, 'VERIFIED')}
+                            onClick={() => setTenantConfirm({ tenant, action: 'verify' })}
                           >
                             Verify
                           </Button>
@@ -388,6 +425,59 @@ export function PlatformDirectoryClient({
           </CardContent>
         </Card>
       </Stack>
+
+      <Dialog
+        open={Boolean(tenantConfirm)}
+        onClose={() => {
+          if (!busyTenantId) setTenantConfirm(null);
+        }}
+        title={
+          tenantConfirm
+            ? tenantConfirm.action === 'suspend'
+              ? `Suspend ${tenantConfirm.tenant.name}?`
+              : tenantConfirm.action === 'reactivate'
+                ? `Reactivate ${tenantConfirm.tenant.name}?`
+                : `Verify ${tenantConfirm.tenant.name}?`
+            : 'Confirm'
+        }
+        description={
+          tenantConfirm?.action === 'suspend'
+            ? 'Suspending this organization pauses tenant access until reactivated.'
+            : tenantConfirm?.action === 'reactivate'
+              ? 'Reactivating this organization restores tenant access.'
+              : 'Mark this organization as VERIFIED for platform governance.'
+        }
+      >
+        <DialogFooter>
+          <Button
+            variant="outline"
+            disabled={Boolean(busyTenantId)}
+            onClick={() => setTenantConfirm(null)}
+          >
+            Cancel
+          </Button>
+          <Button
+            loading={Boolean(busyTenantId)}
+            variant={tenantConfirm?.action === 'suspend' ? 'destructive' : 'primary'}
+            onClick={async () => {
+              if (!tenantConfirm || busyTenantId) return;
+              const target = tenantConfirm;
+              if (target.action === 'verify') {
+                await handleVerifyOrg(target.tenant, 'VERIFIED');
+              } else {
+                await handleToggleTenant(target.tenant);
+              }
+              setTenantConfirm(null);
+            }}
+          >
+            {tenantConfirm?.action === 'suspend'
+              ? 'Suspend Organization'
+              : tenantConfirm?.action === 'reactivate'
+                ? 'Reactivate Organization'
+                : 'Mark Verified'}
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </AdminShell>
   );
 }

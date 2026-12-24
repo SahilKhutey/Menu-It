@@ -1,14 +1,16 @@
 """Transaction-local database tenant context setting (FCD-04 §12.3)."""
 
+from uuid import UUID
+
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from menu_it.tenancy.context import TenantContext
 
 
-async def set_database_tenant_context(
+async def set_database_organization_id(
     session: AsyncSession,
-    context: TenantContext,
+    organization_id: UUID,
 ) -> None:
     """Set transaction-local organization ID in PostgreSQL.
 
@@ -28,5 +30,13 @@ async def set_database_tenant_context(
                 )
                 """
             ),
-            {"organization_id": str(context.organization_id)},
+            {"organization_id": str(organization_id)},
         )
+
+
+async def set_database_tenant_context(
+    session: AsyncSession,
+    context: TenantContext,
+) -> None:
+    """Set transaction-local organization ID from an immutable TenantContext."""
+    await set_database_organization_id(session, context.organization_id)

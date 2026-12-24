@@ -13,6 +13,7 @@ fi
 if [ ! -f .env ]; then
   echo "Creating .env from deployment/.env.example..."
   cp deployment/.env.example .env
+  chmod 600 .env
   AUTH_SECRET=$(openssl rand -hex 32)
   ENC_KEY=$(openssl rand -hex 32)
   WEBHOOK_SECRET=$(openssl rand -hex 32)
@@ -21,14 +22,26 @@ if [ ! -f .env ]; then
   sed -i "s|replace_with_random_64_char_hex_secret|$ENC_KEY|" .env
   sed -i "s|replace_with_random_64_char_hex_secret|$WEBHOOK_SECRET|" .env
   sed -i "s|replace_with_strong_database_password|$DB_PASS|" .env
-  echo "Generated .env with random secrets. Update URLs, CORS_ORIGINS, SMTP, and S3 settings before going live."
+  echo "Generated .env (chmod 600) with random secrets."
+  echo "ACTION REQUIRED: Edit .env to replace example.com URLs, CORS_ORIGINS, storage (S3 or local), and SMTP settings, then re-run this script."
+  exit 0
 fi
 
-echo "Building and starting Menu-It services..."
-docker compose -f "$COMPOSE_FILE" up -d --build
+if [ "${ALLOW_PLACEHOLDER_ENV:-0}" != "1" ] && grep -Eq 'replace_with_|example\.com' .env; then
+  echo "Error: .env still contains placeholder values (replace_with_* or example.com)." >&2
+  echo "Update .env before starting, or set ALLOW_PLACEHOLDER_ENV=1 for local testing." >&2
+  exit 1
+fi
+
+echo "Building Menu-It images and starting PostgreSQL & Redis..."
+docker compose -f "$COMPOSE_FILE" build
+docker compose -f "$COMPOSE_FILE" up -d --wait postgres redis
 
 echo "Running database schema migrations..."
-docker compose -f "$COMPOSE_FILE" exec -T api alembic upgrade head
+docker compose -f "$COMPOSE_FILE" run --rm --no-deps api alembic upgrade head
+
+echo "Starting Menu-It application services..."
+docker compose -f "$COMPOSE_FILE" up -d
 
 echo "=== Installation Complete ==="
 echo "Web storefront & dashboard: http://127.0.0.1:3000"

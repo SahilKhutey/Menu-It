@@ -93,6 +93,7 @@ describe('Security & Organization Members Hardening', () => {
     expect(revokeBtn).toBeTruthy();
 
     await user.click(revokeBtn);
+    await user.click(screen.getByRole('button', { name: 'Revoke session' }));
 
     expect(screen.getByRole('alert').textContent).toContain('Cannot revoke active session');
   });

@@ -13,6 +13,7 @@ import {
   DialogFooter,
   EmptyState,
   Input,
+  Spinner,
   Stack,
 } from '@menu-it/ui';
 import { AdminShell } from '@/components/AdminShell';
@@ -26,12 +27,17 @@ export default function AdminUsersPage() {
   const [query, setQuery] = useState('');
   const [users, setUsers] = useState<PlatformUserSummary[]>([]);
   const [suspendTarget, setSuspendTarget] = useState<PlatformUserSummary | null>(null);
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const loadUsers = useCallback(async () => {
-    if (!auth?.accessToken) return;
+    if (!auth?.accessToken) {
+      setUsers([]);
+      setMessage(null);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -72,7 +78,12 @@ export default function AdminUsersPage() {
         {error && <Alert variant="destructive">{error}</Alert>}
         {message && <Alert variant="success">{message}</Alert>}
 
-        {!auth?.accessToken ? (
+        {auth?.status === 'loading' ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '16px 0' }}>
+            <Spinner />
+            <span>Checking session...</span>
+          </div>
+        ) : !auth?.accessToken ? (
           <Card>
             <CardHeader>
               <CardTitle>Platform Admin Sign In</CardTitle>
@@ -167,14 +178,21 @@ export default function AdminUsersPage() {
                           <Button
                             size="sm"
                             variant="outline"
+                            loading={busyUserId === u.id}
+                            disabled={busyUserId === u.id}
                             onClick={async () => {
+                              if (busyUserId) return;
+                              setBusyUserId(u.id);
                               setError(null);
+                              setMessage(null);
                               try {
                                 await platformAdminApi.reactivateUser(auth.accessToken!, u.id);
                                 setMessage(`Reactivated ${u.email}.`);
                                 await loadUsers();
                               } catch (err) {
                                 setError(err instanceof Error ? err.message : 'Action failed.');
+                              } finally {
+                                setBusyUserId(null);
                               }
                             }}
                           >
@@ -193,7 +211,9 @@ export default function AdminUsersPage() {
 
       <Dialog
         open={Boolean(suspendTarget)}
-        onClose={() => setSuspendTarget(null)}
+        onClose={() => {
+          if (!busyUserId) setSuspendTarget(null);
+        }}
         title="Suspend user account?"
         description={
           suspendTarget
@@ -202,22 +222,32 @@ export default function AdminUsersPage() {
         }
       >
         <DialogFooter>
-          <Button variant="outline" onClick={() => setSuspendTarget(null)}>
+          <Button
+            variant="outline"
+            disabled={Boolean(busyUserId)}
+            onClick={() => setSuspendTarget(null)}
+          >
             Cancel
           </Button>
           <Button
             variant="destructive"
+            loading={Boolean(busyUserId)}
             onClick={async () => {
-              if (!suspendTarget || !auth?.accessToken) return;
+              if (!suspendTarget || !auth?.accessToken || busyUserId) return;
               const target = suspendTarget;
-              setSuspendTarget(null);
+              setBusyUserId(target.id);
               setError(null);
+              setMessage(null);
               try {
                 await platformAdminApi.suspendUser(auth.accessToken, target.id);
+                setSuspendTarget(null);
                 setMessage(`Suspended ${target.email}.`);
                 await loadUsers();
               } catch (err) {
+                setSuspendTarget(null);
                 setError(err instanceof Error ? err.message : 'Action failed.');
+              } finally {
+                setBusyUserId(null);
               }
             }}
           >

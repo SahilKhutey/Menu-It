@@ -135,7 +135,7 @@ async def test_phase12_multi_currency_sales_and_branch_scope(db_session: AsyncSe
     bi = RestaurantAnalyticsService(db_session)
     overview = await bi.get_overview(organization_id=org.id)
     assert "INR" in overview["currencies"] and "USD" in overview["currencies"]
-    assert overview["currencies"]["INR"]["net_sales_minor"] == 35000
+    assert overview["currencies"]["INR"]["net_sales_minor"] == 40000
     assert overview["currencies"]["USD"]["net_sales_minor"] == 2500
 
     with pytest.raises(AnalyticsAdminError) as exc:

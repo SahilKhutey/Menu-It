@@ -37,6 +37,7 @@ export default function OrganizationMembersPage() {
   const [lastInviteLink, setLastInviteLink] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<OrganizationInvitationDTO | null>(null);
   const [loading, setLoading] = useState(false);
+  const [revoking, setRevoking] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -44,7 +45,13 @@ export default function OrganizationMembersPage() {
   const loadData = useCallback(async () => {
     if (!params.organizationId) return;
     if (auth && auth.status === 'loading') return;
-    if (auth && !auth.accessToken) return;
+    if (auth && !auth.accessToken) {
+      setMembers([]);
+      setInvitations([]);
+      setLastInviteLink(null);
+      setMessage(null);
+      return;
+    }
 
     setLoading(true);
     setError(null);
@@ -62,6 +69,12 @@ export default function OrganizationMembersPage() {
   }, [params.organizationId, auth?.status, auth?.accessToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    setMembers([]);
+    setInvitations([]);
+    setLastInviteLink(null);
+    setMessage(null);
+    setError(null);
+    setRevokeTarget(null);
     loadData().catch((err) =>
       setError(err instanceof Error ? err.message : 'Unable to load organization members.'),
     );
@@ -125,6 +138,17 @@ export default function OrganizationMembersPage() {
           Refresh
         </Button>
       </div>
+      {auth && auth.status === 'unauthenticated' && (
+        <Alert variant="info" title="Sign in required">
+          Please{' '}
+          <Link
+            href={`/login?next=${encodeURIComponent(`/dashboard/organizations/${params.organizationId}/members`)}`}
+          >
+            sign in
+          </Link>{' '}
+          to manage organization members and invitations.
+        </Alert>
+      )}
       {error && <Alert variant="destructive">{error}</Alert>}
       {message && <Alert variant="success">{message}</Alert>}
       {lastInviteLink && (
@@ -179,7 +203,11 @@ export default function OrganizationMembersPage() {
                 { value: 'viewer', label: 'Viewer' },
               ]}
             />
-            <Button type="submit" loading={submitting}>
+            <Button
+              type="submit"
+              loading={submitting}
+              disabled={Boolean(auth && !auth.accessToken)}
+            >
               Send Invitation
             </Button>
           </form>
@@ -285,7 +313,9 @@ export default function OrganizationMembersPage() {
 
       <Dialog
         open={Boolean(revokeTarget)}
-        onClose={() => setRevokeTarget(null)}
+        onClose={() => {
+          if (!revoking) setRevokeTarget(null);
+        }}
         title="Revoke pending invitation?"
         description={
           revokeTarget
@@ -294,15 +324,16 @@ export default function OrganizationMembersPage() {
         }
       >
         <DialogFooter>
-          <Button variant="outline" onClick={() => setRevokeTarget(null)}>
+          <Button variant="outline" disabled={revoking} onClick={() => setRevokeTarget(null)}>
             Keep Invitation
           </Button>
           <Button
             variant="destructive"
+            loading={revoking}
             onClick={async () => {
+              if (!revokeTarget || revoking) return;
               const target = revokeTarget;
-              setRevokeTarget(null);
-              if (!target) return;
+              setRevoking(true);
               setError(null);
               try {
                 await revokeOrgInvitation(
@@ -310,10 +341,14 @@ export default function OrganizationMembersPage() {
                   target.id,
                   auth?.accessToken ?? undefined,
                 );
+                setRevokeTarget(null);
                 setMessage(`Revoked invitation for ${target.email}.`);
                 await loadData();
               } catch (err) {
+                setRevokeTarget(null);
                 setError(err instanceof Error ? err.message : 'Unable to revoke invitation.');
+              } finally {
+                setRevoking(false);
               }
             }}
           >

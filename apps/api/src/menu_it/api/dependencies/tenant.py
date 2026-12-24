@@ -77,7 +77,7 @@ async def get_tenant_context_from_request(
             organization_id=organization_id,
             correlation_id=x_request_id,
         )
-        await set_database_tenant_context(session, ctx.organization_id)
+        await set_database_tenant_context(session, ctx)
         return ctx
     except TenantNotFoundError as exc:
         raise HTTPException(

@@ -69,6 +69,10 @@ export default function ReservationsPage() {
   }, [accessToken, activeOrganization, branchId]);
 
   useEffect(() => {
+    setReservations([]);
+    setTables([]);
+    setSeatTarget(null);
+    setSelectedTableId('');
     void loadReservations();
   }, [loadReservations]);
 
@@ -103,6 +107,12 @@ export default function ReservationsPage() {
       description="Create bookings, confirm arrivals, check in guests, and manage seating."
     >
       <Stack gap="lg">
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login?next=/operations/reservations">sign in</Link> to manage
+            reservations.
+          </Alert>
+        )}
         <div
           style={{
             display: 'flex',

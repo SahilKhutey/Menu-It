@@ -29,9 +29,25 @@ export class APIClientError extends Error {
   }
 }
 
+let unauthorizedRefreshHandler: (() => Promise<string | null>) | null = null;
+
+export function registerUnauthorizedRefreshHandler(
+  handler: (() => Promise<string | null>) | null,
+): void {
+  unauthorizedRefreshHandler = handler;
+}
+
 export async function apiRequest<T>(
   path: string,
   options?: APIRequestOptions,
+): Promise<APIResponse<T>> {
+  return performApiRequest<T>(path, options, true);
+}
+
+async function performApiRequest<T>(
+  path: string,
+  options: APIRequestOptions | undefined,
+  allowRefresh: boolean,
 ): Promise<APIResponse<T>> {
   const { idempotencyKey, token, headers: customHeaders, ...restInit } = options ?? {};
 
@@ -73,6 +89,19 @@ export async function apiRequest<T>(
         timestamp: new Date().toISOString(),
       },
     };
+  }
+
+  if (
+    response.status === 401 &&
+    allowRefresh &&
+    token &&
+    unauthorizedRefreshHandler &&
+    !path.startsWith('/auth/')
+  ) {
+    const newToken = await unauthorizedRefreshHandler();
+    if (newToken) {
+      return performApiRequest<T>(path, { ...options, token: newToken }, false);
+    }
   }
 
   const payload = await response.json().catch(() => null);

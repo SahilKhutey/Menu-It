@@ -75,6 +75,13 @@ export default function FloorEditorPage() {
   }, [accessToken, activeOrganization, branchId, selectedFloorId]);
 
   useEffect(() => {
+    setFloors([]);
+    setTables([]);
+    setEditingFloor(null);
+    setEditingTable(null);
+  }, [branchId]);
+
+  useEffect(() => {
     void loadData();
   }, [loadData]);
 
@@ -207,6 +214,12 @@ export default function FloorEditorPage() {
       description="Configure branch floors, sections, and visual table coordinates."
     >
       <Stack gap="lg">
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login?next=/operations/floors">sign in</Link> to edit floor plans
+            and tables.
+          </Alert>
+        )}
         <div
           style={{
             display: 'flex',

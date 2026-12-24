@@ -26,13 +26,26 @@ export default function OrganizationDashboardPage() {
   useEffect(() => {
     if (!params.organizationId) return;
     if (auth && auth.status === 'loading') return;
-    if (auth && !auth.accessToken) return;
+    if (auth && !auth.accessToken) {
+      setOrg(null);
+      setError(null);
+      return;
+    }
 
+    let cancelled = false;
+    setOrg(null);
+    setError(null);
     getOrganization(params.organizationId, auth?.accessToken ?? undefined)
-      .then((res) => setOrg(res.data))
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : 'Unable to load organization.'),
-      );
+      .then((res) => {
+        if (!cancelled) setOrg(res.data);
+      })
+      .catch((err) => {
+        if (!cancelled)
+          setError(err instanceof Error ? err.message : 'Unable to load organization.');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [params.organizationId, auth?.status, auth?.accessToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -41,7 +54,13 @@ export default function OrganizationDashboardPage() {
         <Link href="/dashboard/organizations">← All Organizations</Link>
         {auth && auth.status === 'unauthenticated' && (
           <Alert variant="info">
-            Please <Link href="/login">sign in</Link> to manage this organization.
+            Please{' '}
+            <Link
+              href={`/login?next=${encodeURIComponent(`/dashboard/organizations/${params.organizationId}`)}`}
+            >
+              sign in
+            </Link>{' '}
+            to manage this organization.
           </Alert>
         )}
         {error && <Alert variant="destructive">{error}</Alert>}

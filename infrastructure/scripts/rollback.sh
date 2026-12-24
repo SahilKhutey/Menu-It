@@ -28,7 +28,7 @@ IMAGE_TAG="$OLD_TAG" \
 IMAGE_TAG="$OLD_TAG" \
   docker compose -f "$COMPOSE_FILE" up -d --remove-orphans
 
-"$SCRIPT_DIR/smoke.sh"
+COMPOSE_FILE="$COMPOSE_FILE" "$SCRIPT_DIR/smoke.sh"
 
 if [[ -n "$CURRENT_TAG" && "$CURRENT_TAG" != "$OLD_TAG" ]]; then
   printf '%s\n' "$CURRENT_TAG" > previous-release

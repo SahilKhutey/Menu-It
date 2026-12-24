@@ -1,4 +1,4 @@
-import { apiRequest } from './api-client';
+import { apiRequest, getAdminApiBaseUrl } from './api-client';
 
 export interface AdminUserIdentity {
   id: string;
@@ -120,12 +120,7 @@ export const platformAdminApi = {
   },
 
   async getPlatformHealth(): Promise<PlatformHealthReport> {
-    const base =
-      process.env.NEXT_PUBLIC_API_BASE_URL ??
-      (typeof window !== 'undefined' && window.location.hostname === '127.0.0.1'
-        ? 'http://127.0.0.1:8000/api/v1'
-        : 'http://localhost:8000/api/v1');
-    const resp = await fetch(`${base}/health/platform`, { cache: 'no-store' });
+    const resp = await fetch(`${getAdminApiBaseUrl()}/health/platform`, { cache: 'no-store' });
     if (!resp.ok) throw new Error(`Health check failed (HTTP ${resp.status})`);
     return (await resp.json()) as PlatformHealthReport;
   },
@@ -219,7 +214,7 @@ export const platformAdminApi = {
 
   async createIncident(
     token: string,
-    payload: { title: string; severity: string; summary?: string },
+    payload: { title: string; severity: string; component: string; summary: string },
   ) {
     return apiRequest<{ id: string; title: string; status: string }>('/platform-admin/incidents', {
       method: 'POST',

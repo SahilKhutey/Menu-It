@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# ModularMenu — Controlled Database Migration Runner (ARC-11 §9.4)
+# Menu-It — Controlled Database Migration Runner (ARC-11 §9.4)
 set -euo pipefail
 
-echo "=== ModularMenu Database Migration Runner ==="
+echo "=== Menu-It Database Migration Runner ==="
 
 # Check database connectivity
 python - <<'PY'
 import sys, os
 from sqlalchemy import create_engine, text
 
-db_url = os.environ.get("DATABASE_URL", "postgresql+asyncpg://modularmenu:devpassword123@localhost:5432/modularmenu")
+db_url = os.environ.get("DATABASE_URL", "postgresql+asyncpg://menu_it:change_this_local_password@localhost:5432/menu_it")
 # Use sync driver for alembic migration check
 sync_url = db_url.replace("+asyncpg", "").replace("+aiosqlite", "")
 if "sqlite" in sync_url:
@@ -27,5 +27,5 @@ except Exception as e:
 PY
 
 echo "Applying Alembic migrations to head..."
-(cd backend && alembic upgrade head)
+(cd apps/api && alembic upgrade head)
 echo "✓ Alembic migrations successfully applied."

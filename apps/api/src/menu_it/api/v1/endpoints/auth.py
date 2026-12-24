@@ -1,8 +1,9 @@
 """Authentication endpoints for user registration, login, and token rotation (FCD-05 §18)."""
 
 import contextlib
+import logging
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import (
     APIRouter,
@@ -54,6 +55,8 @@ from menu_it.sessions.exceptions import (
 from menu_it.sessions.service import SessionService
 from menu_it.verification.exceptions import InvalidVerificationTokenError
 from menu_it.verification.service import EmailVerificationService
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/auth",
@@ -118,7 +121,7 @@ async def register(
             f"{settings.public_web_base_url.rstrip('/')}/verify-email?token={verification_token}"
         )
         email_provider = build_email_provider(settings)
-        with contextlib.suppress(Exception):
+        try:
             await email_provider.send_email(
                 recipient=user.email,
                 subject="Verify your Menu-It account",
@@ -128,6 +131,10 @@ async def register(
                 ),
                 text_body=f"Welcome to Menu-It!\nVerify your email: {verify_url}",
                 idempotency_key=f"verify-register-{user.id}",
+            )
+        except Exception:
+            logger.exception(
+                "Failed to send verification email on registration for user=%s", user.id
             )
 
     return APIResponse(
@@ -286,7 +293,14 @@ async def refresh_tokens(
         await session.commit()
     except TokenReuseDetectedError as exc:
         # Clear compromised cookie immediately
-        response.delete_cookie(key="menu_it_refresh", path="/api/v1/auth")
+        response.delete_cookie(
+            key="menu_it_refresh",
+            path="/api/v1/auth",
+            domain=settings.auth_cookie_domain,
+            secure=settings.auth_cookie_secure,
+            samesite=settings.auth_cookie_samesite,
+            httponly=True,
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(exc),
@@ -338,7 +352,15 @@ async def logout(
         await session_svc.revoke_session(principal.user_id, principal.session_id)
         await session.commit()
 
-    response.delete_cookie(key="menu_it_refresh", path="/api/v1/auth")
+    settings = get_settings()
+    response.delete_cookie(
+        key="menu_it_refresh",
+        path="/api/v1/auth",
+        domain=settings.auth_cookie_domain,
+        secure=settings.auth_cookie_secure,
+        samesite=settings.auth_cookie_samesite,
+        httponly=True,
+    )
     return APIResponse(
         success=True,
         data={"message": "Logged out successfully."},
@@ -362,7 +384,15 @@ async def logout_all(
     count = await session_svc.revoke_all_user_sessions(principal.user_id)
     await session.commit()
 
-    response.delete_cookie(key="menu_it_refresh", path="/api/v1/auth")
+    settings = get_settings()
+    response.delete_cookie(
+        key="menu_it_refresh",
+        path="/api/v1/auth",
+        domain=settings.auth_cookie_domain,
+        secure=settings.auth_cookie_secure,
+        samesite=settings.auth_cookie_samesite,
+        httponly=True,
+    )
     return APIResponse(
         success=True,
         data={"revoked_sessions": count},
@@ -417,7 +447,7 @@ async def resend_verification(
         settings = get_settings()
         verify_url = f"{settings.public_web_base_url.rstrip('/')}/verify-email?token={token}"
         email_provider = build_email_provider(settings)
-        with contextlib.suppress(Exception):
+        try:
             await email_provider.send_email(
                 recipient=payload.email,
                 subject="Verify your Menu-It account",
@@ -425,8 +455,10 @@ async def resend_verification(
                     f'<p>Verify your Menu-It email: <a href="{verify_url}">{verify_url}</a></p>'
                 ),
                 text_body=f"Verify your Menu-It email: {verify_url}",
-                idempotency_key=f"verify-resend-{payload.email}-{x_request_id or 'na'}",
+                idempotency_key=f"verify-resend-{uuid4()}",
             )
+        except Exception:
+            logger.exception("Failed to send verification resend email")
 
     return APIResponse(
         success=True,
@@ -455,7 +487,7 @@ async def forgot_password(
         settings = get_settings()
         reset_url = f"{settings.public_web_base_url.rstrip('/')}/reset-password?token={reset_token}"
         email_provider = build_email_provider(settings)
-        with contextlib.suppress(Exception):
+        try:
             await email_provider.send_email(
                 recipient=payload.email,
                 subject="Reset your Menu-It password",
@@ -463,8 +495,10 @@ async def forgot_password(
                     f'<p>Reset your Menu-It password: <a href="{reset_url}">{reset_url}</a></p>'
                 ),
                 text_body=f"Reset your Menu-It password: {reset_url}",
-                idempotency_key=f"pw-reset-{payload.email}-{x_request_id or 'na'}",
+                idempotency_key=f"pw-reset-{uuid4()}",
             )
+        except Exception:
+            logger.exception("Failed to send password reset email")
 
     return APIResponse(
         success=True,

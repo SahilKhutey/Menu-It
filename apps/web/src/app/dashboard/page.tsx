@@ -19,6 +19,7 @@ import {
 import { PageContainer } from '@/components/shell';
 import { useRestaurantScope } from '@/hooks/useRestaurantScope';
 import { formatMinorPrice } from '@/lib/format';
+import { useToast } from '@/providers/ToastProvider';
 import { menuApi, type MenuDTO, type MenuProductDTO } from '@/services/menu-api';
 import {
   publishingApi,
@@ -49,6 +50,7 @@ export default function DashboardOverviewPage() {
     contextLoading,
     contextError,
   } = useRestaurantScope();
+  const { notify } = useToast();
 
   const [overview, setOverview] = useState<PublishingOverviewDTO | null>(null);
   const [analytics, setAnalytics] = useState<AnalyticsSummaryDTO | null>(null);
@@ -80,7 +82,10 @@ export default function DashboardOverviewPage() {
         publishingApi
           .getAnalyticsSummary(accessToken, activeOrganization.id, restaurantId, 30)
           .catch(() => null),
-        menuApi.listMenus(accessToken, activeOrganization.id, restaurantId).catch(() => null),
+        menuApi.listMenus(accessToken, activeOrganization.id, restaurantId).catch(() => {
+          setOverviewError('Unable to load restaurant menus.');
+          return null;
+        }),
       ]);
       setOverview(ovRes.data ?? null);
       setAnalytics(anRes?.data ?? null);
@@ -128,6 +133,13 @@ export default function DashboardOverviewPage() {
       );
       if (res.data) {
         setQuickItems((prev) => prev.map((p) => (p.id === item.id ? res.data! : p)));
+        notify({
+          title:
+            nextAvailability === 'AVAILABLE'
+              ? `${item.name} marked available`
+              : `${item.name} marked out of stock`,
+          variant: 'success',
+        });
       }
     } catch (err) {
       setOverviewError(err instanceof Error ? err.message : 'Unable to update item availability.');
@@ -216,7 +228,7 @@ export default function DashboardOverviewPage() {
           title="Authentication required"
           description="Sign in with your hospitality operator account to manage menus, QR codes, and orders."
           action={
-            <Link href="/login">
+            <Link href="/login?next=/dashboard">
               <Button>Sign In</Button>
             </Link>
           }
@@ -274,6 +286,9 @@ export default function DashboardOverviewPage() {
       }
       actions={
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Button variant="outline" loading={loadingOverview} onClick={() => void loadDashboard()}>
+            Refresh
+          </Button>
           {overview?.public_slug && (
             <Link href={`/r/${overview.public_slug}`} target="_blank">
               <Button variant="outline">View Live Storefront</Button>
@@ -473,11 +488,18 @@ export default function DashboardOverviewPage() {
                 }}
               >
                 <CardTitle>Menus &amp; Quick Item Availability</CardTitle>
-                <Link href="/menus">
-                  <Button size="sm" variant="outline">
-                    All Menus
-                  </Button>
-                </Link>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <Link href="/products">
+                    <Button size="sm" variant="outline">
+                      All Dishes
+                    </Button>
+                  </Link>
+                  <Link href="/menus">
+                    <Button size="sm" variant="outline">
+                      All Menus
+                    </Button>
+                  </Link>
+                </div>
               </div>
             </CardHeader>
             <CardContent>

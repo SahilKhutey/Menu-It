@@ -117,6 +117,11 @@ export default function KitchenStationsPage() {
   }, [accessToken, activeOrganization, branchId]);
 
   useEffect(() => {
+    setStations([]);
+    setRoutes([]);
+    setRoutingStation(null);
+    setEditingStation(null);
+    setDeletingStation(null);
     void loadStations();
   }, [loadStations]);
 
@@ -152,6 +157,12 @@ export default function KitchenStationsPage() {
       description="Configure preparation stations and routing defaults for each branch."
     >
       <Stack gap="lg">
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login?next=/kitchen/stations">sign in</Link> to manage kitchen
+            stations.
+          </Alert>
+        )}
         <div
           style={{
             display: 'flex',

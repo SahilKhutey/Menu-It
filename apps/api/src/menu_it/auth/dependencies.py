@@ -99,8 +99,8 @@ async def get_optional_principal(
             is_authenticated=True,
         )
 
-    # 2. Testing / Fallback Header (FCD-04 compatibility)
-    if x_user_id:
+    # 2. Testing-only Fallback Header (strictly disabled outside APP_ENV=test)
+    if x_user_id and settings.app_env == "test":
         try:
             user_uuid = UUID(x_user_id)
         except ValueError as exc:

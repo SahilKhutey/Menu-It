@@ -66,12 +66,41 @@ class SecurityConfigValidator:
                 "must be 'lax' or 'strict'."
             )
 
-        # 4. CORS wildcards
+        # 4. CORS origins & public web base URL in production
         cors_origins = [o.strip() for o in settings.cors_origins_raw.split(",") if o.strip()]
         if "*" in cors_origins:
             violations.append(
                 "CORS_ORIGINS contains wildcard '*' which is forbidden in production."
             )
+        if not cors_origins:
+            violations.append("CORS_ORIGINS must specify at least one HTTPS origin in production.")
+        for origin in cors_origins:
+            origin_lower = origin.lower()
+            if origin != "*" and (
+                not origin_lower.startswith("https://")
+                or "localhost" in origin_lower
+                or "127.0.0.1" in origin_lower
+            ):
+                violations.append(
+                    f"CORS_ORIGINS entry '{origin}' must be a non-local HTTPS origin in production."
+                )
+
+        web_base = (settings.public_web_base_url or "").strip().lower()
+        if (
+            not web_base.startswith("https://")
+            or "localhost" in web_base
+            or "127.0.0.1" in web_base
+        ):
+            violations.append("PUBLIC_WEB_BASE_URL must be a non-local HTTPS URL in production.")
+
+        if settings.integration_encryption_key:
+            enc_key = settings.integration_encryption_key
+            if len(enc_key) < 32 or any(
+                substr in enc_key.lower() for substr in cls.INSECURE_SECRET_SUBSTRINGS
+            ):
+                violations.append(
+                    "INTEGRATION_ENCRYPTION_KEY must be at least 32 characters and non-default."
+                )
 
         # 5. Database credentials
         db_url_lower = settings.database_url.lower()

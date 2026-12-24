@@ -15,6 +15,7 @@ import {
   DialogFooter,
   Input,
   Select,
+  Spinner,
   Stack,
 } from '@menu-it/ui';
 import { SettingsLayout } from '@/components/layout';
@@ -46,12 +47,18 @@ export default function RolesManagementPage() {
   const [permRole, setPermRole] = useState<RoleDTO | null>(null);
   const [catalog, setCatalog] = useState<PermissionCatalogDTO[]>([]);
   const [selectedPerms, setSelectedPerms] = useState<string[]>([]);
+  const [loadingPerms, setLoadingPerms] = useState(false);
+  const [permError, setPermError] = useState<string | null>(null);
   const [savingPerms, setSavingPerms] = useState(false);
 
   const openPermissionsEditor = async (role: RoleDTO) => {
     if (!accessToken || !organizationId.trim()) return;
     setError(null);
+    setPermError(null);
+    setCatalog([]);
+    setSelectedPerms([]);
     setPermRole(role);
+    setLoadingPerms(true);
     try {
       const [catRes, rolePermRes] = await Promise.all([
         roleService.listPermissions(accessToken, organizationId.trim()),
@@ -60,8 +67,9 @@ export default function RolesManagementPage() {
       setCatalog(catRes.data ?? []);
       setSelectedPerms(rolePermRes.data ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load role permissions.');
-      setPermRole(null);
+      setPermError(err instanceof Error ? err.message : 'Unable to load role permissions.');
+    } finally {
+      setLoadingPerms(false);
     }
   };
 
@@ -79,6 +87,7 @@ export default function RolesManagementPage() {
       const res = await roleService.listRoles(accessToken, organizationId.trim());
       setRoles(res.data ?? []);
     } catch (err) {
+      setRoles([]);
       setError(err instanceof Error ? err.message : 'Unable to load roles.');
     } finally {
       setLoading(false);
@@ -145,7 +154,10 @@ export default function RolesManagementPage() {
                   <Select
                     label="Organization"
                     value={organizationId}
-                    onChange={(e) => setOrganizationId(e.target.value)}
+                    onChange={(e) => {
+                      setRoles([]);
+                      setOrganizationId(e.target.value);
+                    }}
                     options={organizations.map((org) => ({
                       value: org.id,
                       label: `${org.name} (${org.role})`,
@@ -155,7 +167,10 @@ export default function RolesManagementPage() {
                   <Input
                     label="Organization ID"
                     value={organizationId}
-                    onChange={(e) => setOrganizationId(e.target.value)}
+                    onChange={(e) => {
+                      setRoles([]);
+                      setOrganizationId(e.target.value);
+                    }}
                     placeholder="Enter organization UUID"
                   />
                 )}
@@ -254,6 +269,7 @@ export default function RolesManagementPage() {
                         }}
                       >
                         Scope: {role.scope_type}
+                        {role.description ? ` · ${role.description}` : ''}
                       </p>
                     </div>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -318,44 +334,65 @@ export default function RolesManagementPage() {
       </Dialog>
       <Dialog
         open={Boolean(permRole)}
-        onClose={() => setPermRole(null)}
+        onClose={() => {
+          if (!savingPerms) {
+            setPermError(null);
+            setPermRole(null);
+          }
+        }}
         title={permRole ? `Permissions — ${permRole.name}` : 'Permissions'}
         description="Toggle permissions granted to members assigned this custom role."
       >
         <Stack gap="sm">
-          <div style={{ maxHeight: 320, overflowY: 'auto', display: 'grid', gap: 8 }}>
-            {catalog.map((perm) => {
-              const checked = selectedPerms.includes(perm.name);
-              return (
-                <Checkbox
-                  key={perm.id}
-                  label={`${perm.name}${perm.description ? ` — ${perm.description}` : ''}`}
-                  checked={checked}
-                  onChange={(e) => {
-                    const isChecked = e.target.checked;
-                    setSelectedPerms((prev) =>
-                      isChecked ? [...prev, perm.name] : prev.filter((p) => p !== perm.name),
-                    );
-                  }}
-                />
-              );
-            })}
-            {catalog.length === 0 && (
-              <p style={{ margin: 0, color: 'var(--muted-foreground)', fontSize: 13 }}>
-                No permission definitions found.
-              </p>
-            )}
-          </div>
+          {permError && <Alert variant="destructive">{permError}</Alert>}
+          {loadingPerms ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 0' }}>
+              <Spinner />
+              <span>Loading permissions...</span>
+            </div>
+          ) : (
+            <div style={{ maxHeight: 320, overflowY: 'auto', display: 'grid', gap: 8 }}>
+              {catalog.map((perm) => {
+                const checked = selectedPerms.includes(perm.name);
+                return (
+                  <Checkbox
+                    key={perm.id}
+                    label={`${perm.name}${perm.description ? ` — ${perm.description}` : ''}`}
+                    checked={checked}
+                    onChange={(e) => {
+                      const isChecked = e.target.checked;
+                      setSelectedPerms((prev) =>
+                        isChecked ? [...prev, perm.name] : prev.filter((p) => p !== perm.name),
+                      );
+                    }}
+                  />
+                );
+              })}
+              {catalog.length === 0 && !permError && (
+                <p style={{ margin: 0, color: 'var(--muted-foreground)', fontSize: 13 }}>
+                  No permission definitions found.
+                </p>
+              )}
+            </div>
+          )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setPermRole(null)}>
+            <Button
+              variant="outline"
+              disabled={savingPerms}
+              onClick={() => {
+                setPermError(null);
+                setPermRole(null);
+              }}
+            >
               Cancel
             </Button>
             <Button
               loading={savingPerms}
+              disabled={loadingPerms || Boolean(permError && catalog.length === 0)}
               onClick={async () => {
                 if (!permRole || !accessToken || !organizationId.trim()) return;
                 setSavingPerms(true);
-                setError(null);
+                setPermError(null);
                 try {
                   await roleService.setRolePermissions(
                     accessToken,
@@ -366,7 +403,7 @@ export default function RolesManagementPage() {
                   notify({ title: `Saved permissions for ${permRole.name}`, variant: 'success' });
                   setPermRole(null);
                 } catch (err) {
-                  setError(err instanceof Error ? err.message : 'Unable to save permissions.');
+                  setPermError(err instanceof Error ? err.message : 'Unable to save permissions.');
                 } finally {
                   setSavingPerms(false);
                 }

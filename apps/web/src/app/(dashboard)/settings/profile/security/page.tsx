@@ -29,12 +29,17 @@ export default function AccountSecurityPage() {
   const [sessions, setSessions] = useState<UserSessionDTO[]>([]);
   const [events, setEvents] = useState<SecurityEventDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
 
+  const [revokeSessionTarget, setRevokeSessionTarget] = useState<UserSessionDTO | null>(null);
+  const [revokeOthersOpen, setRevokeOthersOpen] = useState(false);
+  const [revoking, setRevoking] = useState(false);
   const [deactivateOpen, setDeactivateOpen] = useState(false);
   const [deactivating, setDeactivating] = useState(false);
 
@@ -48,7 +53,11 @@ export default function AccountSecurityPage() {
       ]);
       setSessions(sessRes.data ?? []);
       setEvents(evRes.data ?? []);
+      setLoaded(true);
     } catch (err) {
+      setLoaded(false);
+      setSessions([]);
+      setEvents([]);
       setError(err instanceof Error ? err.message : 'Failed to load security data.');
     } finally {
       setLoading(false);
@@ -58,6 +67,9 @@ export default function AccountSecurityPage() {
   useEffect(() => {
     if (status === 'loading') return;
     if (!accessToken) {
+      setLoaded(false);
+      setSessions([]);
+      setEvents([]);
       setLoading(false);
       return;
     }
@@ -65,40 +77,59 @@ export default function AccountSecurityPage() {
   }, [status, accessToken, loadSecurityData]);
 
   const handleRevokeSession = async (sessionId: string) => {
-    if (!accessToken) return;
+    if (!accessToken || revoking) return;
     setError(null);
+    setRevoking(true);
     try {
       await sessionService.revokeSession(accessToken, sessionId);
+      setRevokeSessionTarget(null);
       notify({ title: 'Session revoked', variant: 'success' });
       await loadSecurityData(accessToken);
     } catch (err) {
+      setRevokeSessionTarget(null);
       setError(err instanceof Error ? err.message : 'Failed to revoke session.');
+    } finally {
+      setRevoking(false);
     }
   };
 
   const handleRevokeOthers = async () => {
-    if (!accessToken) return;
+    if (!accessToken || revoking) return;
     setError(null);
+    setRevoking(true);
     try {
       const res = await sessionService.revokeOtherSessions(accessToken);
+      setRevokeOthersOpen(false);
       notify({
         title: `Revoked ${res.data?.revoked_sessions ?? 0} other sessions`,
         variant: 'success',
       });
       await loadSecurityData(accessToken);
     } catch (err) {
+      setRevokeOthersOpen(false);
       setError(err instanceof Error ? err.message : 'Failed to revoke other sessions.');
+    } finally {
+      setRevoking(false);
     }
   };
 
   const handleChangePassword = async (e: FormEvent) => {
     e.preventDefault();
     if (!accessToken || changingPassword) return;
+    if (newPassword.length < 12) {
+      notify({ title: 'New password must be at least 12 characters.', variant: 'error' });
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      notify({ title: 'New passwords do not match.', variant: 'error' });
+      return;
+    }
     setChangingPassword(true);
     try {
       await authService.changePassword(accessToken, currentPassword, newPassword);
       setCurrentPassword('');
       setNewPassword('');
+      setConfirmNewPassword('');
       notify({ title: 'Password updated', variant: 'success' });
     } catch (err) {
       notify({
@@ -141,12 +172,13 @@ export default function AccountSecurityPage() {
       {loading && <LoadingState message="Loading security overview..." />}
       {!loading && !accessToken && (
         <Alert variant="info" title="Sign in required">
-          Please <Link href="/login">sign in</Link> to manage your security settings.
+          Please <Link href="/login?next=/settings/profile/security">sign in</Link> to manage your
+          security settings.
         </Alert>
       )}
       {!loading && error && <Alert variant="destructive">{error}</Alert>}
 
-      {!loading && accessToken && (
+      {!loading && accessToken && loaded && (
         <Stack gap="lg">
           <Card>
             <CardHeader>
@@ -154,48 +186,60 @@ export default function AccountSecurityPage() {
                 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
               >
                 <CardTitle>Active Sessions ({sessions.length})</CardTitle>
-                <Button size="sm" variant="outline" onClick={handleRevokeOthers}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={sessions.length <= 1 || revoking}
+                  onClick={() => setRevokeOthersOpen(true)}
+                >
                   Revoke other sessions
                 </Button>
               </div>
             </CardHeader>
             <CardContent>
-              <Stack gap="sm">
-                {sessions.map((s) => (
-                  <div
-                    key={s.id}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      padding: '10px 0',
-                      borderBottom: '1px solid var(--border)',
-                    }}
-                  >
-                    <div>
-                      <strong>{s.user_agent || 'Unknown device'}</strong>
-                      <p
-                        style={{
-                          margin: 0,
-                          fontSize: 'var(--text-xs)',
-                          color: 'var(--muted-foreground)',
-                        }}
-                      >
-                        IP: {s.ip_address || 'Unknown'} · Last active:{' '}
-                        {new Date(s.last_activity_at).toLocaleString()}
-                      </p>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      aria-label={`Revoke session ${s.user_agent || 'Unknown device'}`}
-                      onClick={() => handleRevokeSession(s.id)}
+              {sessions.length === 0 ? (
+                <p style={{ margin: 0, color: 'var(--muted-foreground)' }}>
+                  No active sessions found.
+                </p>
+              ) : (
+                <Stack gap="sm">
+                  {sessions.map((s) => (
+                    <div
+                      key={s.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '10px 0',
+                        borderBottom: '1px solid var(--border)',
+                      }}
                     >
-                      Revoke
-                    </Button>
-                  </div>
-                ))}
-              </Stack>
+                      <div>
+                        <strong>{s.user_agent || 'Unknown device'}</strong>
+                        <p
+                          style={{
+                            margin: 0,
+                            fontSize: 'var(--text-xs)',
+                            color: 'var(--muted-foreground)',
+                          }}
+                        >
+                          IP: {s.ip_address || 'Unknown'} · Last active:{' '}
+                          {new Date(s.last_activity_at).toLocaleString()}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={revoking}
+                        aria-label={`Revoke session ${s.user_agent || 'Unknown device'}`}
+                        onClick={() => setRevokeSessionTarget(s)}
+                      >
+                        Revoke
+                      </Button>
+                    </div>
+                  ))}
+                </Stack>
+              )}
             </CardContent>
           </Card>
 
@@ -219,6 +263,13 @@ export default function AccountSecurityPage() {
                     hint="Minimum 12 characters"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
+                    required
+                  />
+                  <Input
+                    label="Confirm new password"
+                    type="password"
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
                     required
                   />
                   <div>
@@ -276,6 +327,30 @@ export default function AccountSecurityPage() {
           </Card>
         </Stack>
       )}
+
+      <ConfirmDialog
+        open={revokeSessionTarget !== null}
+        destructive
+        loading={revoking}
+        title="Revoke this session?"
+        description="That device will be signed out immediately. If this is your current device, you will need to sign in again."
+        confirmLabel="Revoke session"
+        onConfirm={() => {
+          if (revokeSessionTarget) void handleRevokeSession(revokeSessionTarget.id);
+        }}
+        onCancel={() => setRevokeSessionTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={revokeOthersOpen}
+        destructive
+        loading={revoking}
+        title="Revoke all other sessions?"
+        description="Every other signed-in device will be logged out immediately."
+        confirmLabel="Revoke others"
+        onConfirm={() => void handleRevokeOthers()}
+        onCancel={() => setRevokeOthersOpen(false)}
+      />
 
       <ConfirmDialog
         open={deactivateOpen}

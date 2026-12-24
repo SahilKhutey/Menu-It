@@ -40,6 +40,7 @@ function OrderTrackingContent() {
   const params = useParams<{ orderId: string }>();
   const searchParams = useSearchParams();
   const token = searchParams.get('token') || '';
+  const paymentError = searchParams.get('paymentError');
 
   const [tracking, setTracking] = useState<OrderTrackingDTO | null>(null);
   const [copied, setCopied] = useState(false);
@@ -59,14 +60,19 @@ function OrderTrackingContent() {
     }
   }, [params?.orderId, token]);
 
+  const isTerminal = Boolean(tracking && TERMINAL_ORDER_STATUSES.has(tracking.order_status));
+
   useEffect(() => {
     void loadTracking();
+  }, [loadTracking]);
+
+  useEffect(() => {
+    if (isTerminal) return;
     const timer = setInterval(() => {
-      if (tracking && TERMINAL_ORDER_STATUSES.has(tracking.order_status)) return;
       void loadTracking();
     }, 5000);
     return () => clearInterval(timer);
-  }, [loadTracking, tracking]);
+  }, [loadTracking, isTerminal]);
 
   const currentStepIdx = tracking
     ? PROGRESS_STEPS.indexOf(
@@ -107,6 +113,12 @@ function OrderTrackingContent() {
             </div>
           </div>
 
+          {paymentError === 'init_failed' && (
+            <Alert variant="destructive" title="Online payment did not start">
+              Your order was placed, but we could not open the online payment checkout. Please ask
+              staff for assistance or pay at the counter.
+            </Alert>
+          )}
           {error && <Alert variant="destructive">{error}</Alert>}
 
           {tracking && (

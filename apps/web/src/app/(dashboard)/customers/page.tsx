@@ -73,6 +73,7 @@ export default function CustomersModulePage() {
   const [ticketMessages, setTicketMessages] = useState<SupportTicketMessageDTO[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [ticketReply, setTicketReply] = useState('');
+  const [ticketThreadError, setTicketThreadError] = useState<string | null>(null);
   const [isInternalNote, setIsInternalNote] = useState(false);
   const [sendingTicketReply, setSendingTicketReply] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -81,6 +82,13 @@ export default function CustomersModulePage() {
   useEffect(() => {
     if (!restaurantId || !organizationId) return;
     if (hasAuthProvider && (authStatus === 'loading' || !authToken)) return;
+    setCustomers([]);
+    setReviews([]);
+    setLoyalty(null);
+    setPromotions([]);
+    setTickets([]);
+    setSummary(null);
+    setActionError(null);
     let mounted = true;
     Promise.allSettled([
       customerExperienceApi.listMerchantCustomers(restaurantId),
@@ -237,6 +245,7 @@ export default function CustomersModulePage() {
     setActiveTicket(ticket);
     setTicketMessages([]);
     setTicketReply('');
+    setTicketThreadError(null);
     setIsInternalNote(false);
     setLoadingMessages(true);
     setActionError(null);
@@ -244,7 +253,9 @@ export default function CustomersModulePage() {
       const msgs = await customerExperienceApi.listMerchantTicketMessages(ticket.id);
       setTicketMessages(msgs);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to load ticket conversation.');
+      setTicketThreadError(
+        err instanceof Error ? err.message : 'Unable to load ticket conversation.',
+      );
     } finally {
       setLoadingMessages(false);
     }
@@ -253,7 +264,7 @@ export default function CustomersModulePage() {
   async function handleSendTicketReply() {
     if (!activeTicket || !ticketReply.trim() || sendingTicketReply) return;
     setSendingTicketReply(true);
-    setActionError(null);
+    setTicketThreadError(null);
     try {
       const created = await customerExperienceApi.postMerchantTicketMessage(
         activeTicket.id,
@@ -265,7 +276,7 @@ export default function CustomersModulePage() {
       setActionSuccess(isInternalNote ? 'Internal note added.' : 'Reply sent to customer.');
       setIsInternalNote(false);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to send ticket reply.');
+      setTicketThreadError(err instanceof Error ? err.message : 'Unable to send ticket reply.');
     } finally {
       setSendingTicketReply(false);
     }
@@ -608,7 +619,10 @@ export default function CustomersModulePage() {
 
       <Dialog
         open={Boolean(activeTicket)}
-        onClose={() => setActiveTicket(null)}
+        onClose={() => {
+          setTicketThreadError(null);
+          setActiveTicket(null);
+        }}
         title={
           activeTicket ? `${activeTicket.ticket_number}: ${activeTicket.subject}` : 'Support Ticket'
         }
@@ -619,6 +633,7 @@ export default function CustomersModulePage() {
         }
       >
         <Stack gap="md">
+          {ticketThreadError && <Alert variant="destructive">{ticketThreadError}</Alert>}
           <div style={{ maxHeight: 300, overflowY: 'auto', display: 'grid', gap: 10 }}>
             {loadingMessages ? (
               <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>

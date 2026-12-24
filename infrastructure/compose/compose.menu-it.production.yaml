@@ -41,6 +41,7 @@ services:
       PORT: "3000"
       HOSTNAME: "0.0.0.0"
       API_BASE_URL: http://api:8000/api/v1
+      NEXT_PUBLIC_SITE_URL: https://${WEB_DOMAIN:?WEB_DOMAIN is required}
     expose:
       - "3000"
     networks:

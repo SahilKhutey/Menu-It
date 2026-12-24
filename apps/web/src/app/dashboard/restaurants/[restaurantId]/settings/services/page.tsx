@@ -53,21 +53,41 @@ export default function RestaurantServicesSettingsPage(props: {
     if (auth && !auth.accessToken) return;
     if (orgCtx && !orgCtx.activeOrganization) return;
 
+    let cancelled = false;
     setError(null);
+    setStatus(null);
+    setEnabledMap({
+      DINE_IN: false,
+      TAKEAWAY: false,
+      PICKUP: false,
+      DELIVERY: false,
+      CURBSIDE_PICKUP: false,
+    });
     restaurantConfigApi
       .getServices(params.restaurantId, reqCtx)
       .then((res) => {
+        if (cancelled) return;
+        const next: Record<string, boolean> = {
+          DINE_IN: false,
+          TAKEAWAY: false,
+          PICKUP: false,
+          DELIVERY: false,
+          CURBSIDE_PICKUP: false,
+        };
         if (res.data && res.data.length > 0) {
-          const next: Record<string, boolean> = {};
           for (const row of res.data) {
             next[row.service_type] = row.enabled;
           }
-          setEnabledMap((prev) => ({ ...prev, ...next }));
         }
+        setEnabledMap(next);
       })
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : 'Unable to load service modes.'),
-      );
+      .catch((err) => {
+        if (!cancelled)
+          setError(err instanceof Error ? err.message : 'Unable to load service modes.');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [params.restaurantId, auth?.status, auth?.accessToken, orgCtx?.activeOrganization?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = async () => {
@@ -106,7 +126,13 @@ export default function RestaurantServicesSettingsPage(props: {
       <Stack gap="md">
         {auth && auth.status === 'unauthenticated' && (
           <Alert variant="info">
-            Please <Link href="/login">sign in</Link> to configure service modes.
+            Please{' '}
+            <Link
+              href={`/login?next=${encodeURIComponent(`/dashboard/restaurants/${params.restaurantId}/settings/services`)}`}
+            >
+              sign in
+            </Link>{' '}
+            to configure service modes.
           </Alert>
         )}
         {error && <Alert variant="destructive">{error}</Alert>}

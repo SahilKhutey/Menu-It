@@ -23,9 +23,13 @@ function AcceptInvitationForm() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!accessToken || submitting || !token.trim()) return;
+    if (!accessToken || submitting) return;
     setError(null);
     setMessage(null);
+    if (!token.trim()) {
+      setError('Please enter your invitation token.');
+      return;
+    }
     setSubmitting(true);
     try {
       await acceptInvitation(token.trim(), accessToken);

@@ -25,31 +25,51 @@ export default function OrganizationSettingsPage() {
   const [phone, setPhone] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!params.organizationId) return;
     if (auth && auth.status === 'loading') return;
-    if (auth && !auth.accessToken) return;
+    if (auth && !auth.accessToken) {
+      setLoaded(false);
+      setName('');
+      setLegalName('');
+      setEmail('');
+      setPhone('');
+      setStatusMsg(null);
+      return;
+    }
 
+    let cancelled = false;
     setError(null);
+    setStatusMsg(null);
+    setLoaded(false);
+    setName('');
+    setLegalName('');
+    setEmail('');
+    setPhone('');
     getOrganization(params.organizationId, auth?.accessToken ?? undefined)
       .then((res) => {
-        if (res.data) {
-          setName(res.data.name);
-          setLegalName(res.data.legal_name ?? '');
-          setEmail(res.data.email ?? '');
-          setPhone(res.data.phone ?? '');
-        }
+        if (cancelled || !res.data) return;
+        setName(res.data.name);
+        setLegalName(res.data.legal_name ?? '');
+        setEmail(res.data.email ?? '');
+        setPhone(res.data.phone ?? '');
+        setLoaded(true);
       })
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : 'Unable to load organization settings.'),
-      );
+      .catch((err) => {
+        if (!cancelled)
+          setError(err instanceof Error ? err.message : 'Unable to load organization settings.');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [params.organizationId, auth?.status, auth?.accessToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
-    if (saving) return;
+    if (saving || !loaded || (auth && !auth.accessToken)) return;
     setStatusMsg(null);
     setError(null);
     setSaving(true);
@@ -83,7 +103,13 @@ export default function OrganizationSettingsPage() {
           <form onSubmit={handleSave} style={{ display: 'grid', gap: '16px' }}>
             {auth && auth.status === 'unauthenticated' && (
               <Alert variant="info">
-                Please <Link href="/login">sign in</Link> to update organization settings.
+                Please{' '}
+                <Link
+                  href={`/login?next=${encodeURIComponent(`/dashboard/organizations/${params.organizationId}/settings`)}`}
+                >
+                  sign in
+                </Link>{' '}
+                to update organization settings.
               </Alert>
             )}
             {error && <Alert variant="destructive">{error}</Alert>}
@@ -111,7 +137,11 @@ export default function OrganizationSettingsPage() {
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
             />
-            <Button type="submit" loading={saving}>
+            <Button
+              type="submit"
+              loading={saving}
+              disabled={!loaded || Boolean(auth && !auth.accessToken)}
+            >
               Save Settings
             </Button>
           </form>

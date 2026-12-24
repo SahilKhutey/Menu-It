@@ -59,6 +59,6 @@ export function resolveMediaUrl(url: string | null | undefined): string | null {
   if (/^(https?:|data:|blob:)/.test(url)) {
     return url;
   }
-  const apiOrigin = apiConfig.baseUrl.replace(/\/api\/v1\/?$/, '');
+  const apiOrigin = apiConfig.publicBaseUrl.replace(/\/api\/v1\/?$/, '');
   return url.startsWith('/') ? `${apiOrigin}${url}` : `${apiOrigin}/${url}`;
 }

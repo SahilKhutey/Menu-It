@@ -28,6 +28,11 @@
   cursor: not-allowed;
 }
 
+.ui-button[aria-busy='true']:disabled {
+  opacity: 0.92;
+  cursor: progress;
+}
+
 /* Sizes */
 .ui-button--sm {
   min-height: 2rem;

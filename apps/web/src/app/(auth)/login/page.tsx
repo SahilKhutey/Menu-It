@@ -8,7 +8,13 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/providers/ToastProvider';
 
 function resolveSafeNextPath(rawNext: string | null): string {
-  if (!rawNext || !rawNext.startsWith('/') || rawNext.startsWith('//')) {
+  if (
+    !rawNext ||
+    !rawNext.startsWith('/') ||
+    rawNext.startsWith('//') ||
+    rawNext.startsWith('/\\') ||
+    /[\r\n\t\\]/.test(rawNext)
+  ) {
     return '/dashboard/organizations';
   }
   return rawNext;
@@ -29,6 +35,10 @@ function LoginForm() {
     e.preventDefault();
     if (submitting) return;
     setError(null);
+    if (!email.trim() || !password) {
+      setError('Please enter your email and password.');
+      return;
+    }
     setSubmitting(true);
 
     try {

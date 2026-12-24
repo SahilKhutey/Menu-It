@@ -34,6 +34,7 @@ export default function RestaurantOperationsSettingsPage(props: {
   const [autoAcceptOrders, setAutoAcceptOrders] = useState(false);
   const [holidayBehavior, setHolidayBehavior] = useState('follow_exceptions');
   const [saving, setSaving] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
@@ -44,10 +45,14 @@ export default function RestaurantOperationsSettingsPage(props: {
     if (auth && !auth.accessToken) return;
     if (orgCtx && !orgCtx.activeOrganization) return;
 
+    let cancelled = false;
     setError(null);
+    setStatus(null);
+    setLoaded(false);
     restaurantConfigApi
       .getOperations(params.restaurantId, reqCtx)
       .then((res) => {
+        if (cancelled) return;
         const d = res.data;
         if (!d) return;
         setPrepBuffer(String(d.preparation_buffer_minutes));
@@ -56,15 +61,20 @@ export default function RestaurantOperationsSettingsPage(props: {
         setMaxConcurrent(d.max_concurrent_orders ? String(d.max_concurrent_orders) : '');
         setAutoAcceptOrders(Boolean(d.auto_accept_orders));
         setHolidayBehavior(d.holiday_behavior || 'follow_exceptions');
+        setLoaded(true);
       })
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : 'Unable to load operational settings.'),
-      );
+      .catch((err) => {
+        if (!cancelled)
+          setError(err instanceof Error ? err.message : 'Unable to load operational settings.');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [params.restaurantId, auth?.status, auth?.accessToken, orgCtx?.activeOrganization?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    if (saving || isPending) return;
+    if (saving || isPending || !loaded) return;
     setSaving(true);
     setError(null);
     setStatus(null);
@@ -102,7 +112,13 @@ export default function RestaurantOperationsSettingsPage(props: {
       <Stack gap="md">
         {auth && auth.status === 'unauthenticated' && (
           <Alert variant="info">
-            Please <Link href="/login">sign in</Link> to update operational preferences.
+            Please{' '}
+            <Link
+              href={`/login?next=${encodeURIComponent(`/dashboard/restaurants/${params.restaurantId}/settings/operations`)}`}
+            >
+              sign in
+            </Link>{' '}
+            to update operational preferences.
           </Alert>
         )}
         {error && <Alert variant="destructive">{error}</Alert>}
@@ -161,7 +177,7 @@ export default function RestaurantOperationsSettingsPage(props: {
                   ]}
                 />
                 <div>
-                  <Button type="submit" loading={saving} disabled={isPending}>
+                  <Button type="submit" loading={saving} disabled={isPending || !loaded}>
                     Save Operational Preferences
                   </Button>
                 </div>

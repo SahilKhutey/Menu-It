@@ -54,6 +54,9 @@ export default function PublishingControlCenterPage() {
       setDomains(domRes.data ?? []);
       setAnalytics(anRes.data);
     } catch (err) {
+      setOverview(null);
+      setDomains([]);
+      setAnalytics(null);
       setError(err instanceof Error ? err.message : 'Failed to load publishing overview.');
     } finally {
       setLoading(false);
@@ -61,6 +64,9 @@ export default function PublishingControlCenterPage() {
   }, [accessToken, activeOrganization, restaurantId]);
 
   useEffect(() => {
+    setOverview(null);
+    setDomains([]);
+    setAnalytics(null);
     void loadData();
   }, [loadData]);
 
@@ -122,6 +128,12 @@ export default function PublishingControlCenterPage() {
       }
     >
       <Stack gap="lg">
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login?next=/publishing">sign in</Link> to manage storefront
+            publishing and custom domains.
+          </Alert>
+        )}
         {availableRestaurants.length > 0 && (
           <div style={{ maxWidth: 340 }}>
             <Select
@@ -354,9 +366,35 @@ export default function PublishingControlCenterPage() {
                     >
                       <div>
                         <div style={{ fontWeight: 600 }}>{dom.domain}</div>
-                        <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
-                          TXT <code>_menu-it-verify.{dom.domain}</code> ={' '}
-                          <code>{dom.verification_token}</code>
+                        <div
+                          style={{
+                            fontSize: 12,
+                            color: 'var(--muted-foreground)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <span>
+                            TXT <code>_menu-it-verify.{dom.domain}</code> ={' '}
+                            <code>{dom.verification_token}</code>
+                          </span>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Copy TXT token for ${dom.domain}`}
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(dom.verification_token);
+                                notify({ title: 'Verification token copied', variant: 'success' });
+                              } catch {
+                                notify({ title: 'Copy failed', variant: 'error' });
+                              }
+                            }}
+                          >
+                            Copy TXT
+                          </Button>
                         </div>
                       </div>
                       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

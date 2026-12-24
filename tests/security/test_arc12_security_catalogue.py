@@ -871,11 +871,12 @@ def test_arc12_t101_database_not_publicly_exposed():
 
 
 def test_arc12_t102_container_root_execution_prevented():
-    """T102: Production containers enforce non-root user execution."""
+    """T102: Production containers enforce non-root user execution and drop capabilities."""
     df = (INFRA_DIR / "docker" / "backend.Dockerfile").read_text(encoding="utf-8")
     assert "USER appuser" in df
-    compose = yaml.safe_load((INFRA_DIR / "compose" / "compose.production.yaml").read_text(encoding="utf-8"))
-    assert "no-new-privileges:true" in compose["services"]["backend"]["security_opt"]
+    compose = yaml.safe_load((INFRA_DIR / "compose" / "compose.menu-it.production.yaml").read_text(encoding="utf-8"))
+    assert "no-new-privileges:true" in compose["services"]["api"]["security_opt"]
+    assert "ALL" in compose["services"]["api"]["cap_drop"]
 
 
 def test_arc12_t103_image_critical_vulnerability_blocks_release():
@@ -1107,8 +1108,8 @@ def test_arc12_t139_database_outage_writes_fail_safely():
 
 def test_arc12_t140_api_process_crash_auto_restarts():
     """T140: Container restart policy configured as unless-stopped."""
-    compose = yaml.safe_load((INFRA_DIR / "compose" / "compose.production.yaml").read_text(encoding="utf-8"))
-    assert compose["services"]["backend"]["restart"] == "unless-stopped"
+    compose = yaml.safe_load((INFRA_DIR / "compose" / "compose.menu-it.production.yaml").read_text(encoding="utf-8"))
+    assert compose["services"]["api"]["restart"] == "unless-stopped"
 
 
 def test_arc12_t141_graceful_shutdown_drains_in_flight_requests():

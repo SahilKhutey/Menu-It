@@ -1,6 +1,7 @@
 'use client';
 
 import { useParams } from 'next/navigation';
+import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   BORDER_RADIUS_OPTIONS,
@@ -109,9 +110,13 @@ export default function RestaurantBrandingSettingsPage() {
 
     setError(null);
     try {
+      let appearanceWarning = false;
       const [brandingRes, appearanceRes, profileRes] = await Promise.all([
         restaurantConfigApi.getBranding(params.restaurantId, reqCtx),
-        restaurantConfigApi.getMenuAppearance(params.restaurantId, reqCtx).catch(() => null),
+        restaurantConfigApi.getMenuAppearance(params.restaurantId, reqCtx).catch(() => {
+          appearanceWarning = true;
+          return null;
+        }),
         restaurantConfigApi.getProfile(params.restaurantId, reqCtx).catch(() => null),
       ]);
       const d = brandingRes.data;
@@ -131,6 +136,11 @@ export default function RestaurantBrandingSettingsPage() {
         setRevision(d.revision);
       }
       if (appearanceRes?.data) setAppearance(appearanceRes.data);
+      if (appearanceWarning) {
+        setError(
+          'Preview layout loaded with defaults because menu appearance could not be fetched.',
+        );
+      }
       if (profileRes?.data?.display_name) setRestaurantName(profileRes.data.display_name);
 
       if (auth?.accessToken && orgCtx?.activeOrganization?.id) {
@@ -219,6 +229,7 @@ export default function RestaurantBrandingSettingsPage() {
       await hydrateBranding();
       setStatus('Branding reset to platform defaults.');
     } catch (err) {
+      setConfirmResetOpen(false);
       setError(err instanceof Error ? err.message : 'Unable to reset branding.');
     }
   };
@@ -240,6 +251,17 @@ export default function RestaurantBrandingSettingsPage() {
       ]}
     >
       <Stack gap="lg">
+        {auth && auth.status === 'unauthenticated' && !auth.accessToken && (
+          <Alert variant="info">
+            Please{' '}
+            <Link
+              href={`/login?next=/dashboard/restaurants/${params.restaurantId}/settings/branding`}
+            >
+              sign in
+            </Link>{' '}
+            to customize restaurant branding.
+          </Alert>
+        )}
         {error && <Alert variant="destructive">{error}</Alert>}
         {status && <Alert variant="success">{status}</Alert>}
 

@@ -55,15 +55,18 @@ export default function CustomerAccountPage() {
   const [reviewRating, setReviewRating] = useState('5');
   const [reviewTitle, setReviewTitle] = useState('');
   const [reviewComment, setReviewComment] = useState('');
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
   const [ticketRestaurantId, setTicketRestaurantId] = useState('');
   const [ticketCategory, setTicketCategory] = useState('ORDER_ISSUE');
   const [ticketSubject, setTicketSubject] = useState('');
   const [ticketBody, setTicketBody] = useState('');
+  const [ticketFormError, setTicketFormError] = useState<string | null>(null);
   const [activeTicket, setActiveTicket] = useState<SupportTicketDTO | null>(null);
   const [ticketMessages, setTicketMessages] = useState<SupportTicketMessageDTO[]>([]);
   const [loadingTicketMsgs, setLoadingTicketMsgs] = useState(false);
   const [ticketReply, setTicketReply] = useState('');
+  const [ticketThreadError, setTicketThreadError] = useState<string | null>(null);
   const [sendingTicketReply, setSendingTicketReply] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{
     text: string;
@@ -133,15 +136,13 @@ export default function CustomerAccountPage() {
     setActiveTicket(ticket);
     setTicketMessages([]);
     setTicketReply('');
+    setTicketThreadError(null);
     setLoadingTicketMsgs(true);
     try {
       const msgs = await customerExperienceApi.listMyTicketMessages(ticket.id);
       setTicketMessages(msgs);
     } catch (err) {
-      setStatusMessage({
-        text: err instanceof Error ? err.message : 'Unable to load conversation.',
-        variant: 'destructive',
-      });
+      setTicketThreadError(err instanceof Error ? err.message : 'Unable to load conversation.');
     } finally {
       setLoadingTicketMsgs(false);
     }
@@ -150,6 +151,7 @@ export default function CustomerAccountPage() {
   async function handleSendTicketReply() {
     if (!activeTicket || !ticketReply.trim() || sendingTicketReply) return;
     setSendingTicketReply(true);
+    setTicketThreadError(null);
     try {
       const created = await customerExperienceApi.postMyTicketMessage(
         activeTicket.id,
@@ -159,10 +161,7 @@ export default function CustomerAccountPage() {
       setTicketReply('');
       setStatusMessage({ text: 'Reply sent to restaurant.', variant: 'success' });
     } catch (err) {
-      setStatusMessage({
-        text: err instanceof Error ? err.message : 'Unable to send reply.',
-        variant: 'destructive',
-      });
+      setTicketThreadError(err instanceof Error ? err.message : 'Unable to send reply.');
     } finally {
       setSendingTicketReply(false);
     }
@@ -221,45 +220,6 @@ export default function CustomerAccountPage() {
                 <div>
                   {orders.map((o) => {
                     const id = String(o.id);
-                    async function handleOpenTicket(ticket: SupportTicketDTO) {
-                      setActiveTicket(ticket);
-                      setTicketMessages([]);
-                      setTicketReply('');
-                      setLoadingTicketMsgs(true);
-                      try {
-                        const msgs = await customerExperienceApi.listMyTicketMessages(ticket.id);
-                        setTicketMessages(msgs);
-                      } catch (err) {
-                        setStatusMessage({
-                          text: err instanceof Error ? err.message : 'Unable to load conversation.',
-                          variant: 'destructive',
-                        });
-                      } finally {
-                        setLoadingTicketMsgs(false);
-                      }
-                    }
-
-                    async function handleSendTicketReply() {
-                      if (!activeTicket || !ticketReply.trim() || sendingTicketReply) return;
-                      setSendingTicketReply(true);
-                      try {
-                        const created = await customerExperienceApi.postMyTicketMessage(
-                          activeTicket.id,
-                          ticketReply.trim(),
-                        );
-                        setTicketMessages((prev) => [...prev, created]);
-                        setTicketReply('');
-                        setStatusMessage({ text: 'Reply sent to restaurant.', variant: 'success' });
-                      } catch (err) {
-                        setStatusMessage({
-                          text: err instanceof Error ? err.message : 'Unable to send reply.',
-                          variant: 'destructive',
-                        });
-                      } finally {
-                        setSendingTicketReply(false);
-                      }
-                    }
-
                     return (
                       <div key={id} style={rowStyle}>
                         <div>
@@ -409,10 +369,14 @@ export default function CustomerAccountPage() {
 
       <Dialog
         open={Boolean(reviewOrder)}
-        onClose={() => setReviewOrder(null)}
+        onClose={() => {
+          setReviewError(null);
+          setReviewOrder(null);
+        }}
         title={reviewOrder ? `Review order ${reviewOrder.orderNumber}` : 'Write Review'}
       >
         <Stack gap="md">
+          {reviewError && <Alert variant="destructive">{reviewError}</Alert>}
           <Select
             label="Rating"
             value={reviewRating}
@@ -461,10 +425,7 @@ export default function CustomerAccountPage() {
                 const refreshed = await customerExperienceApi.listMyReviews();
                 setReviews(refreshed);
               } catch (err) {
-                setStatusMessage({
-                  text: err instanceof Error ? err.message : 'Unable to submit review.',
-                  variant: 'destructive',
-                });
+                setReviewError(err instanceof Error ? err.message : 'Unable to submit review.');
               }
             }}
           >
@@ -475,10 +436,14 @@ export default function CustomerAccountPage() {
 
       <Dialog
         open={ticketDialogOpen}
-        onClose={() => setTicketDialogOpen(false)}
+        onClose={() => {
+          setTicketFormError(null);
+          setTicketDialogOpen(false);
+        }}
         title="New Support Request"
       >
         <Stack gap="md">
+          {ticketFormError && <Alert variant="destructive">{ticketFormError}</Alert>}
           <Select
             label="Category"
             value={ticketCategory}
@@ -525,10 +490,9 @@ export default function CustomerAccountPage() {
                 const refreshed = await customerExperienceApi.listMyTickets();
                 setTickets(refreshed);
               } catch (err) {
-                setStatusMessage({
-                  text: err instanceof Error ? err.message : 'Unable to submit support request.',
-                  variant: 'destructive',
-                });
+                setTicketFormError(
+                  err instanceof Error ? err.message : 'Unable to submit support request.',
+                );
               }
             }}
           >
@@ -539,13 +503,17 @@ export default function CustomerAccountPage() {
 
       <Dialog
         open={Boolean(activeTicket)}
-        onClose={() => setActiveTicket(null)}
+        onClose={() => {
+          setTicketThreadError(null);
+          setActiveTicket(null);
+        }}
         title={
           activeTicket ? `${activeTicket.ticket_number}: ${activeTicket.subject}` : 'Support Thread'
         }
         description={activeTicket ? `${activeTicket.category} · ${activeTicket.status}` : undefined}
       >
         <Stack gap="md">
+          {ticketThreadError && <Alert variant="destructive">{ticketThreadError}</Alert>}
           <div style={{ maxHeight: 280, overflowY: 'auto', display: 'grid', gap: 10 }}>
             {loadingTicketMsgs ? (
               <p style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>

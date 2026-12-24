@@ -33,6 +33,7 @@ def test_validator_passes_on_hardened_settings() -> None:
         auth_secret_key="A_Very_Strong_And_Completely_Random_Production_Secret_Key_2026_!",
         auth_cookie_secure=True,
         auth_cookie_samesite="lax",
+        public_web_base_url="https://app.menu-it.com",
         cors_origins_raw="https://app.menu-it.com,https://admin.menu-it.com",
         database_url="postgresql+asyncpg://app_user:StrongRandomPass123!@db.prod.internal:5432/menu_it_prod",
         auth_jwt_algorithm="HS256",
@@ -41,6 +42,26 @@ def test_validator_passes_on_hardened_settings() -> None:
     )
     violations = validate_production_config(settings)
     assert violations == []
+
+
+def test_validator_rejects_non_https_urls_and_weak_integration_key() -> None:
+    """Validator must enforce HTTPS origins/URLs and strong encryption keys in production."""
+    settings = Settings(
+        app_env="production",
+        app_debug=False,
+        auth_secret_key="A_Very_Strong_And_Completely_Random_Production_Secret_Key_2026_!",
+        auth_cookie_secure=True,
+        public_web_base_url="http://localhost:3000",
+        cors_origins_raw="http://app.menu-it.com",
+        integration_encryption_key="short-key",
+        database_url="postgresql+asyncpg://app_user:StrongRandomPass123!@db.prod.internal:5432/menu_it_prod",
+        payment_gateway_mode="disabled",
+        payment_webhook_secret="Strong_Random_Webhook_Secret_2026_Prod!",
+    )
+    joined = " ".join(validate_production_config(settings))
+    assert "PUBLIC_WEB_BASE_URL" in joined
+    assert "CORS_ORIGINS" in joined
+    assert "INTEGRATION_ENCRYPTION_KEY" in joined
 
 
 def test_validator_detects_debug_mode_and_insecure_cookie() -> None:

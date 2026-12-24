@@ -68,11 +68,15 @@ export default function ProductsModulePage() {
       const loadedMenus = menusRes.data ?? [];
       setMenus(loadedMenus);
 
+      const warnings: string[] = [];
       const categoryGroups = await Promise.all(
         loadedMenus.map(async (menu) => {
           const catRes = await menuApi
             .listCategories(accessToken, organizationId, menu.id)
-            .catch(() => ({ data: [] as MenuCategoryDTO[] }));
+            .catch(() => {
+              warnings.push(`categories for "${menu.name}"`);
+              return { data: [] as MenuCategoryDTO[] };
+            });
           return { menu, categories: catRes.data ?? [] };
         }),
       );
@@ -82,7 +86,10 @@ export default function ProductsModulePage() {
           categories.map(async (category) => {
             const prodRes = await menuApi
               .listProducts(accessToken, organizationId, category.id)
-              .catch(() => ({ data: [] as MenuProductDTO[] }));
+              .catch(() => {
+                warnings.push(`dishes in "${category.name}"`);
+                return { data: [] as MenuProductDTO[] };
+              });
             return (prodRes.data ?? []).map((product) => ({
               menu,
               category,
@@ -93,6 +100,9 @@ export default function ProductsModulePage() {
       );
 
       setRows(productGroups.flat());
+      if (warnings.length > 0) {
+        setError(`Some catalog sections failed to load: ${warnings.slice(0, 3).join(', ')}.`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load product catalog.');
     } finally {
@@ -172,6 +182,14 @@ export default function ProductsModulePage() {
       description="Search items across menus, monitor pricing and dietary tags, and toggle real-time item availability."
       actions={
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Button
+            variant="outline"
+            loading={loading}
+            disabled={!restaurantId || isUnauthenticated}
+            onClick={() => void loadCatalog()}
+          >
+            Refresh
+          </Button>
           <Link href="/menus">
             <Button>Open Menu Studio</Button>
           </Link>

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import csv
 import hashlib
 import hmac
 import ipaddress
 import json
+import socket
 import time
 import uuid
 from abc import ABC, abstractmethod
@@ -101,6 +103,7 @@ def validate_webhook_target_url(url: str) -> str:
             or ip.is_link_local
             or ip.is_reserved
             or ip.is_unspecified
+            or ip.is_multicast
         ):
             raise AnalyticsAdminError(
                 "Private IP webhook destinations are prohibited.",
@@ -109,6 +112,40 @@ def validate_webhook_target_url(url: str) -> str:
     except ValueError:
         pass
     return url.strip()
+
+
+def _resolve_and_check_public_host(url: str) -> str:
+    """Validate URL syntax and verify all DNS-resolved IPs are globally routable."""
+    validated = validate_webhook_target_url(url)
+    parsed = urlparse(validated)
+    host = parsed.hostname or ""
+    port = parsed.port or 443
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise AnalyticsAdminError(
+            "Webhook target hostname could not be resolved.",
+            code="SSRF_DNS_FAILED",
+        ) from exc
+    if not infos:
+        raise AnalyticsAdminError(
+            "Webhook target hostname resolved to no addresses.",
+            code="SSRF_DNS_FAILED",
+        )
+    for info in infos:
+        ip_str = str(info[4][0]).split("%", 1)[0]
+        ip = ipaddress.ip_address(ip_str)
+        if not ip.is_global:
+            raise AnalyticsAdminError(
+                "Webhook target resolves to a non-public IP address.",
+                code="SSRF_BLOCKED",
+            )
+    return validated
+
+
+async def resolve_and_validate_webhook_target_url(url: str) -> str:
+    """Async DNS-resolving SSRF guard executed immediately before outbound HTTP requests."""
+    return await asyncio.to_thread(_resolve_and_check_public_host, url)
 
 
 def create_webhook_signature(
@@ -209,8 +246,8 @@ class HttpWebhookIntegrationAdapter(IntegrationAdapter):
         endpoint_url = str(self.context.get("endpoint_url") or "")
         if not endpoint_url:
             return False
-        validated = validate_webhook_target_url(endpoint_url)
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        validated = await resolve_and_validate_webhook_target_url(endpoint_url)
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
             resp = await client.head(validated)
             return resp.status_code < 500
 
@@ -222,7 +259,7 @@ class HttpWebhookIntegrationAdapter(IntegrationAdapter):
             raise AnalyticsAdminError(
                 "Integration endpoint_url not configured.", code="CONFIG_ERROR"
             )
-        validated = validate_webhook_target_url(endpoint_url)
+        validated = await resolve_and_validate_webhook_target_url(endpoint_url)
         api_key = str(self.context.get("api_key") or "")
         headers = {
             "Content-Type": "application/json",
@@ -230,7 +267,7 @@ class HttpWebhookIntegrationAdapter(IntegrationAdapter):
         }
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
             resp = await client.post(
                 validated,
                 json={
@@ -355,11 +392,7 @@ class RestaurantAnalyticsService:
             Refund.status.in_(["SUCCEEDED", "succeeded"]),
         )
         if branch_ids:
-            order_ids = [o.id for o in orders]
-            if not order_ids:
-                refund_stmt = refund_stmt.where(Refund.order_id.in_([]))
-            else:
-                refund_stmt = refund_stmt.where(Refund.order_id.in_(order_ids))
+            refund_stmt = refund_stmt.where(Refund.branch_id.in_(branch_ids))
         if start_date:
             refund_stmt = refund_stmt.where(
                 Refund.created_at >= datetime.combine(start_date, datetime.min.time(), tzinfo=UTC)
@@ -374,11 +407,8 @@ class RestaurantAnalyticsService:
             bucket["refunded_minor"] += r.amount_minor
 
         for bucket in by_currency.values():
-            bucket["net_sales_minor"] = (
-                bucket["gross_order_value_minor"]
-                - bucket["discount_minor"]
-                - bucket["refunded_minor"]
-            )
+            # grand_total_minor already has discounts subtracted (subtotal - discount + tax + fees).
+            bucket["net_sales_minor"] = bucket["gross_order_value_minor"] - bucket["refunded_minor"]
             if bucket["completed_orders"] > 0:
                 bucket["aov_minor"] = (
                     bucket["gross_order_value_minor"] // bucket["completed_orders"]
@@ -590,7 +620,10 @@ class PlatformAdminService:
     ) -> TenantUsageRecord:
         existing = (
             await self.session.execute(
-                select(TenantUsageRecord).where(TenantUsageRecord.dedup_key == dedup_key)
+                select(TenantUsageRecord).where(
+                    TenantUsageRecord.organization_id == organization_id,
+                    TenantUsageRecord.dedup_key == dedup_key,
+                )
             )
         ).scalar_one_or_none()
         if existing is not None:
@@ -685,7 +718,8 @@ class IntegrationAndWebhookService:
         existing = (
             await self.session.execute(
                 select(IntegrationSyncJob).where(
-                    IntegrationSyncJob.idempotency_key == idempotency_key
+                    IntegrationSyncJob.organization_id == organization_id,
+                    IntegrationSyncJob.idempotency_key == idempotency_key,
                 )
             )
         ).scalar_one_or_none()
@@ -761,9 +795,11 @@ class IntegrationAndWebhookService:
         payload: dict[str, Any],
     ) -> WebhookDelivery:
         """Sign and send an outbound webhook POST with SSRF protection."""
-        validated_url = validate_webhook_target_url(endpoint.target_url)
+        validated_url = await resolve_and_validate_webhook_target_url(endpoint.target_url)
+        event_id = uuid.uuid4()
         body_bytes = json.dumps(
             {
+                "event_id": str(event_id),
                 "event_type": event_type,
                 "organization_id": str(organization_id),
                 "occurred_at": datetime.now(UTC).isoformat(),
@@ -777,6 +813,7 @@ class IntegrationAndWebhookService:
         delivery = WebhookDelivery(
             endpoint_id=endpoint.id,
             organization_id=organization_id,
+            event_id=event_id,
             event_type=event_type,
             status="PENDING",
             attempt_number=1,
@@ -786,7 +823,7 @@ class IntegrationAndWebhookService:
         await self.session.flush()
 
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
                 resp = await client.post(
                     validated_url,
                     content=body_bytes,
@@ -797,14 +834,16 @@ class IntegrationAndWebhookService:
                         "X-MenuIt-Signature": f"sha256={sig}",
                     },
                 )
-            delivery.response_status_code = resp.status_code
+            delivery.response_code = resp.status_code
             delivery.status = "SUCCEEDED" if 200 <= resp.status_code < 300 else "FAILED"
             if delivery.status == "FAILED":
-                delivery.last_error = f"HTTP {resp.status_code}: {resp.text[:200]}"
+                delivery.response_summary = f"HTTP {resp.status_code}: {resp.text[:200]}"
+            else:
+                delivery.response_summary = None
             delivery.delivered_at = datetime.now(UTC)
         except Exception as exc:
             delivery.status = "FAILED"
-            delivery.last_error = str(exc)[:300]
+            delivery.response_summary = str(exc)[:300]
 
         await self.session.commit()
         await self.session.refresh(delivery)
@@ -817,13 +856,14 @@ class IntegrationAndWebhookService:
         if not delivery or delivery.organization_id != organization_id:
             raise AnalyticsAdminError("Webhook delivery not found.", code="DELIVERY_NOT_FOUND")
         endpoint = await self.session.get(WebhookEndpoint, delivery.endpoint_id)
-        if endpoint is None:
+        if endpoint is None or endpoint.organization_id != organization_id:
             raise AnalyticsAdminError("Webhook endpoint not found.", code="ENDPOINT_NOT_FOUND")
         delivery.attempt_number += 1
         delivery.scheduled_at = datetime.now(UTC)
-        validated_url = validate_webhook_target_url(endpoint.target_url)
+        validated_url = await resolve_and_validate_webhook_target_url(endpoint.target_url)
         body_bytes = json.dumps(
             {
+                "event_id": str(delivery.event_id),
                 "event_type": delivery.event_type,
                 "organization_id": str(organization_id),
                 "replayed": True,
@@ -834,7 +874,7 @@ class IntegrationAndWebhookService:
         secret = endpoint.signing_secret_reference or ""
         sig = hmac.new(secret.encode("utf-8"), body_bytes, hashlib.sha256).hexdigest()
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
                 resp = await client.post(
                     validated_url,
                     content=body_bytes,
@@ -845,15 +885,15 @@ class IntegrationAndWebhookService:
                         "X-MenuIt-Signature": f"sha256={sig}",
                     },
                 )
-            delivery.response_status_code = resp.status_code
+            delivery.response_code = resp.status_code
             delivery.status = "SUCCEEDED" if 200 <= resp.status_code < 300 else "FAILED"
             delivery.delivered_at = datetime.now(UTC)
-            delivery.last_error = (
+            delivery.response_summary = (
                 None if delivery.status == "SUCCEEDED" else f"HTTP {resp.status_code}"
             )
         except Exception as exc:
             delivery.status = "FAILED"
-            delivery.last_error = str(exc)[:300]
+            delivery.response_summary = str(exc)[:300]
         await self.session.commit()
         await self.session.refresh(delivery)
         return delivery

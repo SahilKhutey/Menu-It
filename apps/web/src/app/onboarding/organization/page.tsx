@@ -82,7 +82,8 @@ export default function OrganizationOnboardingPage() {
         <h1 style={{ margin: '0 0 16px' }}>Create Your Organization</h1>
         {auth && auth.status === 'unauthenticated' && (
           <Alert variant="info" title="Sign in required" style={{ marginBottom: '16px' }}>
-            Please <Link href="/login">sign in</Link> before creating an organization.
+            Please <Link href="/login?next=/onboarding/organization">sign in</Link> before creating
+            an organization.
           </Alert>
         )}
         <Card>
@@ -148,8 +149,17 @@ export default function OrganizationOnboardingPage() {
                   required
                 />
               </label>
-              <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-                <Link href="/dashboard/organizations">Cancel</Link>
+              <div
+                style={{
+                  display: 'flex',
+                  gap: '12px',
+                  justifyContent: 'flex-end',
+                  alignItems: 'center',
+                }}
+              >
+                <Link href="/dashboard/organizations" className="secondary-button">
+                  Cancel
+                </Link>
                 <Button type="submit" disabled={submitting || auth?.status === 'unauthenticated'}>
                   {submitting ? 'Creating...' : 'Create Organization'}
                 </Button>

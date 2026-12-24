@@ -336,6 +336,7 @@ async def upsert_restaurant_schedule_exception(
             correlation_id=get_request_id(request),
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
     return success_response(
@@ -352,6 +353,7 @@ async def upsert_restaurant_schedule_exception(
 async def delete_restaurant_schedule_exception(
     restaurant_id: UUID,
     exception_id: UUID,
+    request: Request,
     tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> None:
@@ -364,6 +366,7 @@ async def delete_restaurant_schedule_exception(
             exception_id=exception_id,
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
 

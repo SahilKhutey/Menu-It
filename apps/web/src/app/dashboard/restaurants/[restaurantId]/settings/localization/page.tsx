@@ -47,15 +47,21 @@ export default function LocalizationSettingsPage(props: {
     if (auth && !auth.accessToken) return;
     if (orgCtx && !orgCtx.activeOrganization) return;
 
+    let cancelled = false;
     setError(null);
+    setConfig(DEFAULT_LOCALIZATION);
     restaurantConfigApi
       .getLocalization(params.restaurantId, reqCtx)
       .then((res) => {
-        if (res.data) setConfig(res.data);
+        if (!cancelled && res.data) setConfig(res.data);
       })
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : 'Unable to load localization settings.'),
-      );
+      .catch((err) => {
+        if (!cancelled)
+          setError(err instanceof Error ? err.message : 'Unable to load localization settings.');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [params.restaurantId, auth?.status, auth?.accessToken, orgCtx?.activeOrganization?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = async (e: FormEvent) => {
@@ -72,6 +78,28 @@ export default function LocalizationSettingsPage(props: {
       setSaving(false);
     }
   };
+
+  const baseLocaleOptions = [
+    { value: 'en-IN', label: 'English (India)' },
+    { value: 'hi-IN', label: 'Hindi (India)' },
+    { value: 'en-US', label: 'English (US)' },
+    { value: 'en-GB', label: 'English (UK)' },
+    { value: 'ar-AE', label: 'Arabic (UAE)' },
+  ];
+  const localeOptions = baseLocaleOptions.some((o) => o.value === config.locale)
+    ? baseLocaleOptions
+    : [...baseLocaleOptions, { value: config.locale, label: config.locale }];
+
+  const baseCurrencyOptions = [
+    { value: 'INR', label: 'INR (₹)' },
+    { value: 'USD', label: 'USD ($)' },
+    { value: 'EUR', label: 'EUR (€)' },
+    { value: 'GBP', label: 'GBP (£)' },
+    { value: 'AED', label: 'AED (د.إ)' },
+  ];
+  const currencyOptions = baseCurrencyOptions.some((o) => o.value === config.currency)
+    ? baseCurrencyOptions
+    : [...baseCurrencyOptions, { value: config.currency, label: config.currency }];
 
   return (
     <PageContainer
@@ -108,25 +136,13 @@ export default function LocalizationSettingsPage(props: {
                   label="Locale"
                   value={config.locale}
                   onChange={(e) => setConfig((prev) => ({ ...prev, locale: e.target.value }))}
-                  options={[
-                    { value: 'en-IN', label: 'English (India)' },
-                    { value: 'hi-IN', label: 'Hindi (India)' },
-                    { value: 'en-US', label: 'English (US)' },
-                    { value: 'en-GB', label: 'English (UK)' },
-                    { value: 'ar-AE', label: 'Arabic (UAE)' },
-                  ]}
+                  options={localeOptions}
                 />
                 <Select
                   label="Currency"
                   value={config.currency}
                   onChange={(e) => setConfig((prev) => ({ ...prev, currency: e.target.value }))}
-                  options={[
-                    { value: 'INR', label: 'INR (₹)' },
-                    { value: 'USD', label: 'USD ($)' },
-                    { value: 'EUR', label: 'EUR (€)' },
-                    { value: 'GBP', label: 'GBP (£)' },
-                    { value: 'AED', label: 'AED (د.إ)' },
-                  ]}
+                  options={currencyOptions}
                 />
                 <Input
                   label="IANA Timezone"

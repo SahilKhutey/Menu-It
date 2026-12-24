@@ -54,6 +54,8 @@ export default function OrganizationActivityPage(props: {
   }, [status, accessToken, params.organizationId]);
 
   useEffect(() => {
+    setEvents([]);
+    setEntityFilter('ALL');
     void loadActivity();
   }, [loadActivity]);
 
@@ -84,7 +86,13 @@ export default function OrganizationActivityPage(props: {
       {loading && <LoadingState message="Loading activity history..." />}
       {!loading && !accessToken && (
         <Alert variant="info" title="Sign in required">
-          Please <Link href="/login">sign in</Link> to view organization activity history.
+          Please{' '}
+          <Link
+            href={`/login?next=${encodeURIComponent(`/dashboard/organizations/${params.organizationId}/activity`)}`}
+          >
+            sign in
+          </Link>{' '}
+          to view organization activity history.
         </Alert>
       )}
       {error && <Alert variant="destructive">{error}</Alert>}
@@ -101,7 +109,7 @@ export default function OrganizationActivityPage(props: {
               }}
             >
               <CardTitle>Recent Events ({filteredEvents.length})</CardTitle>
-              {entityTypes.length > 1 && (
+              {(entityTypes.length > 1 || entityFilter !== 'ALL') && (
                 <div style={{ minWidth: 180 }}>
                   <Select
                     label="Entity Type"

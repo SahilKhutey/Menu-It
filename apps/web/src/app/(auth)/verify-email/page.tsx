@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState, type FormEvent } from 'react';
+import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Alert, Button, Input, Stack } from '@menu-it/ui';
@@ -16,9 +16,13 @@ function VerifyEmailContent() {
   const [error, setError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [resending, setResending] = useState(false);
+  const autoVerifiedTokenRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!initialToken) return;
+    if (!initialToken || autoVerifiedTokenRef.current === initialToken) return;
+    autoVerifiedTokenRef.current = initialToken;
+    setError(null);
+    setStatusMessage(null);
     setVerifying(true);
     authService
       .verifyEmail(initialToken)
@@ -31,9 +35,13 @@ function VerifyEmailContent() {
 
   const handleVerify = async (e: FormEvent) => {
     e.preventDefault();
-    if (verifying || !token.trim()) return;
+    if (verifying) return;
     setError(null);
     setStatusMessage(null);
+    if (!token.trim()) {
+      setError('Please enter your verification token.');
+      return;
+    }
     setVerifying(true);
     try {
       await authService.verifyEmail(token.trim());
@@ -47,8 +55,13 @@ function VerifyEmailContent() {
 
   const handleResend = async (e: FormEvent) => {
     e.preventDefault();
-    if (resending || !resendEmail.trim()) return;
+    if (resending) return;
     setError(null);
+    setStatusMessage(null);
+    if (!resendEmail.trim()) {
+      setError('Please enter your email address.');
+      return;
+    }
     setResending(true);
     try {
       const res = await authService.resendVerification(resendEmail.trim());

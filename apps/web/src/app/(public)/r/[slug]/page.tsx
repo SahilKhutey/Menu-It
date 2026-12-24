@@ -13,17 +13,23 @@ export default async function ShortRestaurantRedirectPage(props: {
 }) {
   const searchParams = await props.searchParams;
   const params = await props.params;
+  const query = new URLSearchParams();
   if (searchParams?.qr) {
     try {
-      await fetch(`${apiConfig.baseUrl}/public/qr/${encodeURIComponent(searchParams.qr)}`, {
-        cache: 'no-store',
-      });
+      const res = await fetch(
+        `${apiConfig.baseUrl}/public/qr/${encodeURIComponent(searchParams.qr)}`,
+        {
+          cache: 'no-store',
+        },
+      );
+      if (!res.ok) {
+        query.set('qrError', res.status === 404 ? 'invalid' : 'unavailable');
+      }
     } catch {
-      // Proceed even if analytics ping fails
+      query.set('qrError', 'unavailable');
     }
   }
 
-  const query = new URLSearchParams();
   if (searchParams?.branch) query.set('branch', searchParams.branch);
   if (searchParams?.table) query.set('table', searchParams.table);
   if (searchParams?.tableId) query.set('tableId', searchParams.tableId);

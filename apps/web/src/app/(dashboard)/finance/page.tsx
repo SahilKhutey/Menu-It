@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   Alert,
   Badge,
@@ -51,6 +52,7 @@ export default function RestaurantFinancePage() {
   const [refundTarget, setRefundTarget] = useState<PaymentIntentDTO | null>(null);
   const [refundAmountMajor, setRefundAmountMajor] = useState('');
   const [refundReason, setRefundReason] = useState('Merchant refund');
+  const [refundError, setRefundError] = useState<string | null>(null);
   const [submittingRefund, setSubmittingRefund] = useState(false);
   const [confirmRefund, setConfirmRefund] = useState<RefundDTO | null>(null);
   const [loading, setLoading] = useState(false);
@@ -123,6 +125,10 @@ export default function RestaurantFinancePage() {
       setRefunds(refRes.data ?? []);
       setInvoices(invRes.data ?? []);
     } catch (err) {
+      setSummary(null);
+      setPayments([]);
+      setRefunds([]);
+      setInvoices([]);
       setError(err instanceof Error ? err.message : 'Unable to load financial records.');
     } finally {
       setLoading(false);
@@ -130,6 +136,10 @@ export default function RestaurantFinancePage() {
   }, [accessToken, activeOrganization]);
 
   useEffect(() => {
+    setSummary(null);
+    setPayments([]);
+    setRefunds([]);
+    setInvoices([]);
     void loadFinance();
   }, [loadFinance]);
 
@@ -152,6 +162,12 @@ export default function RestaurantFinancePage() {
       }
     >
       <Stack gap="lg">
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login?next=/finance">sign in</Link> to view payments, refunds, and
+            invoices.
+          </Alert>
+        )}
         {error && <Alert variant="destructive">{error}</Alert>}
 
         {summary && (
@@ -281,6 +297,7 @@ export default function RestaurantFinancePage() {
                             className="no-print"
                             aria-label={`Request refund for payment ${fmt(p.amount_minor, p.currency_code)}`}
                             onClick={() => {
+                              setRefundError(null);
                               setRefundTarget(p);
                               setRefundAmountMajor((p.captured_amount_minor / 100).toFixed(2));
                               setRefundReason('Merchant refund');
@@ -383,7 +400,10 @@ export default function RestaurantFinancePage() {
       </Stack>
       <Dialog
         open={Boolean(refundTarget)}
-        onClose={() => setRefundTarget(null)}
+        onClose={() => {
+          setRefundError(null);
+          setRefundTarget(null);
+        }}
         title="Request refund"
         description={
           refundTarget
@@ -392,6 +412,7 @@ export default function RestaurantFinancePage() {
         }
       >
         <Stack gap="md">
+          {refundError && <Alert variant="destructive">{refundError}</Alert>}
           <Input
             label={`Refund amount (${refundTarget?.currency_code ?? 'INR'})`}
             type="number"
@@ -408,7 +429,13 @@ export default function RestaurantFinancePage() {
           />
         </Stack>
         <DialogFooter>
-          <Button variant="outline" onClick={() => setRefundTarget(null)}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setRefundError(null);
+              setRefundTarget(null);
+            }}
+          >
             Cancel
           </Button>
           <Button
@@ -421,11 +448,11 @@ export default function RestaurantFinancePage() {
                 amountMinor <= 0 ||
                 amountMinor > refundTarget.captured_amount_minor
               ) {
-                setError('Enter a valid refund amount up to the captured payment total.');
+                setRefundError('Enter a valid refund amount up to the captured payment total.');
                 return;
               }
               setSubmittingRefund(true);
-              setError(null);
+              setRefundError(null);
               try {
                 await paymentsApi.requestRefund(
                   accessToken,
@@ -438,7 +465,7 @@ export default function RestaurantFinancePage() {
                 setRefundTarget(null);
                 await loadFinance();
               } catch (err) {
-                setError(err instanceof Error ? err.message : 'Unable to request refund.');
+                setRefundError(err instanceof Error ? err.message : 'Unable to request refund.');
               } finally {
                 setSubmittingRefund(false);
               }

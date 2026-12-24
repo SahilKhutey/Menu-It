@@ -42,8 +42,24 @@ export default function NewBranchPage() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || (auth && !auth.accessToken)) return;
     setError(null);
+    if (!name.trim()) {
+      setError('Branch name is required.');
+      return;
+    }
+    if (!slug.trim()) {
+      setError('Branch slug is required.');
+      return;
+    }
+    if (countryCode.trim().length !== 2) {
+      setError('Country code must be a 2-letter ISO code (e.g., IN, US).');
+      return;
+    }
+    if (!timezone.trim()) {
+      setError('IANA timezone is required.');
+      return;
+    }
     setSubmitting(true);
     try {
       await createRestaurantBranch(
@@ -82,6 +98,17 @@ export default function NewBranchPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} style={{ display: 'grid', gap: '16px' }}>
+            {auth && auth.status === 'unauthenticated' && (
+              <Alert variant="info">
+                Please{' '}
+                <Link
+                  href={`/login?next=${encodeURIComponent(`/dashboard/organizations/${params.organizationId}/restaurants/${params.restaurantId}/branches/new`)}`}
+                >
+                  sign in
+                </Link>{' '}
+                to create a branch.
+              </Alert>
+            )}
             {error && <Alert variant="destructive">{error}</Alert>}
             <label style={{ display: 'grid', gap: '6px' }}>
               <span>Branch Name</span>
@@ -122,6 +149,7 @@ export default function NewBranchPage() {
                 <Input
                   value={countryCode}
                   onChange={(e) => setCountryCode(e.target.value)}
+                  minLength={2}
                   maxLength={2}
                   required
                 />
@@ -131,7 +159,11 @@ export default function NewBranchPage() {
                 <Input value={timezone} onChange={(e) => setTimezone(e.target.value)} required />
               </label>
             </div>
-            <Button type="submit" loading={submitting}>
+            <Button
+              type="submit"
+              loading={submitting}
+              disabled={Boolean(auth && !auth.accessToken)}
+            >
               Create Branch
             </Button>
           </form>

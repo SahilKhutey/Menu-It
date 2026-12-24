@@ -378,6 +378,10 @@ async def list_sections(
     tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> dict[str, Any]:
+    floor = await session.get(RestaurantFloor, floor_id)
+    if floor is None or floor.organization_id != tenant.organization_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Floor not found.")
+    await _require_branch_permission(session, tenant, floor.branch_id, Permission.FLOOR_READ)
     rows = await FloorService(session).list_sections(tenant.organization_id, floor_id)
     return success_response(
         data=[_ser_section(r) for r in rows], request_id=get_request_id(request)
@@ -531,7 +535,7 @@ async def change_table_status(
             "floor",
             tbl.branch_id,
             "table_updated",
-            {"table_id": str(tbl.id), "status": tbl.status},
+            {"table_id": str(tbl.id), "status": tbl.operational_status},
         )
     except Exception as exc:
         _handle_error(exc)
@@ -919,7 +923,7 @@ async def complete_session(
             "floor",
             row.branch_id,
             "session_updated",
-            {"session_id": str(row.id), "status": row.status},
+            {"session_id": str(row.id), "status": row.session_status},
         )
     except Exception as exc:
         _handle_error(exc)

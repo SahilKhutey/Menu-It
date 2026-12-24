@@ -295,6 +295,11 @@ async def replay_dead_letter_endpoint(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Dead-letter record not found."
         )
+    if record.replayed_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Dead-letter record has already been replayed.",
+        )
 
     job_service = JobService(session)
     context = JobContext(

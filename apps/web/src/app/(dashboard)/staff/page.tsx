@@ -75,6 +75,10 @@ export default function StaffManagementPage() {
   }, [organizationId, accessToken, authStatus, hasAuthProvider]);
 
   useEffect(() => {
+    setMembers([]);
+    setInvitations([]);
+    setLastInviteLink(null);
+    setMessage(null);
     void loadStaff();
   }, [loadStaff]);
 

@@ -63,6 +63,7 @@ export default function MenusPage() {
       const res = await menuApi.listMenus(accessToken, activeOrganization.id, restaurantId);
       setMenus(res.data ?? []);
     } catch (err) {
+      setMenus([]);
       setError(err instanceof Error ? err.message : 'Unable to load menus.');
     } finally {
       setLoading(false);
@@ -70,6 +71,7 @@ export default function MenusPage() {
   }, [accessToken, activeOrganization, restaurantId]);
 
   useEffect(() => {
+    setMenus([]);
     void loadMenus();
   }, [loadMenus]);
 
@@ -188,6 +190,7 @@ export default function MenusPage() {
       notify({ title: 'Menu deleted', variant: 'info' });
       await loadMenus();
     } catch (err) {
+      setDeleteTarget(null);
       setError(err instanceof Error ? err.message : 'Unable to delete menu.');
     }
   };
@@ -196,8 +199,23 @@ export default function MenusPage() {
     <PageContainer
       title="Menus & Catalog Studio"
       description="Create, organize, duplicate, and publish restaurant menus with categories and dishes."
+      actions={
+        <Button
+          variant="outline"
+          loading={loading}
+          disabled={!accessToken || !restaurantId}
+          onClick={() => void loadMenus()}
+        >
+          Refresh
+        </Button>
+      }
     >
       <Stack gap="lg">
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login?next=/menus">sign in</Link> to manage your restaurant menus.
+          </Alert>
+        )}
         {availableRestaurants.length > 0 && (
           <Card>
             <CardContent>
@@ -212,6 +230,18 @@ export default function MenusPage() {
         )}
 
         {error && <Alert variant="destructive">{error}</Alert>}
+
+        {accessToken && !restaurantId && !loading && (
+          <EmptyState
+            title="Create a restaurant first"
+            description="Select or create a restaurant in your organization before adding menus."
+            action={
+              <Link href="/dashboard/organizations">
+                <Button>Open Organizations</Button>
+              </Link>
+            }
+          />
+        )}
 
         <Card>
           <CardHeader>

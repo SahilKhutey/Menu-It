@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Alert, Badge, Button, Card, EmptyState, Input, Select, Stack } from '@menu-it/ui';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { PageContainer } from '@/components/shell';
@@ -115,6 +116,14 @@ export default function AnalyticsModulePage() {
   }, [auth?.status, auth?.accessToken, organizationId, restaurantId, daysWindow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    setOverview(null);
+    setMenuSummary(null);
+    setQrCodes([]);
+    setProducts([]);
+    setBranches([]);
+    setWebhooks([]);
+    setExportsList([]);
+    setCreatedSecret(null);
     loadAnalytics();
   }, [loadAnalytics]);
 
@@ -232,6 +241,12 @@ export default function AnalyticsModulePage() {
       }
     >
       <Stack gap="lg">
+        {auth && auth.status === 'unauthenticated' && !auth.accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login?next=/analytics">sign in</Link> to view analytics, webhooks,
+            and exports.
+          </Alert>
+        )}
         <div style={kpiGridStyle}>
           <Card style={{ padding: 16 }}>
             <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>

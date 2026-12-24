@@ -69,6 +69,8 @@ describe('PlatformDirectoryClient', () => {
     expect(screen.getByText('Horizon Hospitality')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Suspend organization Horizon Hospitality' }));
+    expect(suspendSpy).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Suspend Organization' }));
     expect(suspendSpy).toHaveBeenCalledWith('adm-tok-1', 'org-1', 'Administrative review');
     expect(screen.getByText('Suspended organization Horizon Hospitality.')).toBeTruthy();
   });

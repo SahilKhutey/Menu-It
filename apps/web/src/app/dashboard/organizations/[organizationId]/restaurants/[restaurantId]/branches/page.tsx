@@ -39,6 +39,8 @@ export default function RestaurantBranchesPage() {
   const [editPhone, setEditPhone] = useState('');
   const [editTimezone, setEditTimezone] = useState('');
   const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [statusBusy, setStatusBusy] = useState(false);
   const [statusTarget, setStatusTarget] = useState<{
     branch: BranchDTO;
     action: 'activate' | 'suspend';
@@ -51,11 +53,13 @@ export default function RestaurantBranchesPage() {
     }
     if (auth && auth.status === 'loading') return;
     if (auth && !auth.accessToken) {
+      setBranches([]);
       setLoading(false);
       return;
     }
 
     setError(null);
+    setBranches([]);
     setLoading(true);
     listRestaurantBranches(
       params.restaurantId,
@@ -96,7 +100,13 @@ export default function RestaurantBranchesPage() {
       {loading && <p>Loading branches...</p>}
       {!loading && auth && !auth.accessToken && (
         <Alert variant="info">
-          Please <Link href="/login">sign in</Link> to manage branches.
+          Please{' '}
+          <Link
+            href={`/login?next=${encodeURIComponent(`/dashboard/organizations/${params.organizationId}/restaurants/${params.restaurantId}/branches`)}`}
+          >
+            sign in
+          </Link>{' '}
+          to manage branches.
         </Alert>
       )}
       {error && <Alert variant="destructive">{error}</Alert>}
@@ -136,6 +146,7 @@ export default function RestaurantBranchesPage() {
                   size="sm"
                   onClick={() => {
                     setEditingBranch(b);
+                    setEditError(null);
                     setEditName(b.name);
                     setEditCity(b.city ?? '');
                     setEditPhone(b.phone ?? '');
@@ -164,10 +175,13 @@ export default function RestaurantBranchesPage() {
 
       <Dialog
         open={Boolean(editingBranch)}
-        onClose={() => setEditingBranch(null)}
+        onClose={() => {
+          if (!saving) setEditingBranch(null);
+        }}
         title={editingBranch ? `Edit ${editingBranch.name}` : 'Edit Branch'}
       >
         <Stack gap="md">
+          {editError && <Alert variant="destructive">{editError}</Alert>}
           <Input
             label="Branch Name"
             value={editName}
@@ -191,7 +205,7 @@ export default function RestaurantBranchesPage() {
             onClick={async () => {
               if (!editingBranch || !params.organizationId) return;
               setSaving(true);
-              setError(null);
+              setEditError(null);
               try {
                 await updateBranch(
                   editingBranch.id,
@@ -207,7 +221,7 @@ export default function RestaurantBranchesPage() {
                 setEditingBranch(null);
                 reload();
               } catch (err) {
-                setError(err instanceof Error ? err.message : 'Unable to update branch.');
+                setEditError(err instanceof Error ? err.message : 'Unable to update branch.');
               } finally {
                 setSaving(false);
               }
@@ -220,7 +234,9 @@ export default function RestaurantBranchesPage() {
 
       <Dialog
         open={Boolean(statusTarget)}
-        onClose={() => setStatusTarget(null)}
+        onClose={() => {
+          if (!statusBusy) setStatusTarget(null);
+        }}
         title={
           statusTarget
             ? `${statusTarget.action === 'suspend' ? 'Suspend' : 'Activate'} ${statusTarget.branch.name}?`
@@ -233,15 +249,16 @@ export default function RestaurantBranchesPage() {
         }
       >
         <DialogFooter>
-          <Button variant="outline" onClick={() => setStatusTarget(null)}>
+          <Button variant="outline" disabled={statusBusy} onClick={() => setStatusTarget(null)}>
             Cancel
           </Button>
           <Button
+            loading={statusBusy}
             variant={statusTarget?.action === 'suspend' ? 'destructive' : 'primary'}
             onClick={async () => {
+              if (!statusTarget || !params.organizationId || statusBusy) return;
               const target = statusTarget;
-              setStatusTarget(null);
-              if (!target || !params.organizationId) return;
+              setStatusBusy(true);
               setError(null);
               try {
                 if (target.action === 'suspend') {
@@ -257,9 +274,13 @@ export default function RestaurantBranchesPage() {
                     auth?.accessToken ?? undefined,
                   );
                 }
+                setStatusTarget(null);
                 reload();
               } catch (err) {
+                setStatusTarget(null);
                 setError(err instanceof Error ? err.message : 'Unable to change branch status.');
+              } finally {
+                setStatusBusy(false);
               }
             }}
           >

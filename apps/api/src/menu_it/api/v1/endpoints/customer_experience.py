@@ -1464,6 +1464,7 @@ async def get_merchant_engagement_analytics(
     agg = (
         await session.execute(
             select(RatingAggregate).where(
+                RatingAggregate.organization_id == tenant.organization_id,
                 RatingAggregate.target_type == "RESTAURANT",
                 RatingAggregate.target_id == restaurant_id,
             )
@@ -1472,13 +1473,15 @@ async def get_merchant_engagement_analytics(
     loyalty_members = (
         await session.execute(
             select(func.count(LoyaltyAccount.id)).where(
-                LoyaltyAccount.restaurant_id == restaurant_id
+                LoyaltyAccount.organization_id == tenant.organization_id,
+                LoyaltyAccount.restaurant_id == restaurant_id,
             )
         )
     ).scalar_one()
     open_tickets = (
         await session.execute(
             select(func.count(SupportTicket.id)).where(
+                SupportTicket.organization_id == tenant.organization_id,
                 SupportTicket.restaurant_id == restaurant_id,
                 SupportTicket.status.in_(["OPEN", "IN_PROGRESS", "WAITING_CUSTOMER"]),
             )

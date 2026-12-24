@@ -46,7 +46,14 @@ export default function RestaurantPublicProfilePage(props: {
   const { reqCtx, isPending } = resolveOptionalWorkspaceContext(auth, orgCtx);
 
   const loadPublicationState = useCallback(async () => {
-    if (!auth?.accessToken || !orgCtx?.activeOrganization?.id) return;
+    if (!auth?.accessToken || !orgCtx?.activeOrganization?.id) {
+      setPublicSlug('');
+      setPubStatus('draft');
+      setRevision(null);
+      setRevisions([]);
+      return;
+    }
+    setError(null);
     try {
       const [ovRes, revRes] = await Promise.all([
         publishingApi.getOverview(
@@ -65,8 +72,12 @@ export default function RestaurantPublicProfilePage(props: {
         setRevision(ovRes.data.published_revision);
       }
       setRevisions(revRes.data ?? []);
-    } catch {
-      // Keep defaults if restaurant not yet initialized
+    } catch (err) {
+      setPublicSlug('');
+      setPubStatus('draft');
+      setRevision(null);
+      setRevisions([]);
+      setError(err instanceof Error ? err.message : 'Unable to load storefront publication state.');
     }
   }, [auth?.accessToken, orgCtx?.activeOrganization?.id, params.restaurantId]);
 
@@ -123,6 +134,7 @@ export default function RestaurantPublicProfilePage(props: {
     if (saving) return;
     setSaving(true);
     setError(null);
+    setMessage(null);
     try {
       const res = await restaurantConfigApi.restorePublication(
         params.restaurantId,
@@ -139,6 +151,7 @@ export default function RestaurantPublicProfilePage(props: {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to restore revision.');
     } finally {
+      setRestoreTargetRev(null);
       setSaving(false);
     }
   };
@@ -158,7 +171,13 @@ export default function RestaurantPublicProfilePage(props: {
       <Stack gap="md">
         {auth && auth.status === 'unauthenticated' && (
           <Alert variant="info">
-            Please <Link href="/login">sign in</Link> to manage storefront publication.
+            Please{' '}
+            <Link
+              href={`/login?next=${encodeURIComponent(`/dashboard/restaurants/${params.restaurantId}/settings/public-profile`)}`}
+            >
+              sign in
+            </Link>{' '}
+            to manage storefront publication.
           </Alert>
         )}
         {error && <Alert variant="destructive">{error}</Alert>}
@@ -284,9 +303,7 @@ export default function RestaurantPublicProfilePage(props: {
         description="Your live public storefront profile will immediately revert to the selected revision."
         confirmLabel="Restore revision"
         onConfirm={() => {
-          const target = restoreTargetRev;
-          setRestoreTargetRev(null);
-          if (target !== null) void handleRestore(target);
+          if (restoreTargetRev !== null) void handleRestore(restoreTargetRev);
         }}
         onCancel={() => setRestoreTargetRev(null)}
       />

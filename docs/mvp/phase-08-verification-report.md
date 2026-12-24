@@ -1,6 +1,6 @@
 # Phase 08 & 09 — MVP Verification, Security & Release Readiness Report
 
-**Date:** 2026-12-07  
+**Date:** 2026-12-24  
 **Product:** Menu-It (`apps/api`, `apps/web`, `apps/admin`, `packages/*`)  
 **Baseline Reference:** [`phase-00-mvp-baseline.md`](./phase-00-mvp-baseline.md)
 
@@ -16,19 +16,19 @@ The authoritative MVP restaurant-owner-to-customer journey (`Registration -> Log
 
 ## 2. Phase 00 Defect Register Closure (`D-01` – `D-11`)
 
-| Defect | Closure Summary |
-| :--- | :--- |
-| **D-01** | Fixed duplicate `/api/v1` path handling and wired Bearer + `X-Organization-ID` propagation in `apps/web/src/services/api-client.ts` and `restaurant-config-api.ts`. |
-| **D-02** | Wired `accessToken` and `useRestaurantScope()` across organization onboarding and dashboard workspace views with post-create context refresh. |
-| **D-03** | Updated `GET /api/v1/files/{file_id}` and `/content` via `get_optional_principal` to permit anonymous reads only for `FileVisibility.PUBLIC`, enforcing strict membership checks and spoofed-header blocking on `TENANT_PRIVATE` assets. |
+| Defect   | Closure Summary                                                                                                                                                                                                                                              |
+| :------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **D-01** | Fixed duplicate `/api/v1` path handling and wired Bearer + `X-Organization-ID` propagation in `apps/web/src/services/api-client.ts` and `restaurant-config-api.ts`.                                                                                          |
+| **D-02** | Wired `accessToken` and `useRestaurantScope()` across organization onboarding and dashboard workspace views with post-create context refresh.                                                                                                                |
+| **D-03** | Updated `GET /api/v1/files/{file_id}` and `/content` via `get_optional_principal` to permit anonymous reads only for `FileVisibility.PUBLIC`, enforcing strict membership checks and spoofed-header blocking on `TENANT_PRIVATE` assets.                     |
 | **D-04** | Aligned `PublicStorefrontClient.tsx` with backend snapshot contracts (`layout`, `show_item_descriptions`, `dietary_attributes`, `allergen_code` + `declaration`, logo/cover URLs, border radius tokens, category tabs/sticky navigation, and card variants). |
-| **D-05** | Implemented complete backend + UI CRUD, reordering, duplication, dietary/allergen selection, CSV import/export, and confirmation dialogs in `menus.py`, `menu_management.py`, `ProductEditorCard.tsx`, and `(dashboard)/menus/[menuId]/page.tsx`. |
-| **D-06** | Added Pillow image resizing (`display`/`thumb`), `MenuProductMedia` endpoints and cloning, snapshot media URLs, and `ImageUploader` UI with format/size validation and progress states. |
-| **D-07** | Integrated 6 presets (`RESTAURANT_THEME_PRESETS`) and tokens from `@menu-it/theme-engine`, WCAG contrast checks, logo/cover uploads, responsive column/card controls, and unified `<LivePreviewPanel />`. |
-| **D-08** | Added `/qr-codes/{qr_id}/png` generation, printable SVG QR card sheet, rollback confirmation in menu editor, draft snapshot preview modal, and storefront cache invalidation across mutations. |
-| **D-09** | Delivered `/dashboard` Operations Overview with readiness checks, branch selector, quick item availability toggles, header/navigation alignment, and `ConfirmDialog` confirmations. |
-| **D-10** | Updated registration flow copy to clarify immediate sign-in alongside email verification option. |
-| **D-11** | Reconciled `README.md`, `docs/tasklogs/README.md`, `compose.yaml` (`API_BASE_URL` / `NEXT_PUBLIC_API_BASE_URL`), `package.json` (`seed:mvp`), and added full-stack `tests/e2e/mvp-critical-journey.spec.ts`. |
+| **D-05** | Implemented complete backend + UI CRUD, reordering, duplication, dietary/allergen selection, CSV import/export, and confirmation dialogs in `menus.py`, `menu_management.py`, `ProductEditorCard.tsx`, and `(dashboard)/menus/[menuId]/page.tsx`.            |
+| **D-06** | Added Pillow image resizing (`display`/`thumb`), `MenuProductMedia` endpoints and cloning, snapshot media URLs, and `ImageUploader` UI with format/size validation and progress states.                                                                      |
+| **D-07** | Integrated 6 presets (`RESTAURANT_THEME_PRESETS`) and tokens from `@menu-it/theme-engine`, WCAG contrast checks, logo/cover uploads, responsive column/card controls, and unified `<LivePreviewPanel />`.                                                    |
+| **D-08** | Added `/qr-codes/{qr_id}/png` generation, printable SVG QR card sheet, rollback confirmation in menu editor, draft snapshot preview modal, and storefront cache invalidation across mutations.                                                               |
+| **D-09** | Delivered `/dashboard` Operations Overview with readiness checks, branch selector, quick item availability toggles, header/navigation alignment, and `ConfirmDialog` confirmations.                                                                          |
+| **D-10** | Updated registration flow copy to clarify immediate sign-in alongside email verification option.                                                                                                                                                             |
+| **D-11** | Reconciled `README.md`, `docs/tasklogs/README.md`, `compose.yaml` (`API_BASE_URL` / `NEXT_PUBLIC_API_BASE_URL`), `package.json` (`seed:mvp`), and added full-stack `tests/e2e/mvp-critical-journey.spec.ts`.                                                 |
 
 ### Additional Runtime Fixes Identified & Verified During Phase 08–09
 
@@ -41,23 +41,46 @@ The authoritative MVP restaurant-owner-to-customer journey (`Registration -> Log
   - Added multi-branch menu selection (`menu_ids`, `default_menu_id`), service overrides, display/phone overrides, weekly operating hours overrides, and storefront cache invalidation across `restaurant_configuration.py` and `publishing.py`, exposed via [branches/page.tsx](../../apps/web/src/app/dashboard/restaurants/%5BrestaurantId%5D/settings/branches/page.tsx) and rendered on [PublicStorefrontClient.tsx](../../apps/web/src/components/public/PublicStorefrontClient.tsx) (including expandable weekly opening hours).
   - Upgraded `/analytics` with Menu Views, QR Scans, Item Views, and Menu Searches via `publishingApi`, fixed `/engagement/` organization headers in `api-client.ts`, aligned `127.0.0.1`/`localhost` cookie resolution in `api.config.ts`/`health-service.ts`, added auth hydration guards on `/customers`, `/platform-admin`, and `/account`, replaced `/products` and `/staff` stubs with live management views, fixed post-edit image replacement/removal state sync in `ProductEditorCard.tsx`, and added `/platform-admin/restaurants`, `/platform-admin/branches`, and interactive directory authentication inside `apps/admin`.
 
+- **End-to-End Hardening & Release Readiness (`Waves Q–X`):**
+  - **Public URLs, SEO & Security:** Added `apiConfig.publicBaseUrl` so SSR `og:image`, `twitter:image`, JSON-LD `image`, and `<img>` never leak internal Docker `http://api:8000`; escaped `<` as `\u003c` in restaurant JSON-LD; normalized trailing slashes in `robots.ts` and `sitemap.ts`; wired `NEXT_PUBLIC_SITE_URL` across `apps/web/Dockerfile`, `deployment/docker-compose.yml`, `infrastructure/compose/compose.menu-it.production.yaml`, and `.github/workflows/build-images.yml` (`web` only); enforced non-local `https://` for `PUBLIC_WEB_BASE_URL`/`CORS_ORIGINS` and strong `INTEGRATION_ENCRYPTION_KEY` in production (`config_validation.py`); bounded file uploads (`413`), sanitized `Content-Disposition`, added `X-Content-Type-Options: nosniff`, switched authenticated QR SVG/PNG caching to `private, max-age=86400`, and disposed SQLAlchemy `engine` in worker shutdown.
+  - **Payments & Storefront UX:** Consumed `checkout_url` from `POST /orders/{order_id}/payments` with URL scheme validation (`https:`/`http:`); fixed infinite polling loop on `/orders/[orderId]` by splitting initial fetch from terminal-gated polling; removed dead shadowed ticket handlers and moved modal errors inside dialogs on `/account`.
+  - **Dashboard Consistency & Accessibility:** Added sign-in notices (`?next=`), `Refresh` controls, error surfacing, and stale-state resets across organization/restaurant/branch switches on `/dashboard`, `/billing`, `/settings/roles`, `/menus`, `/menus/[menuId]`, `/products`, `/publishing`, `/publishing/qr-codes`, `/finance`, `/orders`, `/customers`, `/kitchen`, `/kitchen/stations`, `/operations`, `/operations/floors`, `/operations/reservations`, `/analytics`, `/staff`, onboarding/new-restaurant, and settings views (`menu-appearance`, `branding`, `branches`); wrapped `NotificationBell` and `ProductEditorCard` mutations in `try/catch`; fixed WCAG 2.2 AA contrast on busy disabled buttons in `packages/ui/src/components/button/button.css` (`.ui-button[aria-busy='true']:disabled { opacity: 0.92; cursor: progress; }`).
+  - **Deployment Scripts & Smoke Probes:** Updated `tests/deployment/smoke.py` to strip trailing `/api/v1`; updated `infrastructure/scripts/smoke.sh` to fall back to container probes when external `*_SMOKE_URL` vars are unset; updated `infrastructure/scripts/deploy.sh` to wait for `postgres`/`redis` before backup/migrations and pass `COMPOSE_FILE` to `smoke.sh` (mirrored in `rollback.sh`); updated `infrastructure/scripts/migrate.sh` to `apps/api` / `menu_it`.
+
+- **Deployment Docs, Self-Hosted Scripts & Adversarial Deep Audit (`Waves Y–AE`):**
+  - **Release Docs & Pilot Playbook:** Reconciled `docs/deployment/{PRODUCTION_DEPLOYMENT,STAGING_DEPLOYMENT,RELEASE_CHECKLIST,LOCAL_SETUP,DEVELOPMENT_DEPLOYMENT}.md`, expanded `infrastructure/compose/.env.production.example`, added `docs/mvp/phase-10-pilot-playbook.md`, hardened `deployment/scripts/{install,backup,restore}.sh` (`chmod 600`/`700`, placeholder fail-fast, `ABS_BACKUP_DIR`, `CONFIRM_RESTORE=YES`, DB wait before migrations), added baseline security headers to `infrastructure/proxy/Caddyfile`, added `apps/api/.dockerignore`, and switched Dockerfile `HEALTHCHECK` targets to `127.0.0.1`.
+  - **Critical Backend Security & PostgreSQL RLS:** Restricted `X-User-ID` fallback strictly to `app_env == "test"` (scoped into the 3 legacy test files); fixed `api/dependencies/tenant.py` passing `ctx.organization_id` instead of `ctx` (`TenantContext`) to `set_database_tenant_context`; added `set_database_organization_id` in `tenancy/dependencies.py` and `worker.py` (with `engine.dispose()` on shutdown); widened PostgreSQL `alembic_version.version_num` to `VARCHAR(64)` in `alembic/env.py` for 41-char revision `0020`; fixed `0021_unify_rls_and_phase11_12.py` (`reviews` table name, omitted tenant tables, nullable-org isolation, role preservation via `TO`, reversible `downgrade()`).
+  - **Cross-Tenant IDOR, SSRF & Runtime 500 Fixes:** Scoped engagement analytics, loyalty, promotions, usage `dedup_key`, and integration `idempotency_key` by `organization_id`; added DNS-resolving SSRF guard (`follow_redirects=False`) for webhooks and HTTP integration adapters; restricted `_require_platform_admin` to `PlatformRole.PLATFORM_ADMIN`; sanitized export `Content-Disposition` + `nosniff`, fixed `expires_at.astimezone(UTC)`, validated incident statuses, mapped `EntityNotFoundError` to `404`; verified restaurant ownership in `restaurant_studio.py`; added branch permission check on `list_sections`; rejected duplicate DLQ replays (`409`); matched `delete_cookie` attributes and logged email failures with UUID idempotency keys in `auth.py`; enforced org ID on `TENANT_PRIVATE` uploads, sniffed variant MIME, and moved Pillow resize to `asyncio.to_thread`; defaulted payment `return_url` to `settings.public_web_base_url`; invalidated storefront cache on schedule exceptions; fixed `WebhookDelivery` (`event_id`, `response_code`, `response_summary`), `Refund.branch_id` filter + double-discounted `net_sales_minor`, `tbl.operational_status` / `row.session_status`, and parent `KitchenTicket.branch_id` SSE publishing. Added `apps/api/tests/unit/test_wave_aa_regressions.py`.
+  - **Auth, Public QR, Storefront & Settings (`apps/web`):** Guarded `verify-email` single-use auto-verification against Strict Mode double-invoke; blocked `/\` and control-char open redirects in `login`/`register` and forwarded `?next=`; surfaced invalid/unavailable QR notices on `/r/[slug]` and `/r/[slug]/t/[token]`; replaced silent outage empty state on `/restaurants`; hardened `PublicStorefrontClient.tsx` (filtered tab derivation, branch switch clearing `table`/`session`, delivery-only order types, restaurant-timezone open/closed status, debounced search analytics, image `onError` fallbacks, `showPrices` in modal, split `modalError`/`cartMessage`, empty-cart drawer, per-item busy guards + cap `50`, stale promo reset, stable checkout idempotency key, `?paymentError=init_failed` banner); hardened user settings (`profile`, `security` session revocation `ConfirmDialog` + password confirm), org/branch pages, and restaurant settings (`hours` split shifts + surfaced exception errors + remove confirmation, `public-profile`, `services`, `localization`, `operations`, `profile`).
+  - **Admin Console (`apps/admin`):** Added single-flight 401 refresh in `api-client.ts`/`AdminAuthProvider.tsx`; distinguished `403` vs network/5xx on login; moved Sign Out to `AdminShell.tsx`; required `component`/`summary` in `createIncident` (`governance/page.tsx`, fixing HTTP 422); added confirmation dialogs for Suspend/Reactivate/Verify, server-side search (`q`), Refresh, loading spinners, busy guards, and logout state resets across `PlatformDirectoryClient.tsx`, `governance/page.tsx`, and `users/page.tsx`.
+
 ---
 
-## 3. Verified Quality Gate Results (Post-Final-Edit)
+## 3. Verified Quality Gate Results (Post-Waves Q–AE)
 
 - **Backend Lint & Format (`apps/api`):**
   - `ruff check src tests`: passed (`All checks passed!`)
-  - `ruff format --check src tests`: passed (`477 files already formatted`)
+  - `ruff format --check src tests`: passed (`484 files already formatted`)
 - **Backend Automated Tests (`apps/api`):**
-  - `alembic heads`: single head `0020_phase12_analytics_admin_integrations`
-  - `python -m pytest tests/ --tb=short -q` (run outside Windows sandbox due to asyncio `socketpair` restriction): **469 passed**
+  - `alembic heads`: single head `0021_unify_rls_phase11_12 (head)`
+  - `python -m pytest apps/api/tests/unit apps/api/tests/security apps/api/tests/uat --tb=short -q`: **331 passed** (73.34s)
+  - `python -m pytest apps/api/tests/api apps/api/tests/contract apps/api/tests/integration apps/api/tests/uat --tb=short -q`: **147 passed** (86.41s; **475 unique tests passed** across `apps/api/tests/*`, with 3 `uat` tests appearing in both runs)
+  - `python tests/deployment/smoke.py --in-process`: passed (`health`, `health/live`, `health/platform`, `system/info`, `metrics` -> `200`; `database/health` -> `503` without external Postgres)
+  - `python -m pip wheel --no-deps --no-build-isolation apps/api`: built `menu_it_api-0.1.0-py3-none-any.whl`
+- **Root Infrastructure & Security Catalogues:**
+  - `tests/infrastructure/test_arc11_infrastructure_catalogue.py` & `tests/security/test_arc12_security_catalogue.py`: reconciled against active Compose, Nginx, CI, backup, and deploy files (**270 passed** in 15.67s)
 - **Frontend & Shared Packages:**
-  - `pnpm format:check`: passed (`All matched files use Prettier code style!`)
-  - `pnpm -r lint`: passed (`✔ No ESLint warnings or errors` across `apps/admin` & `apps/web`)
+  - `pnpm exec prettier --write` / `--check`: passed across all modified source and Markdown files
+  - `pnpm -r lint`: passed (`No ESLint warnings or errors` across `apps/admin` & `apps/web`)
   - `pnpm -r typecheck`: passed across all 6 TypeScript workspace packages
-  - `pnpm test`: **68 passed** (`packages/ui`: 9 tests across 2 files; `apps/admin`: 6 tests across 4 files; `apps/web`: 53 tests across 20 files)
-  - `pnpm build` (run outside Windows sandbox `.next` `mkdir` restriction): passed cleanly (`@menu-it/admin`: 7 static routes; `@menu-it/web`: 40 static/dynamic routes)
-- **End-to-End, Accessibility & Mobile Verification (Live Stack: Alembic SQLite + Uvicorn + Next.js Production Servers):**
-  - `pnpm test:e2e:chromium`: **99 passed** (0 WCAG 2.2 AA violations across all `@axe-core/playwright` scans, 0 horizontal overflow on 360px viewports, plus full owner-to-customer MVP critical journey covering QR analytics and branch overrides)
-  - `pnpm exec playwright test --project=mobile-chrome`: **99 passed** (40.1s) on Pixel 7 emulation against the live stack
-
+  - `pnpm test`: **72 passed** (`packages/ui`: 9 tests; `apps/admin`: 6 tests; `apps/web`: 57 tests across 22 files, including `media-url.test.ts` and `order-tracking.test.tsx`)
+  - `pnpm build`: passed cleanly (`@menu-it/admin`: 9 static pages; `@menu-it/web`: 40 routes)
+- **End-to-End, Accessibility & Mobile Verification (Live Stack: Alembic `0001`–`0021` + `seed_mvp` + `worker.run_once()` + Uvicorn + Next.js Production Servers):**
+  - `verify_all_live.py` + Playwright Chromium: **99 passed** (48.3s, 0 WCAG 2.2 AA violations across all `@axe-core/playwright` scans, `SITEMAP_ABOUT: OK`, `ROBOTS_PRIVACY: OK`, `HEALTH_PLATFORM: 200`, 20 web/admin routes `200`, `EXPORT_CSV`/`XLSX`/`PDF: 200`, `ORDER_TO_AUTO_KDS: OK`)
+  - `pnpm exec playwright test --project=mobile-chrome` (verified prior to Waves Q–AE on Pixel 7 emulation): **99 passed** (40.1s)
+- **Static Deployment Validation & Known Local Limitations:**
+  - `yaml.safe_load` passed on `deployment/docker-compose.yml`, `infrastructure/compose/compose.menu-it.production.yaml`, `.github/workflows/build-images.yml`, and `.github/workflows/deploy-production.yml`.
+  - Bash syntax (`bash -n`) passed on `smoke.sh`, `deploy.sh`, `migrate.sh`, `rollback.sh`, `pre-deploy-backup.sh`, `install.sh`, `backup.sh`, `restore.sh`, and `healthcheck.sh`.
+  - Baseline security headers added to [Caddyfile](../../infrastructure/proxy/Caddyfile) (`Strict-Transport-Security`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `X-Frame-Options`, `-Server`).
+  - Live PostgreSQL execution of `0021` RLS policies / `alembic/env.py` `VARCHAR(64)` widening, `docker build` (Linux `output: 'standalone'`), and `caddy validate` could not run locally (PostgreSQL, Docker, and Caddy CLIs are not installed in this Windows environment) and must be verified in CI / staging before production cutover.
+  - Deferred low-risk follow-ups: migration-level unique constraint scoping in `0019`/`0020` and RLS on `0017`'s `payment_events` (app-layer queries are now tenant-scoped), draft-only menu cache invalidation in `menus.py`, short-lived DB sessions for SSE streams, `SELECT ... FOR UPDATE` on promo redemptions, and async cleanup of deleted file variants.

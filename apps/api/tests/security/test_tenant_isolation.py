@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -16,6 +17,14 @@ from menu_it.database.models.organization_membership import (
 )
 from menu_it.database.models.restaurant import Restaurant, RestaurantStatus
 from menu_it.database.models.user import User, UserStatus
+
+
+@pytest.fixture(autouse=True)
+def _enable_test_header_auth(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "menu_it.auth.dependencies.get_settings",
+        lambda: SimpleNamespace(app_env="test"),
+    )
 
 
 @pytest.mark.asyncio

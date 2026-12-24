@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from menu_it.api.dependencies.tenant import TenantContext, get_tenant_context_from_request
 from menu_it.authorization.permissions import Permission
 from menu_it.authorization.policies import ORGANIZATION_ROLE_PERMISSIONS
+from menu_it.database.models.restaurant import Restaurant
 from menu_it.database.models.restaurant_configuration import RestaurantBranding
 from menu_it.database.models.restaurant_profile import RestaurantProfileRecord
 from menu_it.database.session import get_db_session
@@ -53,6 +54,19 @@ async def _get_or_create_branding(
     organization_id: UUID,
     restaurant_id: UUID,
 ) -> RestaurantBranding:
+    rest = (
+        await session.execute(
+            select(Restaurant.id).where(
+                Restaurant.id == restaurant_id,
+                Restaurant.organization_id == organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if rest is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Restaurant not found in this organization.",
+        )
     res = await session.execute(
         select(RestaurantBranding).where(
             RestaurantBranding.organization_id == organization_id,

@@ -95,6 +95,7 @@ export function ProductEditorCard({
   );
 
   const [saving, setSaving] = useState(false);
+  const [removingGroupId, setRemovingGroupId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -116,9 +117,9 @@ export function ProductEditorCard({
   }, [product]);
 
   useEffect(() => {
+    setVariantGroups([]);
+    setAddonGroups([]);
     if (!product) {
-      setVariantGroups([]);
-      setAddonGroups([]);
       return;
     }
     let active = true;
@@ -131,8 +132,13 @@ export function ProductEditorCard({
         setVariantGroups(vgRes.data ?? []);
         setAddonGroups(agRes.data ?? []);
       })
-      .catch(() => {
-        // Non-blocking option load failure
+      .catch((err) => {
+        if (!active) return;
+        setError(
+          err instanceof Error
+            ? `Unable to load variant/add-on groups: ${err.message}`
+            : 'Unable to load variant/add-on groups.',
+        );
       });
     return () => {
       active = false;
@@ -515,7 +521,13 @@ export function ProductEditorCard({
                     onChange={(e) => setNewVariantGroupName(e.target.value)}
                     placeholder="Portion Size"
                   />
-                  <Button type="button" size="sm" variant="outline" onClick={handleAddVariantGroup}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!newVariantGroupName.trim()}
+                    onClick={handleAddVariantGroup}
+                  >
                     Add Variant
                   </Button>
                 </div>
@@ -526,7 +538,13 @@ export function ProductEditorCard({
                     onChange={(e) => setNewAddonGroupName(e.target.value)}
                     placeholder="Extra Toppings"
                   />
-                  <Button type="button" size="sm" variant="outline" onClick={handleAddAddonGroup}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!newAddonGroupName.trim()}
+                    onClick={handleAddAddonGroup}
+                  >
                     Add Group
                   </Button>
                 </div>
@@ -566,13 +584,24 @@ export function ProductEditorCard({
                       type="button"
                       size="sm"
                       variant="outline"
+                      loading={removingGroupId === grp.id}
                       onClick={async () => {
-                        if (grp.kind === 'variant') {
-                          await menuApi.deleteVariantGroup(token, organizationId, grp.id);
-                        } else {
-                          await menuApi.deleteAddonGroup(token, organizationId, grp.id);
+                        setError(null);
+                        setRemovingGroupId(grp.id);
+                        try {
+                          if (grp.kind === 'variant') {
+                            await menuApi.deleteVariantGroup(token, organizationId, grp.id);
+                          } else {
+                            await menuApi.deleteAddonGroup(token, organizationId, grp.id);
+                          }
+                          await reloadOptionGroups(product.id);
+                        } catch (err) {
+                          setError(
+                            err instanceof Error ? err.message : 'Unable to remove option group.',
+                          );
+                        } finally {
+                          setRemovingGroupId(null);
                         }
-                        await reloadOptionGroups(product.id);
                       }}
                     >
                       Remove Group

@@ -39,19 +39,37 @@ export default function OrganizationProfilePage(props: {
   const [city, setCity] = useState('');
   const [countryCode, setCountryCode] = useState('IN');
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (status === 'loading') return;
     if (!accessToken) {
+      setLoaded(false);
+      setProfile(null);
       setLoading(false);
       return;
     }
 
+    let cancelled = false;
+    setLoading(true);
+    setLoaded(false);
+    setError(null);
+    setProfile(null);
+    setLegalName('');
+    setBusinessType('');
+    setRegistrationNumber('');
+    setTaxIdentifier('');
+    setContactEmail('');
+    setContactPhone('');
+    setCity('');
+    setCountryCode('IN');
+
     businessContextService
       .getOrgProfile(accessToken, params.organizationId)
       .then((res) => {
+        if (cancelled) return;
         const p = res.data;
         if (!p) return;
         setProfile(p);
@@ -63,14 +81,22 @@ export default function OrganizationProfilePage(props: {
         setContactPhone(p.contact_phone ?? '');
         setCity(p.city ?? '');
         setCountryCode(p.country_code);
+        setLoaded(true);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load profile.'))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Unable to load profile.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [status, accessToken, params.organizationId]);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    if (!accessToken || saving) return;
+    if (!accessToken || !loaded || saving) return;
     setSaving(true);
     setError(null);
     try {
@@ -117,11 +143,17 @@ export default function OrganizationProfilePage(props: {
       {loading && <LoadingState message="Loading organization profile..." />}
       {!loading && !accessToken && (
         <Alert variant="info" title="Sign in required">
-          Please <Link href="/login">sign in</Link> to manage your organization legal profile.
+          Please{' '}
+          <Link
+            href={`/login?next=${encodeURIComponent(`/dashboard/organizations/${params.organizationId}/profile`)}`}
+          >
+            sign in
+          </Link>{' '}
+          to manage your organization legal profile.
         </Alert>
       )}
       {error && <Alert variant="destructive">{error}</Alert>}
-      {!loading && accessToken && (
+      {!loading && accessToken && loaded && (
         <Card>
           <CardHeader>
             <CardTitle>Legal &amp; Business Details</CardTitle>

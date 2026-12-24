@@ -73,6 +73,12 @@ export default function LiveOperationsPage() {
   }, [accessToken, activeOrganization, branchId]);
 
   useEffect(() => {
+    setSnapshot(null);
+    setSelectedTableId(null);
+    setFloorFilter('ALL');
+  }, [branchId]);
+
+  useEffect(() => {
     void loadSnapshot();
     const timer = setInterval(() => void loadSnapshot(), 15000);
     return () => clearInterval(timer);
@@ -182,6 +188,12 @@ export default function LiveOperationsPage() {
           </div>
         </div>
 
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login?next=/operations">sign in</Link> to manage live floor
+            operations.
+          </Alert>
+        )}
         {error && <Alert variant="destructive">{error}</Alert>}
 
         {snapshot && (

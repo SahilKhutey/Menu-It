@@ -16,6 +16,7 @@ import {
   EmptyState,
   Grid,
   Input,
+  Spinner,
   Stack,
   Textarea,
 } from '@menu-it/ui';
@@ -63,10 +64,12 @@ export default function MenuDetailEditorPage() {
   const [rollbackVersion, setRollbackVersion] = useState<MenuVersionDTO | null>(null);
   const [previewSnapshot, setPreviewSnapshot] = useState<Record<string, unknown> | null>(null);
   const [csvText, setCsvText] = useState('');
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadOverview = useCallback(async () => {
     if (!accessToken || !activeOrganization) return;
+    setLoading(true);
     setError(null);
     try {
       const [menuRes, catRes, verRes] = await Promise.all([
@@ -84,6 +87,8 @@ export default function MenuDetailEditorPage() {
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load menu details.');
+    } finally {
+      setLoading(false);
     }
   }, [accessToken, activeOrganization, menuId]);
 
@@ -248,6 +253,7 @@ export default function MenuDetailEditorPage() {
         if (selectedCategoryId) await loadProducts(selectedCategoryId);
       }
     } catch (err) {
+      setDeleteTarget(null);
       setError(err instanceof Error ? err.message : 'Unable to delete item.');
     }
   };
@@ -280,6 +286,7 @@ export default function MenuDetailEditorPage() {
       await loadOverview();
       if (selectedCategoryId) await loadProducts(selectedCategoryId);
     } catch (err) {
+      setRollbackVersion(null);
       setError(err instanceof Error ? err.message : 'Unable to rollback menu version.');
     }
   };
@@ -344,6 +351,14 @@ export default function MenuDetailEditorPage() {
             Back to Menus
           </Link>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <Button
+              variant="outline"
+              loading={loading}
+              disabled={!accessToken || !activeOrganization}
+              onClick={() => void loadOverview()}
+            >
+              Refresh
+            </Button>
             <Button variant="outline" onClick={handleOpenPreview}>
               Preview Draft
             </Button>
@@ -354,6 +369,19 @@ export default function MenuDetailEditorPage() {
           </div>
         </div>
 
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href={`/login?next=/menus/${menuId}`}>sign in</Link> to edit this menu.
+          </Alert>
+        )}
+        {loading && !menu && (
+          <Card>
+            <CardContent style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 20 }}>
+              <Spinner />
+              <span>Loading menu details...</span>
+            </CardContent>
+          </Card>
+        )}
         {error && <Alert variant="destructive">{error}</Alert>}
 
         <Grid minColumnWidth="24rem" gap="lg">

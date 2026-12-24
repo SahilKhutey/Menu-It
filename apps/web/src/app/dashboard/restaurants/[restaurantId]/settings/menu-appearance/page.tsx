@@ -1,6 +1,7 @@
 'use client';
 
 import { useParams } from 'next/navigation';
+import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   Alert,
@@ -63,8 +64,13 @@ export default function MenuAppearanceSettingsPage() {
     if (auth && !auth.accessToken) return;
     if (orgCtx && !orgCtx.activeOrganization) return;
 
+    setError(null);
+    let appearanceFailed = false;
     Promise.all([
-      restaurantConfigApi.getMenuAppearance(params.restaurantId, reqCtx).catch(() => null),
+      restaurantConfigApi.getMenuAppearance(params.restaurantId, reqCtx).catch(() => {
+        appearanceFailed = true;
+        return null;
+      }),
       loadStudioPreviewData(
         params.restaurantId,
         auth?.accessToken ?? undefined,
@@ -73,6 +79,11 @@ export default function MenuAppearanceSettingsPage() {
     ])
       .then(([appRes, studio]) => {
         if (appRes?.data) setConfig(appRes.data);
+        if (appearanceFailed) {
+          setError(
+            'Unable to load saved menu appearance settings. Refresh before saving to avoid overwriting them.',
+          );
+        }
         setRestaurantName(studio.restaurantName);
         if (studio.description) setDescription(studio.description);
         if (studio.branding) {
@@ -134,6 +145,17 @@ export default function MenuAppearanceSettingsPage() {
       ]}
     >
       <Stack gap="lg">
+        {auth && auth.status === 'unauthenticated' && !auth.accessToken && (
+          <Alert variant="info">
+            Please{' '}
+            <Link
+              href={`/login?next=/dashboard/restaurants/${params.restaurantId}/settings/menu-appearance`}
+            >
+              sign in
+            </Link>{' '}
+            to customize menu appearance.
+          </Alert>
+        )}
         {error && <Alert variant="destructive">{error}</Alert>}
         {snapshotStatus && <Alert variant="info">{snapshotStatus}</Alert>}
 

@@ -78,6 +78,7 @@ export default function RestaurantOrdersBoardPage() {
 
   useEffect(() => {
     seenSubmittedRef.current = null;
+    setOrders([]);
   }, [branchId]);
 
   useEffect(() => {
@@ -189,6 +190,11 @@ export default function RestaurantOrdersBoardPage() {
       description="Accept incoming dine-in, takeaway, and delivery orders and track kitchen fulfilment."
     >
       <Stack gap="lg">
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login?next=/orders">sign in</Link> to manage live orders.
+          </Alert>
+        )}
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           {availableBranches.length > 0 && (
             <div style={{ minWidth: 240 }}>

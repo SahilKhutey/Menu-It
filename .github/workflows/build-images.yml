@@ -87,6 +87,7 @@ jobs:
           push: true
           build-args: |
             NEXT_PUBLIC_API_BASE_URL=${{ vars.PROD_API_BASE_URL }}
+            NEXT_PUBLIC_SITE_URL=${{ vars.PROD_WEB_BASE_URL }}
           tags: |
             ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-web:${{ steps.vars.outputs.sha_full }}
             ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-web:${{ steps.vars.outputs.sha_short }}

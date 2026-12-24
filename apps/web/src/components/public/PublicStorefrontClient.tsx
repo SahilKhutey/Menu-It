@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveBorderRadiusCss } from '@menu-it/theme-engine';
 import {
   Alert,
@@ -309,24 +309,40 @@ export function PublicStorefrontClient({
       // Ignore quota errors
     }
   }, [cart, guestToken, cartStorageKey]);
+  const effectiveServices = useMemo(
+    () =>
+      storefront.active_branch?.service_override_enabled &&
+      storefront.active_branch.enabled_services
+        ? storefront.active_branch.enabled_services
+        : (storefront.enabled_services ?? []),
+    [storefront.active_branch, storefront.enabled_services],
+  );
   const availableOrderTypes = useMemo(() => {
-    const enabled = new Set((storefront.enabled_services ?? []).map((s) => s.toUpperCase()));
+    const enabled = new Set(effectiveServices.map((s) => s.toUpperCase()));
     const modes: Array<'DINE_IN' | 'TAKEAWAY' | 'DELIVERY'> = [];
     const canDineIn = Boolean(tableId && diningSessionId);
     if (canDineIn && (enabled.size === 0 || enabled.has('DINE_IN'))) {
       modes.push('DINE_IN');
     }
-    if (enabled.size === 0 || enabled.has('TAKEAWAY') || !canDineIn) {
+    if (enabled.size === 0 || enabled.has('TAKEAWAY')) {
       modes.push('TAKEAWAY');
     }
     if (enabled.has('DELIVERY')) {
       modes.push('DELIVERY');
     }
+    if (modes.length === 0 && enabled.size > 0 && enabled.has('DINE_IN') && !canDineIn) {
+      return [];
+    }
     return modes;
-  }, [storefront.enabled_services, tableId, diningSessionId]);
+  }, [effectiveServices, tableId, diningSessionId]);
   const [orderType, setOrderType] = useState<'DINE_IN' | 'TAKEAWAY' | 'DELIVERY'>(() =>
-    tableId && diningSessionId ? 'DINE_IN' : 'TAKEAWAY',
+    tableId && diningSessionId ? 'DINE_IN' : (availableOrderTypes[0] ?? 'TAKEAWAY'),
   );
+  useEffect(() => {
+    if (availableOrderTypes.length > 0 && !availableOrderTypes.includes(orderType)) {
+      setOrderType(availableOrderTypes[0]);
+    }
+  }, [availableOrderTypes, orderType]);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [orderNotes, setOrderNotes] = useState(() =>
@@ -337,8 +353,55 @@ export function PublicStorefrontClient({
   const [deliveryPostalCode, setDeliveryPostalCode] = useState('');
   const [addBusy, setAddBusy] = useState(false);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [cartMessage, setCartMessage] = useState<string | null>(null);
+  const [busyCartItemIds, setBusyCartItemIds] = useState<Record<string, boolean>>({});
   const [cartAnnouncement, setCartAnnouncement] = useState('');
+  const [qrErrorBanner, setQrErrorBanner] = useState<string | null>(null);
+  const checkoutIdemKeyRef = useRef<{ cartKey: string; key: string } | null>(null);
+  const searchAnalyticsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPromoSubtotalRef = useRef<number | null>(null);
+  const lastPromoOrderTypeRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const code = new URLSearchParams(window.location.search).get('qrError');
+    if (code === 'invalid_table') {
+      setQrErrorBanner(
+        'This table QR code is invalid or expired. You can still browse the menu below.',
+      );
+    } else if (code === 'invalid') {
+      setQrErrorBanner('This QR code is inactive or invalid. Showing the restaurant menu instead.');
+    } else if (code === 'unavailable') {
+      setQrErrorBanner(
+        'We could not verify the QR code right now. Please check with staff before placing a dine-in order.',
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (searchAnalyticsTimerRef.current) clearTimeout(searchAnalyticsTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!appliedPromo) {
+      lastPromoSubtotalRef.current = cart?.totals.subtotal_minor ?? null;
+      lastPromoOrderTypeRef.current = orderType;
+      return;
+    }
+    const curSubtotal = cart?.totals.subtotal_minor ?? null;
+    if (
+      (lastPromoSubtotalRef.current !== null && lastPromoSubtotalRef.current !== curSubtotal) ||
+      (lastPromoOrderTypeRef.current !== null && lastPromoOrderTypeRef.current !== orderType)
+    ) {
+      setAppliedPromo(null);
+      setPromoError('Cart or order type changed. Please re-apply your promo code.');
+    }
+    lastPromoSubtotalRef.current = curSubtotal;
+    lastPromoOrderTypeRef.current = orderType;
+  }, [appliedPromo, cart?.totals.subtotal_minor, orderType]);
 
   const modalPricing = useMemo(() => {
     if (!selectedProduct) return { unitMinor: 0, totalMinor: 0 };
@@ -387,6 +450,7 @@ export function PublicStorefrontClient({
     setSelectedAddons({});
     setItemQuantity(1);
     setItemNotes('');
+    setModalError(null);
     setSelectedProduct(product);
     sendAnalyticsEvent(storefront.public_slug, 'item_view', {
       label_key: product.name,
@@ -444,10 +508,6 @@ export function PublicStorefrontClient({
     storefront.display_name ||
     storefront.public_name ||
     storefront.public_slug;
-  const effectiveServices =
-    storefront.active_branch?.service_override_enabled && storefront.active_branch.enabled_services
-      ? storefront.active_branch.enabled_services
-      : (storefront.enabled_services ?? []);
   const effectiveWeeklyHours =
     storefront.active_branch?.schedule_override_enabled && storefront.active_branch.weekly_hours
       ? storefront.active_branch.weekly_hours
@@ -465,19 +525,54 @@ export function PublicStorefrontClient({
     'Saturday',
     'Sunday',
   ];
-  const todayPythonDow = String((new Date().getDay() + 6) % 7);
-  const todayIntervals = effectiveWeeklyHours?.[todayPythonDow] ?? [];
+  const [storefrontNow, setStorefrontNow] = useState<{ dow: number; minutes: number } | null>(null);
+  useEffect(() => {
+    const tz = storefront.timezone || 'UTC';
+    const compute = () => {
+      try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: tz,
+          weekday: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }).formatToParts(new Date());
+        const wk = parts.find((p) => p.type === 'weekday')?.value || 'Mon';
+        const wkMap: Record<string, number> = {
+          Mon: 0,
+          Tue: 1,
+          Wed: 2,
+          Thu: 3,
+          Fri: 4,
+          Sat: 5,
+          Sun: 6,
+        };
+        const hr = Number(parts.find((p) => p.type === 'hour')?.value || '0') % 24;
+        const mn = Number(parts.find((p) => p.type === 'minute')?.value || '0');
+        setStorefrontNow({ dow: wkMap[wk] ?? 0, minutes: hr * 60 + mn });
+      } catch {
+        const d = new Date();
+        setStorefrontNow({
+          dow: (d.getDay() + 6) % 7,
+          minutes: d.getHours() * 60 + d.getMinutes(),
+        });
+      }
+    };
+    compute();
+  }, [storefront.timezone]);
+  const todayPythonDow = storefrontNow ? String(storefrontNow.dow) : '';
+  const todayIntervals = todayPythonDow ? (effectiveWeeklyHours?.[todayPythonDow] ?? []) : [];
   const isOpenNow = useMemo(() => {
-    if (!effectiveWeeklyHours || Object.keys(effectiveWeeklyHours).length === 0) return null;
+    if (!storefrontNow || !effectiveWeeklyHours || Object.keys(effectiveWeeklyHours).length === 0)
+      return null;
     const toMinutes = (hhmm: string): number | null => {
       const m = /^(\d{1,2}):(\d{2})/.exec(hhmm.trim());
       if (!m) return null;
       return Number(m[1]) * 60 + Number(m[2]);
     };
-    const now = new Date();
-    const currentDow = (now.getDay() + 6) % 7;
+    const currentDow = storefrontNow.dow;
     const prevDow = (currentDow + 6) % 7;
-    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+    const currentMinutes = storefrontNow.minutes;
 
     for (const iv of effectiveWeeklyHours[String(currentDow)] ?? []) {
       const start = toMinutes(iv.opens_at);
@@ -498,7 +593,7 @@ export function PublicStorefrontClient({
       }
     }
     return false;
-  }, [effectiveWeeklyHours]);
+  }, [effectiveWeeklyHours, storefrontNow]);
 
   useEffect(() => {
     sendAnalyticsEvent(storefront.public_slug, 'menu_view', {
@@ -612,11 +707,13 @@ export function PublicStorefrontClient({
     templateId === 'featured' ||
     templateId === 'category_tabs';
 
+  const activeTabId =
+    selectedCategoryTabId && filteredCategories.some((c) => c.id === selectedCategoryTabId)
+      ? selectedCategoryTabId
+      : (filteredCategories[0]?.id ?? null);
   const displayedCategories =
-    categoryNavigation === 'tabs' && filteredCategories.length > 0
-      ? filteredCategories.filter(
-          (cat) => cat.id === (selectedCategoryTabId ?? filteredCategories[0].id),
-        )
+    categoryNavigation === 'tabs' && filteredCategories.length > 0 && activeTabId
+      ? filteredCategories.filter((cat) => cat.id === activeTabId)
       : filteredCategories;
 
   return (
@@ -638,6 +735,11 @@ export function PublicStorefrontClient({
       }
     >
       <Container size="lg" style={{ padding: '28px 20px 64px' }}>
+        {qrErrorBanner && (
+          <div style={{ marginBottom: 16 }}>
+            <Alert variant="destructive">{qrErrorBanner}</Alert>
+          </div>
+        )}
         {/* Hero / Header */}
         <header
           style={{
@@ -657,6 +759,9 @@ export function PublicStorefrontClient({
               <img
                 src={coverImageUrl}
                 alt={`${restaurantTitle} cover`}
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
                 style={{ width: '100%', height: 180, objectFit: 'cover', display: 'block' }}
               />
             </div>
@@ -677,6 +782,9 @@ export function PublicStorefrontClient({
                   <img
                     src={logoUrl}
                     alt={`${restaurantTitle} logo`}
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
                     style={{
                       width: 56,
                       height: 56,
@@ -816,6 +924,9 @@ export function PublicStorefrontClient({
                     const url = new URL(window.location.href);
                     if (next) url.searchParams.set('branch', next);
                     else url.searchParams.delete('branch');
+                    url.searchParams.delete('table');
+                    url.searchParams.delete('tableId');
+                    url.searchParams.delete('session');
                     window.location.href = url.toString();
                   }}
                   style={{
@@ -847,7 +958,10 @@ export function PublicStorefrontClient({
                   <button
                     key={menu.version_id}
                     type="button"
-                    onClick={() => setSelectedMenuIdx(idx)}
+                    onClick={() => {
+                      setSelectedMenuIdx(idx);
+                      setSelectedCategoryTabId(null);
+                    }}
                     style={{
                       padding: '8px 16px',
                       borderRadius: 999,
@@ -879,10 +993,16 @@ export function PublicStorefrontClient({
                 onChange={(e) => {
                   const val = e.target.value;
                   setSearchQuery(val);
-                  if (val.trim().length >= 3) {
-                    sendAnalyticsEvent(storefront.public_slug, 'search_query', {
-                      label_key: val.trim().slice(0, 40),
-                    });
+                  if (searchAnalyticsTimerRef.current) {
+                    clearTimeout(searchAnalyticsTimerRef.current);
+                  }
+                  const trimmed = val.trim();
+                  if (trimmed.length >= 3) {
+                    searchAnalyticsTimerRef.current = setTimeout(() => {
+                      sendAnalyticsEvent(storefront.public_slug, 'search_query', {
+                        label_key: trimmed.slice(0, 40),
+                      });
+                    }, 500);
                   }
                 }}
                 placeholder="Search dishes, ingredients, or dietary tags..."
@@ -1048,6 +1168,9 @@ export function PublicStorefrontClient({
                           <img
                             src={cardImgUrl}
                             alt={product.alt_text || product.name}
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                            }}
                             style={{
                               width: '100%',
                               aspectRatio: imageAspectRatio,
@@ -1298,6 +1421,9 @@ export function PublicStorefrontClient({
                         selectedProduct.image_url || selectedProduct.thumbnail_url,
                       )!}
                       alt={selectedProduct.alt_text || selectedProduct.name}
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
                       style={{
                         width: '100%',
                         maxHeight: 220,
@@ -1306,13 +1432,16 @@ export function PublicStorefrontClient({
                       }}
                     />
                   )}
-                <div style={{ fontSize: 18, fontWeight: 700 }}>
-                  {formatMoney(
-                    selectedProduct.base_price_minor,
-                    selectedProduct.currency_code || currencyFallback,
-                    locale,
-                  )}
-                </div>
+                {showPrices && (
+                  <div style={{ fontSize: 18, fontWeight: 700 }}>
+                    {formatMoney(
+                      selectedProduct.base_price_minor,
+                      selectedProduct.currency_code || currencyFallback,
+                      locale,
+                    )}
+                  </div>
+                )}
+                {!selectedProduct.available && <Badge variant="destructive">Sold Out</Badge>}
                 {(selectedProduct.description || selectedProduct.short_description) && (
                   <p style={{ color: 'var(--muted-foreground)', margin: 0 }}>
                     {selectedProduct.description || selectedProduct.short_description}
@@ -1387,24 +1516,26 @@ export function PublicStorefrontClient({
                               />
                               <span>{opt.name}</span>
                             </span>
-                            <span>
-                              {opt.explicit_price_minor != null ? (
-                                formatMoney(
-                                  opt.explicit_price_minor,
-                                  selectedProduct.currency_code || currencyFallback,
-                                  locale,
-                                )
-                              ) : (
-                                <>
-                                  {opt.price_adjustment_minor >= 0 ? '+' : ''}
-                                  {formatMoney(
-                                    opt.price_adjustment_minor,
+                            {showPrices && (
+                              <span>
+                                {opt.explicit_price_minor != null ? (
+                                  formatMoney(
+                                    opt.explicit_price_minor,
                                     selectedProduct.currency_code || currencyFallback,
                                     locale,
-                                  )}
-                                </>
-                              )}
-                            </span>
+                                  )
+                                ) : (
+                                  <>
+                                    {opt.price_adjustment_minor >= 0 ? '+' : ''}
+                                    {formatMoney(
+                                      opt.price_adjustment_minor,
+                                      selectedProduct.currency_code || currencyFallback,
+                                      locale,
+                                    )}
+                                  </>
+                                )}
+                              </span>
+                            )}
                           </label>
                         );
                       })}
@@ -1467,14 +1598,16 @@ export function PublicStorefrontClient({
                               />
                               <span>{opt.name}</span>
                             </span>
-                            <span>
-                              +
-                              {formatMoney(
-                                opt.price_minor,
-                                selectedProduct.currency_code || currencyFallback,
-                                locale,
-                              )}
-                            </span>
+                            {showPrices && (
+                              <span>
+                                +
+                                {formatMoney(
+                                  opt.price_minor,
+                                  selectedProduct.currency_code || currencyFallback,
+                                  locale,
+                                )}
+                              </span>
+                            )}
                           </label>
                         );
                       })}
@@ -1554,14 +1687,16 @@ export function PublicStorefrontClient({
                           +
                         </button>
                       </div>
-                      <div style={{ fontWeight: 700, fontSize: 15 }}>
-                        Total:{' '}
-                        {formatMoney(
-                          modalPricing.totalMinor,
-                          selectedProduct.currency_code || currencyFallback,
-                          locale,
-                        )}
-                      </div>
+                      {showPrices && (
+                        <div style={{ fontWeight: 700, fontSize: 15 }}>
+                          Total:{' '}
+                          {formatMoney(
+                            modalPricing.totalMinor,
+                            selectedProduct.currency_code || currencyFallback,
+                            locale,
+                          )}
+                        </div>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -1572,7 +1707,7 @@ export function PublicStorefrontClient({
                           const chosenCount = (selectedVariants[vg.id] ?? []).length;
                           const minRequired = vg.min_selections ?? (vg.is_required ? 1 : 0);
                           if (chosenCount < minRequired) {
-                            setCartMessage(
+                            setModalError(
                               `Please select at least ${minRequired} option for ${vg.name}.`,
                             );
                             return;
@@ -1583,7 +1718,7 @@ export function PublicStorefrontClient({
                           const minRequired =
                             ag.min_selections ?? ag.min_select ?? (ag.is_required ? 1 : 0);
                           if (chosenCount < minRequired) {
-                            setCartMessage(
+                            setModalError(
                               `Please select at least ${minRequired} option for ${ag.name}.`,
                             );
                             return;
@@ -1595,7 +1730,7 @@ export function PublicStorefrontClient({
                           .map((addonId) => ({ addon_id: addonId, quantity: 1 }));
                         const trimmedNotes = itemNotes.trim();
                         setAddBusy(true);
-                        setCartMessage(null);
+                        setModalError(null);
                         try {
                           let cid = cart?.id;
                           let tok = guestToken;
@@ -1623,7 +1758,7 @@ export function PublicStorefrontClient({
                           setSelectedProduct(null);
                           setCartOpen(true);
                         } catch (err) {
-                          setCartMessage(
+                          setModalError(
                             err instanceof Error ? err.message : 'Unable to add item to cart.',
                           );
                         } finally {
@@ -1644,7 +1779,15 @@ export function PublicStorefrontClient({
                     </button>
                   </div>
                 )}
-                {cartMessage && <Alert variant="destructive">{cartMessage}</Alert>}
+                {!activeBranchId && (
+                  <Alert variant="info">
+                    Online ordering requires an active restaurant location.
+                  </Alert>
+                )}
+                {activeBranchId && !selectedProduct.available && (
+                  <Alert variant="info">This item is currently sold out.</Alert>
+                )}
+                {modalError && <Alert variant="destructive">{modalError}</Alert>}
               </CardContent>
             </Card>
           </div>
@@ -1725,544 +1868,629 @@ export function PublicStorefrontClient({
                 </div>
               </CardHeader>
               <CardContent style={{ display: 'grid', gap: 12 }}>
-                {cart.items.map((item) => (
-                  <div
-                    key={item.id}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      paddingBottom: 8,
-                      borderBottom: '1px solid var(--border)',
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 600 }}>
-                        {item.quantity} × {item.product_name}
-                      </div>
-                      {item.special_instructions && (
-                        <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
-                          Note: {item.special_instructions}
+                {cart.items.length === 0 ? (
+                  <p style={{ margin: 0, color: 'var(--muted-foreground)' }}>
+                    Your cart is empty. Browse the menu to add items.
+                  </p>
+                ) : (
+                  <>
+                    {cart.items.map((item) => (
+                      <div
+                        key={item.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          paddingBottom: 8,
+                          borderBottom: '1px solid var(--border)',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 600 }}>
+                            {item.quantity} × {item.product_name}
+                          </div>
+                          {item.special_instructions && (
+                            <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                              Note: {item.special_instructions}
+                            </div>
+                          )}
+                          <div style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>
+                            {formatMoney(item.line_total_minor, cart.currency_code, locale)}
+                          </div>
                         </div>
-                      )}
-                      <div style={{ fontSize: 13, color: 'var(--muted-foreground)' }}>
-                        {formatMoney(item.line_total_minor, cart.currency_code, locale)}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <button
+                            type="button"
+                            aria-label={`Decrease quantity of ${item.product_name}`}
+                            disabled={item.quantity <= 1 || Boolean(busyCartItemIds[item.id])}
+                            onClick={async () => {
+                              setCartMessage(null);
+                              setBusyCartItemIds((prev) => ({ ...prev, [item.id]: true }));
+                              try {
+                                const nextQty = item.quantity - 1;
+                                const updated = await orderingApi.updateCartItem(
+                                  cart.id,
+                                  item.id,
+                                  guestToken,
+                                  nextQty,
+                                );
+                                setCart(updated.data);
+                                setCartAnnouncement(
+                                  formatCartAnnouncement('updated', item.product_name, nextQty),
+                                );
+                              } catch (err) {
+                                setCartMessage(
+                                  err instanceof Error ? err.message : 'Unable to update quantity.',
+                                );
+                              } finally {
+                                setBusyCartItemIds((prev) => ({ ...prev, [item.id]: false }));
+                              }
+                            }}
+                            style={{
+                              minWidth: 32,
+                              minHeight: 32,
+                              border: '1px solid var(--border)',
+                              borderRadius: 6,
+                              background: 'transparent',
+                              cursor:
+                                item.quantity <= 1 || busyCartItemIds[item.id]
+                                  ? 'not-allowed'
+                                  : 'pointer',
+                            }}
+                          >
+                            −
+                          </button>
+                          <output
+                            aria-label={`Quantity of ${item.product_name}`}
+                            style={{ minWidth: 20, textAlign: 'center', fontWeight: 600 }}
+                          >
+                            {item.quantity}
+                          </output>
+                          <button
+                            type="button"
+                            aria-label={`Increase quantity of ${item.product_name}`}
+                            disabled={item.quantity >= 50 || Boolean(busyCartItemIds[item.id])}
+                            onClick={async () => {
+                              setCartMessage(null);
+                              setBusyCartItemIds((prev) => ({ ...prev, [item.id]: true }));
+                              try {
+                                const nextQty = item.quantity + 1;
+                                const updated = await orderingApi.updateCartItem(
+                                  cart.id,
+                                  item.id,
+                                  guestToken,
+                                  nextQty,
+                                );
+                                setCart(updated.data);
+                                setCartAnnouncement(
+                                  formatCartAnnouncement('updated', item.product_name, nextQty),
+                                );
+                              } catch (err) {
+                                setCartMessage(
+                                  err instanceof Error ? err.message : 'Unable to update quantity.',
+                                );
+                              } finally {
+                                setBusyCartItemIds((prev) => ({ ...prev, [item.id]: false }));
+                              }
+                            }}
+                            style={{
+                              minWidth: 32,
+                              minHeight: 32,
+                              border: '1px solid var(--border)',
+                              borderRadius: 6,
+                              background: 'transparent',
+                              cursor:
+                                item.quantity >= 50 || busyCartItemIds[item.id]
+                                  ? 'not-allowed'
+                                  : 'pointer',
+                            }}
+                          >
+                            +
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${item.product_name} from cart`}
+                            disabled={Boolean(busyCartItemIds[item.id])}
+                            onClick={async () => {
+                              setCartMessage(null);
+                              setBusyCartItemIds((prev) => ({ ...prev, [item.id]: true }));
+                              try {
+                                const updated = await orderingApi.removeCartItem(
+                                  cart.id,
+                                  item.id,
+                                  guestToken,
+                                );
+                                setCart(updated.data);
+                                setCartAnnouncement(
+                                  formatCartAnnouncement('removed', item.product_name),
+                                );
+                              } catch (err) {
+                                setCartMessage(
+                                  err instanceof Error ? err.message : 'Unable to remove item.',
+                                );
+                              } finally {
+                                setBusyCartItemIds((prev) => ({ ...prev, [item.id]: false }));
+                              }
+                            }}
+                            style={{
+                              border: '1px solid var(--border)',
+                              borderRadius: 6,
+                              padding: '4px 8px',
+                              background: 'transparent',
+                              cursor: 'pointer',
+                              fontSize: 12,
+                            }}
+                          >
+                            Remove
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <button
-                        type="button"
-                        aria-label={`Decrease quantity of ${item.product_name}`}
-                        disabled={item.quantity <= 1}
-                        onClick={async () => {
-                          setCartMessage(null);
-                          try {
-                            const nextQty = item.quantity - 1;
-                            const updated = await orderingApi.updateCartItem(
-                              cart.id,
-                              item.id,
-                              guestToken,
-                              nextQty,
-                            );
-                            setCart(updated.data);
-                            setCartAnnouncement(
-                              formatCartAnnouncement('updated', item.product_name, nextQty),
-                            );
-                          } catch (err) {
-                            setCartMessage(
-                              err instanceof Error ? err.message : 'Unable to update quantity.',
-                            );
-                          }
-                        }}
-                        style={{
-                          minWidth: 32,
-                          minHeight: 32,
-                          border: '1px solid var(--border)',
-                          borderRadius: 6,
-                          background: 'transparent',
-                          cursor: item.quantity <= 1 ? 'not-allowed' : 'pointer',
-                        }}
-                      >
-                        −
-                      </button>
-                      <output
-                        aria-label={`Quantity of ${item.product_name}`}
-                        style={{ minWidth: 20, textAlign: 'center', fontWeight: 600 }}
-                      >
-                        {item.quantity}
-                      </output>
-                      <button
-                        type="button"
-                        aria-label={`Increase quantity of ${item.product_name}`}
-                        onClick={async () => {
-                          setCartMessage(null);
-                          try {
-                            const nextQty = item.quantity + 1;
-                            const updated = await orderingApi.updateCartItem(
-                              cart.id,
-                              item.id,
-                              guestToken,
-                              nextQty,
-                            );
-                            setCart(updated.data);
-                            setCartAnnouncement(
-                              formatCartAnnouncement('updated', item.product_name, nextQty),
-                            );
-                          } catch (err) {
-                            setCartMessage(
-                              err instanceof Error ? err.message : 'Unable to update quantity.',
-                            );
-                          }
-                        }}
-                        style={{
-                          minWidth: 32,
-                          minHeight: 32,
-                          border: '1px solid var(--border)',
-                          borderRadius: 6,
-                          background: 'transparent',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        +
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${item.product_name} from cart`}
-                        onClick={async () => {
-                          setCartMessage(null);
-                          try {
-                            const updated = await orderingApi.removeCartItem(
-                              cart.id,
-                              item.id,
-                              guestToken,
-                            );
-                            setCart(updated.data);
-                            setCartAnnouncement(
-                              formatCartAnnouncement('removed', item.product_name),
-                            );
-                          } catch (err) {
-                            setCartMessage(
-                              err instanceof Error ? err.message : 'Unable to remove item.',
-                            );
-                          }
-                        }}
-                        style={{
-                          border: '1px solid var(--border)',
-                          borderRadius: 6,
-                          padding: '4px 8px',
-                          background: 'transparent',
-                          cursor: 'pointer',
-                          fontSize: 12,
-                        }}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </div>
-                ))}
-                <div
-                  style={{
-                    display: 'grid',
-                    gap: 6,
-                    padding: 10,
-                    borderRadius: 8,
-                    border: '1px solid var(--border)',
-                  }}
-                >
-                  <label htmlFor="checkout-promo-code" style={{ fontSize: 13, fontWeight: 600 }}>
-                    Promo code (optional)
-                  </label>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <input
-                      id="checkout-promo-code"
-                      type="text"
-                      placeholder="WELCOME10"
-                      value={promoCodeInput}
-                      onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
+                    ))}
+                    <div
                       style={{
-                        flex: 1,
-                        padding: '8px 10px',
+                        display: 'grid',
+                        gap: 6,
+                        padding: 10,
                         borderRadius: 8,
                         border: '1px solid var(--border)',
-                      }}
-                    />
-                    <button
-                      type="button"
-                      disabled={promoBusy || !promoCodeInput.trim()}
-                      onClick={async () => {
-                        if (!promoCodeInput.trim()) return;
-                        setPromoBusy(true);
-                        setPromoError(null);
-                        try {
-                          const resp = await fetch(
-                            `${apiConfig.baseUrl}/public/restaurants/${encodeURIComponent(storefront.public_slug)}/promotions/validate`,
-                            {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({
-                                code: promoCodeInput.trim(),
-                                order_subtotal_minor: cart.totals.subtotal_minor,
-                                order_channel: orderType,
-                              }),
-                            },
-                          );
-                          const json = (await resp.json()) as {
-                            data?: { code: string; title: string; discount_minor: number };
-                            detail?: string;
-                            error?: { message?: string };
-                          };
-                          if (!resp.ok || !json.data) {
-                            setAppliedPromo(null);
-                            setPromoError(
-                              json.detail || json.error?.message || 'Invalid promo code.',
-                            );
-                          } else {
-                            setAppliedPromo({
-                              code: json.data.code,
-                              title: json.data.title,
-                              discount_minor: json.data.discount_minor,
-                            });
-                          }
-                        } catch {
-                          setPromoError('Unable to validate promo code.');
-                        } finally {
-                          setPromoBusy(false);
-                        }
-                      }}
-                      style={{
-                        padding: '8px 14px',
-                        borderRadius: 8,
-                        border: '1px solid var(--border)',
-                        background: 'transparent',
-                        cursor: 'pointer',
-                        fontWeight: 600,
                       }}
                     >
-                      {promoBusy ? '...' : 'Apply'}
-                    </button>
-                    {appliedPromo && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAppliedPromo(null);
-                          setPromoCodeInput('');
-                          setPromoError(null);
-                        }}
-                        style={{
-                          padding: '8px 10px',
-                          borderRadius: 8,
-                          border: '1px solid var(--border)',
-                          background: 'transparent',
-                          cursor: 'pointer',
-                        }}
+                      <label
+                        htmlFor="checkout-promo-code"
+                        style={{ fontSize: 13, fontWeight: 600 }}
                       >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                  {promoError && (
-                    <span style={{ fontSize: 12, color: '#dc2626' }}>{promoError}</span>
-                  )}
-                  {appliedPromo && (
-                    <span style={{ fontSize: 12, color: '#15803d', fontWeight: 600 }}>
-                      Applied {appliedPromo.code} (−
-                      {formatMoney(appliedPromo.discount_minor, cart.currency_code, locale)})
-                    </span>
-                  )}
-                </div>
-                <div style={{ fontWeight: 700, fontSize: 16 }}>
-                  {appliedPromo ? (
-                    <>
-                      <div
-                        style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted-foreground)' }}
-                      >
-                        Subtotal:{' '}
-                        {formatMoney(cart.totals.grand_total_minor, cart.currency_code, locale)} ·
-                        Discount: −
-                        {formatMoney(appliedPromo.discount_minor, cart.currency_code, locale)}
-                      </div>
-                      Total:{' '}
-                      {formatMoney(
-                        Math.max(0, cart.totals.grand_total_minor - appliedPromo.discount_minor),
-                        cart.currency_code,
-                        locale,
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      Total:{' '}
-                      {formatMoney(cart.totals.grand_total_minor, cart.currency_code, locale)}
-                    </>
-                  )}
-                </div>
-                {availableOrderTypes.length > 1 && (
-                  <fieldset
-                    style={{ border: 'none', padding: 0, margin: 0, display: 'grid', gap: 6 }}
-                  >
-                    <legend style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
-                      Order Type
-                    </legend>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      {availableOrderTypes.map((mode) => (
+                        Promo code (optional)
+                      </label>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <input
+                          id="checkout-promo-code"
+                          type="text"
+                          placeholder="WELCOME10"
+                          value={promoCodeInput}
+                          onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
+                          style={{
+                            flex: 1,
+                            padding: '8px 10px',
+                            borderRadius: 8,
+                            border: '1px solid var(--border)',
+                          }}
+                        />
                         <button
-                          key={mode}
                           type="button"
-                          aria-pressed={orderType === mode}
-                          onClick={() => {
-                            setCartMessage(null);
-                            setOrderType(mode);
+                          disabled={promoBusy || !promoCodeInput.trim()}
+                          onClick={async () => {
+                            if (!promoCodeInput.trim()) return;
+                            setPromoBusy(true);
+                            setPromoError(null);
+                            try {
+                              const resp = await fetch(
+                                `${apiConfig.baseUrl}/public/restaurants/${encodeURIComponent(storefront.public_slug)}/promotions/validate`,
+                                {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    code: promoCodeInput.trim(),
+                                    order_subtotal_minor: cart.totals.subtotal_minor,
+                                    order_channel: orderType,
+                                  }),
+                                },
+                              );
+                              const json = (await resp.json()) as {
+                                data?: { code: string; title: string; discount_minor: number };
+                                detail?: string;
+                                error?: { message?: string };
+                              };
+                              if (!resp.ok || !json.data) {
+                                setAppliedPromo(null);
+                                setPromoError(
+                                  json.detail || json.error?.message || 'Invalid promo code.',
+                                );
+                              } else {
+                                setAppliedPromo({
+                                  code: json.data.code,
+                                  title: json.data.title,
+                                  discount_minor: json.data.discount_minor,
+                                });
+                              }
+                            } catch {
+                              setPromoError('Unable to validate promo code.');
+                            } finally {
+                              setPromoBusy(false);
+                            }
                           }}
                           style={{
-                            padding: '6px 12px',
+                            padding: '8px 14px',
                             borderRadius: 8,
-                            border:
-                              orderType === mode
-                                ? '1px solid var(--brand-primary, #f97316)'
-                                : '1px solid var(--border)',
-                            background:
-                              orderType === mode ? 'var(--brand-primary, #f97316)' : 'transparent',
-                            color: orderType === mode ? '#fff' : 'var(--foreground)',
-                            fontWeight: 600,
-                            fontSize: 13,
+                            border: '1px solid var(--border)',
+                            background: 'transparent',
                             cursor: 'pointer',
+                            fontWeight: 600,
                           }}
                         >
-                          {mode === 'DINE_IN'
-                            ? tableNumber
-                              ? `Dine-In (Table ${tableNumber})`
-                              : 'Dine-In'
-                            : mode === 'DELIVERY'
-                              ? 'Delivery'
-                              : 'Takeaway'}
+                          {promoBusy ? '...' : 'Apply'}
                         </button>
-                      ))}
+                        {appliedPromo && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAppliedPromo(null);
+                              setPromoCodeInput('');
+                              setPromoError(null);
+                            }}
+                            style={{
+                              padding: '8px 10px',
+                              borderRadius: 8,
+                              border: '1px solid var(--border)',
+                              background: 'transparent',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      {promoError && (
+                        <span style={{ fontSize: 12, color: '#dc2626' }}>{promoError}</span>
+                      )}
+                      {appliedPromo && (
+                        <span style={{ fontSize: 12, color: '#15803d', fontWeight: 600 }}>
+                          Applied {appliedPromo.code} (−
+                          {formatMoney(appliedPromo.discount_minor, cart.currency_code, locale)})
+                        </span>
+                      )}
                     </div>
-                  </fieldset>
-                )}
-                <label htmlFor="takeaway-customer-name" style={{ fontSize: 13, fontWeight: 600 }}>
-                  {orderType === 'DINE_IN'
-                    ? 'Guest name for table service'
-                    : orderType === 'DELIVERY'
-                      ? 'Recipient name'
-                      : 'Customer name for takeaway pickup'}
-                </label>
-                <input
-                  id="takeaway-customer-name"
-                  type="text"
-                  placeholder={
-                    orderType === 'TAKEAWAY' ? 'Your name for takeaway pickup' : 'Your name'
-                  }
-                  aria-label="Customer name for order"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 8,
-                    border: '1px solid var(--border)',
-                  }}
-                />
-                <label htmlFor="checkout-customer-phone" style={{ fontSize: 13, fontWeight: 600 }}>
-                  Phone number {orderType === 'DELIVERY' ? '(required)' : '(optional)'}
-                </label>
-                <input
-                  id="checkout-customer-phone"
-                  type="tel"
-                  placeholder="+91 9876543210"
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 8,
-                    border: '1px solid var(--border)',
-                  }}
-                />
-                {orderType === 'DELIVERY' && (
-                  <>
+                    <div style={{ fontWeight: 700, fontSize: 16 }}>
+                      {appliedPromo ? (
+                        <>
+                          <div
+                            style={{
+                              fontSize: 13,
+                              fontWeight: 400,
+                              color: 'var(--muted-foreground)',
+                            }}
+                          >
+                            Subtotal:{' '}
+                            {formatMoney(cart.totals.grand_total_minor, cart.currency_code, locale)}{' '}
+                            · Discount: −
+                            {formatMoney(appliedPromo.discount_minor, cart.currency_code, locale)}
+                          </div>
+                          Total:{' '}
+                          {formatMoney(
+                            Math.max(
+                              0,
+                              cart.totals.grand_total_minor - appliedPromo.discount_minor,
+                            ),
+                            cart.currency_code,
+                            locale,
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          Total:{' '}
+                          {formatMoney(cart.totals.grand_total_minor, cart.currency_code, locale)}
+                        </>
+                      )}
+                    </div>
+                    {availableOrderTypes.length > 1 && (
+                      <fieldset
+                        style={{ border: 'none', padding: 0, margin: 0, display: 'grid', gap: 6 }}
+                      >
+                        <legend style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
+                          Order Type
+                        </legend>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          {availableOrderTypes.map((mode) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              aria-pressed={orderType === mode}
+                              onClick={() => {
+                                setCartMessage(null);
+                                setOrderType(mode);
+                              }}
+                              style={{
+                                padding: '6px 12px',
+                                borderRadius: 8,
+                                border:
+                                  orderType === mode
+                                    ? '1px solid var(--brand-primary, #f97316)'
+                                    : '1px solid var(--border)',
+                                background:
+                                  orderType === mode
+                                    ? 'var(--brand-primary, #f97316)'
+                                    : 'transparent',
+                                color: orderType === mode ? '#fff' : 'var(--foreground)',
+                                fontWeight: 600,
+                                fontSize: 13,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {mode === 'DINE_IN'
+                                ? tableNumber
+                                  ? `Dine-In (Table ${tableNumber})`
+                                  : 'Dine-In'
+                                : mode === 'DELIVERY'
+                                  ? 'Delivery'
+                                  : 'Takeaway'}
+                            </button>
+                          ))}
+                        </div>
+                      </fieldset>
+                    )}
                     <label
-                      htmlFor="delivery-address-line1"
+                      htmlFor="takeaway-customer-name"
                       style={{ fontSize: 13, fontWeight: 600 }}
                     >
-                      Delivery street address
+                      {orderType === 'DINE_IN'
+                        ? 'Guest name for table service'
+                        : orderType === 'DELIVERY'
+                          ? 'Recipient name'
+                          : 'Customer name for takeaway pickup'}
                     </label>
                     <input
-                      id="delivery-address-line1"
+                      id="takeaway-customer-name"
                       type="text"
-                      placeholder="123 MG Road, Apt 4B"
-                      value={deliveryAddress1}
-                      onChange={(e) => setDeliveryAddress1(e.target.value)}
+                      placeholder={
+                        orderType === 'TAKEAWAY' ? 'Your name for takeaway pickup' : 'Your name'
+                      }
+                      aria-label="Customer name for order"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
                       style={{
                         padding: '10px 12px',
                         borderRadius: 8,
                         border: '1px solid var(--border)',
                       }}
                     />
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <div style={{ flex: '1 1 140px', display: 'grid', gap: 4 }}>
-                        <label htmlFor="delivery-city" style={{ fontSize: 13, fontWeight: 600 }}>
-                          City
+                    <label
+                      htmlFor="checkout-customer-phone"
+                      style={{ fontSize: 13, fontWeight: 600 }}
+                    >
+                      Phone number {orderType === 'DELIVERY' ? '(required)' : '(optional)'}
+                    </label>
+                    <input
+                      id="checkout-customer-phone"
+                      type="tel"
+                      placeholder="+91 9876543210"
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                      }}
+                    />
+                    {orderType === 'DELIVERY' && (
+                      <>
+                        <label
+                          htmlFor="delivery-address-line1"
+                          style={{ fontSize: 13, fontWeight: 600 }}
+                        >
+                          Delivery street address
                         </label>
                         <input
-                          id="delivery-city"
+                          id="delivery-address-line1"
                           type="text"
-                          placeholder="Bengaluru"
-                          value={deliveryCity}
-                          onChange={(e) => setDeliveryCity(e.target.value)}
+                          placeholder="123 MG Road, Apt 4B"
+                          value={deliveryAddress1}
+                          onChange={(e) => setDeliveryAddress1(e.target.value)}
                           style={{
                             padding: '10px 12px',
                             borderRadius: 8,
                             border: '1px solid var(--border)',
                           }}
                         />
-                      </div>
-                      <div style={{ flex: '1 1 110px', display: 'grid', gap: 4 }}>
-                        <label htmlFor="delivery-postal" style={{ fontSize: 13, fontWeight: 600 }}>
-                          Postal code
-                        </label>
-                        <input
-                          id="delivery-postal"
-                          type="text"
-                          placeholder="560001"
-                          value={deliveryPostalCode}
-                          onChange={(e) => setDeliveryPostalCode(e.target.value)}
-                          style={{
-                            padding: '10px 12px',
-                            borderRadius: 8,
-                            border: '1px solid var(--border)',
-                          }}
-                        />
-                      </div>
-                    </div>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <div style={{ flex: '1 1 140px', display: 'grid', gap: 4 }}>
+                            <label
+                              htmlFor="delivery-city"
+                              style={{ fontSize: 13, fontWeight: 600 }}
+                            >
+                              City
+                            </label>
+                            <input
+                              id="delivery-city"
+                              type="text"
+                              placeholder="Bengaluru"
+                              value={deliveryCity}
+                              onChange={(e) => setDeliveryCity(e.target.value)}
+                              style={{
+                                padding: '10px 12px',
+                                borderRadius: 8,
+                                border: '1px solid var(--border)',
+                              }}
+                            />
+                          </div>
+                          <div style={{ flex: '1 1 110px', display: 'grid', gap: 4 }}>
+                            <label
+                              htmlFor="delivery-postal"
+                              style={{ fontSize: 13, fontWeight: 600 }}
+                            >
+                              Postal code
+                            </label>
+                            <input
+                              id="delivery-postal"
+                              type="text"
+                              placeholder="560001"
+                              value={deliveryPostalCode}
+                              onChange={(e) => setDeliveryPostalCode(e.target.value)}
+                              style={{
+                                padding: '10px 12px',
+                                borderRadius: 8,
+                                border: '1px solid var(--border)',
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </>
+                    )}
+                    <label htmlFor="checkout-order-notes" style={{ fontSize: 13, fontWeight: 600 }}>
+                      Order notes (optional)
+                    </label>
+                    <input
+                      id="checkout-order-notes"
+                      type="text"
+                      placeholder="Cutlery, allergies, or arrival notes"
+                      maxLength={500}
+                      value={orderNotes}
+                      onChange={(e) => setOrderNotes(e.target.value)}
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                      }}
+                    />
+                    <label
+                      htmlFor="checkout-payment-method"
+                      style={{ fontSize: 13, fontWeight: 600 }}
+                    >
+                      Payment method
+                    </label>
+                    <select
+                      id="checkout-payment-method"
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value as 'cash' | 'razorpay')}
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                        background: 'var(--background)',
+                        color: 'var(--foreground)',
+                      }}
+                    >
+                      <option value="cash">Pay at restaurant (Cash / Counter)</option>
+                      <option value="razorpay">Pay online (Razorpay)</option>
+                    </select>
+                    {cartMessage && <Alert variant="destructive">{cartMessage}</Alert>}
+                    <button
+                      type="button"
+                      disabled={checkoutBusy || cart.items.length === 0}
+                      onClick={async () => {
+                        if (
+                          orderType === 'DELIVERY' &&
+                          (!customerPhone.trim() ||
+                            !deliveryAddress1.trim() ||
+                            !deliveryCity.trim())
+                        ) {
+                          setCartMessage(
+                            'Please provide phone number, street address, and city for delivery.',
+                          );
+                          return;
+                        }
+                        setCheckoutBusy(true);
+                        setCartMessage(null);
+                        try {
+                          const cartKey = `${cart.id}:${cart.totals.grand_total_minor}:${orderType}:${appliedPromo?.code || ''}`;
+                          if (
+                            !checkoutIdemKeyRef.current ||
+                            checkoutIdemKeyRef.current.cartKey !== cartKey
+                          ) {
+                            checkoutIdemKeyRef.current = { cartKey, key: crypto.randomUUID() };
+                          }
+                          const idemKey = checkoutIdemKeyRef.current.key;
+                          const res = await orderingApi.submitCheckout(idemKey, guestToken, {
+                            cart_id: cart.id,
+                            order_type: orderType,
+                            customer_name: customerName.trim() || 'Guest',
+                            ...(customerPhone.trim()
+                              ? { customer_phone: customerPhone.trim() }
+                              : {}),
+                            ...(orderNotes.trim() ? { customer_notes: orderNotes.trim() } : {}),
+                            ...(appliedPromo ? { promotion_code: appliedPromo.code } : {}),
+                            ...(orderType === 'DINE_IN'
+                              ? {
+                                  table_id: tableId,
+                                  dining_session_id: diningSessionId,
+                                }
+                              : {}),
+                            ...(orderType === 'DELIVERY'
+                              ? {
+                                  delivery_address: {
+                                    recipient_name: customerName.trim() || 'Guest',
+                                    recipient_phone: customerPhone.trim(),
+                                    address_line_1: deliveryAddress1.trim(),
+                                    city: deliveryCity.trim(),
+                                    ...(deliveryPostalCode.trim()
+                                      ? { postal_code: deliveryPostalCode.trim() }
+                                      : {}),
+                                  },
+                                }
+                              : {}),
+                          });
+                          let externalCheckoutUrl: string | null = null;
+                          let paymentInitFailed = false;
+                          if (paymentMethod === 'razorpay') {
+                            try {
+                              const payRes = await fetch(
+                                `${apiConfig.baseUrl}/orders/${res.data.order_id}/payments`,
+                                {
+                                  method: 'POST',
+                                  headers: {
+                                    'Content-Type': 'application/json',
+                                    'Idempotency-Key': crypto.randomUUID(),
+                                    ...(guestToken ? { 'X-Guest-Token': guestToken } : {}),
+                                    'X-Tracking-Token': res.data.tracking_token,
+                                  },
+                                  body: JSON.stringify({
+                                    method_category: 'ONLINE',
+                                    provider: 'razorpay',
+                                    return_url: `${window.location.origin}/orders/${res.data.order_id}?token=${encodeURIComponent(res.data.tracking_token)}`,
+                                  }),
+                                },
+                              );
+                              if (payRes.ok) {
+                                const payJson = (await payRes.json()) as {
+                                  data?: { checkout_url?: string | null };
+                                };
+                                const rawCheckoutUrl = payJson?.data?.checkout_url;
+                                if (rawCheckoutUrl) {
+                                  const parsed = new URL(rawCheckoutUrl);
+                                  if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+                                    externalCheckoutUrl = parsed.toString();
+                                  }
+                                }
+                              } else {
+                                paymentInitFailed = true;
+                              }
+                            } catch {
+                              paymentInitFailed = true;
+                            }
+                          }
+                          checkoutIdemKeyRef.current = null;
+                          if (typeof window !== 'undefined') {
+                            window.sessionStorage.removeItem(cartStorageKey);
+                          }
+                          window.location.href =
+                            externalCheckoutUrl ??
+                            `/orders/${res.data.order_id}?token=${encodeURIComponent(res.data.tracking_token)}${paymentInitFailed ? '&paymentError=init_failed' : ''}`;
+                        } catch (err) {
+                          setCartMessage(
+                            err instanceof Error ? err.message : 'Checkout submission failed.',
+                          );
+                        } finally {
+                          setCheckoutBusy(false);
+                        }
+                      }}
+                      style={{
+                        padding: '12px 16px',
+                        borderRadius: 10,
+                        border: 'none',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        background: 'var(--brand-primary, #f97316)',
+                        color: '#fff',
+                      }}
+                    >
+                      {checkoutBusy
+                        ? 'Submitting...'
+                        : orderType === 'DINE_IN'
+                          ? 'Place Dine-In Order'
+                          : orderType === 'DELIVERY'
+                            ? 'Place Delivery Order'
+                            : 'Place Takeaway Order'}
+                    </button>
                   </>
                 )}
-                <label htmlFor="checkout-order-notes" style={{ fontSize: 13, fontWeight: 600 }}>
-                  Order notes (optional)
-                </label>
-                <input
-                  id="checkout-order-notes"
-                  type="text"
-                  placeholder="Cutlery, allergies, or arrival notes"
-                  maxLength={500}
-                  value={orderNotes}
-                  onChange={(e) => setOrderNotes(e.target.value)}
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 8,
-                    border: '1px solid var(--border)',
-                  }}
-                />
-                <label htmlFor="checkout-payment-method" style={{ fontSize: 13, fontWeight: 600 }}>
-                  Payment method
-                </label>
-                <select
-                  id="checkout-payment-method"
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value as 'cash' | 'razorpay')}
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 8,
-                    border: '1px solid var(--border)',
-                    background: 'var(--background)',
-                    color: 'var(--foreground)',
-                  }}
-                >
-                  <option value="cash">Pay at restaurant (Cash / Counter)</option>
-                  <option value="razorpay">Pay online (Razorpay)</option>
-                </select>
-                {cartMessage && <Alert variant="destructive">{cartMessage}</Alert>}
-                <button
-                  type="button"
-                  disabled={checkoutBusy || cart.items.length === 0}
-                  onClick={async () => {
-                    if (
-                      orderType === 'DELIVERY' &&
-                      (!customerPhone.trim() || !deliveryAddress1.trim() || !deliveryCity.trim())
-                    ) {
-                      setCartMessage(
-                        'Please provide phone number, street address, and city for delivery.',
-                      );
-                      return;
-                    }
-                    setCheckoutBusy(true);
-                    setCartMessage(null);
-                    try {
-                      const idemKey = crypto.randomUUID();
-                      const res = await orderingApi.submitCheckout(idemKey, guestToken, {
-                        cart_id: cart.id,
-                        order_type: orderType,
-                        customer_name: customerName.trim() || 'Guest',
-                        ...(customerPhone.trim() ? { customer_phone: customerPhone.trim() } : {}),
-                        ...(orderNotes.trim() ? { customer_notes: orderNotes.trim() } : {}),
-                        ...(appliedPromo ? { promotion_code: appliedPromo.code } : {}),
-                        ...(orderType === 'DINE_IN'
-                          ? {
-                              table_id: tableId,
-                              dining_session_id: diningSessionId,
-                            }
-                          : {}),
-                        ...(orderType === 'DELIVERY'
-                          ? {
-                              delivery_address: {
-                                recipient_name: customerName.trim() || 'Guest',
-                                recipient_phone: customerPhone.trim(),
-                                address_line_1: deliveryAddress1.trim(),
-                                city: deliveryCity.trim(),
-                                ...(deliveryPostalCode.trim()
-                                  ? { postal_code: deliveryPostalCode.trim() }
-                                  : {}),
-                              },
-                            }
-                          : {}),
-                      });
-                      if (paymentMethod === 'razorpay') {
-                        try {
-                          await fetch(`${apiConfig.baseUrl}/orders/${res.data.order_id}/payments`, {
-                            method: 'POST',
-                            headers: {
-                              'Content-Type': 'application/json',
-                              'Idempotency-Key': crypto.randomUUID(),
-                              ...(guestToken ? { 'X-Guest-Token': guestToken } : {}),
-                              'X-Tracking-Token': res.data.tracking_token,
-                            },
-                            body: JSON.stringify({
-                              method_category: 'ONLINE',
-                              provider: 'razorpay',
-                              return_url: `${window.location.origin}/orders/${res.data.order_id}?token=${encodeURIComponent(res.data.tracking_token)}`,
-                            }),
-                          });
-                        } catch {
-                          // Proceed to tracking page even if online gateway is unavailable
-                        }
-                      }
-                      if (typeof window !== 'undefined') {
-                        window.sessionStorage.removeItem(cartStorageKey);
-                      }
-                      window.location.href = `/orders/${res.data.order_id}?token=${encodeURIComponent(res.data.tracking_token)}`;
-                    } catch (err) {
-                      setCartMessage(
-                        err instanceof Error ? err.message : 'Checkout submission failed.',
-                      );
-                    } finally {
-                      setCheckoutBusy(false);
-                    }
-                  }}
-                  style={{
-                    padding: '12px 16px',
-                    borderRadius: 10,
-                    border: 'none',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    background: 'var(--brand-primary, #f97316)',
-                    color: '#fff',
-                  }}
-                >
-                  {checkoutBusy
-                    ? 'Submitting...'
-                    : orderType === 'DINE_IN'
-                      ? 'Place Dine-In Order'
-                      : orderType === 'DELIVERY'
-                        ? 'Place Delivery Order'
-                        : 'Place Takeaway Order'}
-                </button>
               </CardContent>
             </Card>
           </div>

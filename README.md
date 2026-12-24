@@ -8,7 +8,7 @@
 [![Devlogs](https://img.shields.io/badge/Devlogs-13%20Chronicles-orange.svg?style=for-the-badge)](docs/devlogs/README.md)
 [![Tasklogs](https://img.shields.io/badge/Tasklogs-11%20Milestones-blueviolet.svg?style=for-the-badge)](docs/tasklogs/README.md)
 [![Python](https://img.shields.io/badge/Python-3.12%20FastAPI-005571.svg?style=for-the-badge&logo=python)](apps/api/)
-[![Next.js](https://img.shields.io/badge/Next.js-App%20Router-black.svg?style=for-the-badge&logo=next.js)](apps/web/)
+[![Next.js](https://img.shields.io/badge/Next.js%2015-App%20Router-black.svg?style=for-the-badge&logo=next.js)](apps/web/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6.svg?style=for-the-badge&logo=typescript)](apps/web/)
 [![License](https://img.shields.io/badge/License-Commercial%20Proprietary-red.svg?style=for-the-badge)](LICENSE)
 
@@ -24,9 +24,9 @@
 +----------------------------------------------------------------------------------------------------+
 |                                                                                                    |
 |   [ Table QR Code ] ──▶ [ Diner Mobile Webview ]          [ Visual Studio (3-Panel Editor) ]       |
-|    - Sub-second LCP (<1.5s)   - Zero Login Friction         - Real-time CSS token preview (60fps)   |
-|    - 95 kB JS bundle budget  - FSSAI Dietary Tags           - Category tree & dietary badge editor  |
-|    - Dynamic QR Table Modal  - Instant Rollback             - Multi-branch brand governance         |
+|    - Zero App Download        - Zero Login Friction         - Real-time CSS token preview (60fps)   |
+|    - Live Cart & Promos       - FSSAI Dietary Tags          - Category tree & dietary badge editor  |
+|    - Dynamic QR Table Modal   - Order Tracking & Reviews    - Multi-branch brand governance         |
 |                                     │                                      │                       |
 |                                     ▼                                      ▼                       |
 |                         [ Read Path (CQRS-Lite) ]              [ Write Path (Relational) ]         |
@@ -81,8 +81,8 @@
 
 ### 📱 4. Diner-First Mobile Ergonomics (India-First & Web-First)
 
-- **Zero App Download & Zero Login:** Dining guests access the menu immediately upon scanning a table QR code.
-- **Strict Mobile Bundle Budget:** Total First Load JavaScript is **95.2 kB** (well below the 120 kB ceiling).
+- **Zero App Download & Zero Login:** Dining guests access the menu, promos, verified reviews, and live order tracking immediately upon scanning a table QR code.
+- **Responsive Mobile Layout:** Verified across desktop and 360px mobile viewports with WCAG 2.2 AA accessibility scans (`@menu-it/ui` + CSS design tokens; no Tailwind dependency).
 - **FSSAI Dietary Classification:** High-contrast, standardized badges for **Veg** (green dot in green square), **Non-Veg** (red dot in red square), **Egg** (amber dot in amber square), **Vegan**, and **Jain**.
 - **Allergen Matrix:** Clear warnings for Dairy, Gluten, Nuts, Soy, Crustaceans, and Shellfish.
 - **Integrated Table QR Sharing:** On-the-fly QR code generation (`image/png`) for table card printing and instant diner sharing.
@@ -196,7 +196,32 @@ pnpm dev:admin
 - **Restaurant Operator Dashboard:** [http://localhost:3000/dashboard](http://localhost:3000/dashboard)
 - **Platform Admin Portal:** [http://localhost:3001](http://localhost:3001)
 - **FastAPI OpenAPI Docs:** [http://localhost:8000/api/v1/docs](http://localhost:8000/api/v1/docs)
-- **Health Probe:** [http://localhost:8000/api/v1/health](http://localhost:8000/api/v1/health)
+- **Health Probe:** [http://localhost:8000/api/v1/health/platform](http://localhost:8000/api/v1/health/platform)
+
+#### Seeded Local Accounts (`pnpm seed:mvp`)
+
+- **Restaurant Owner:** `pilot-owner@menuit.dev` / `PilotPass123!`
+- **Platform Admin:** `platform-admin@menuit.dev` / `AdminPass123!`
+
+### 3. Production Docker Deployment & Smoke Test
+
+```bash
+cp deployment/.env.example .env
+# Populate DATABASE_URL/POSTGRES_*, AUTH_SECRET_KEY, INTEGRATION_ENCRYPTION_KEY,
+# PAYMENT_WEBHOOK_SECRET, PUBLIC_WEB_BASE_URL, PUBLIC_API_BASE_URL, CORS_ORIGINS,
+# and optional SMTP / S3 / Razorpay credentials.
+docker compose -f deployment/docker-compose.yml up -d --build
+API_BASE_URL=https://api.your-domain.com python tests/deployment/smoke.py
+```
+
+For production Caddy TLS reverse-proxy deployments, use `infrastructure/compose/compose.menu-it.production.yaml`.
+
+### 4. Pilot & Launch Checklist
+
+- Provision PostgreSQL 16+, Redis 7+, SMTP, persistent object storage (S3/R2), and HTTPS domains.
+- Run `alembic upgrade head` inside `apps/api` and verify `GET /api/v1/health/platform`.
+- Confirm `outbox-worker` is running (`python -m menu_it.worker`) for outbox publishing and webhook fanout.
+- Onboard 3–5 pilot restaurants: configure profile, hours, branding, menus, dishes, QR print cards, orders, and KDS stations.
 
 ---
 
@@ -302,4 +327,4 @@ For commercial licensing, enterprise self-hosted appliances, or white-label part
 
 ## 🏷️ Tags & Keywords
 
-`restaurant-menu` · `digital-menu` · `qr-code-menu` · `multi-tenant` · `fastapi` · `nextjs14` · `react18` · `tailwindcss` · `postgresql-rls` · `sqlalchemy-async` · `pydantic-v2` · `fssai-dietary-badges` · `saas-architecture` · `zero-fork` · `design-tokens`
+`restaurant-menu` · `digital-menu` · `qr-code-menu` · `multi-tenant` · `fastapi` · `nextjs15` · `design-tokens` · `postgresql-rls` · `sqlalchemy-async` · `pydantic-v2` · `fssai-dietary-badges` · `saas-architecture` · `zero-fork` · `kitchen-display`

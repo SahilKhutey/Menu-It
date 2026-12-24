@@ -21,8 +21,12 @@ export function NotificationBell() {
       setItems([]);
       return;
     }
-    const list = await notificationsApi.list(accessToken, organizationId);
-    setItems(list);
+    try {
+      const list = await notificationsApi.list(accessToken, organizationId);
+      setItems(list);
+    } catch {
+      // Transient polling errors should not raise unhandled rejections
+    }
   }, [accessToken, organizationId]);
 
   useEffect(() => {
@@ -129,12 +133,16 @@ export function NotificationBell() {
                   variant="ghost"
                   size="sm"
                   onClick={async () => {
-                    const ok = await notificationsApi.markAllRead(accessToken, organizationId);
-                    if (ok) {
-                      const ts = new Date().toISOString();
-                      setItems((prev) =>
-                        prev.map((item) => (item.read_at ? item : { ...item, read_at: ts })),
-                      );
+                    try {
+                      const ok = await notificationsApi.markAllRead(accessToken, organizationId);
+                      if (ok) {
+                        const ts = new Date().toISOString();
+                        setItems((prev) =>
+                          prev.map((item) => (item.read_at ? item : { ...item, read_at: ts })),
+                        );
+                      }
+                    } catch {
+                      // Leave unread badges intact on transient failure
                     }
                   }}
                 >
@@ -193,15 +201,19 @@ export function NotificationBell() {
                         variant="outline"
                         size="sm"
                         onClick={async () => {
-                          const ok = await notificationsApi.markRead(accessToken, n.id);
-                          if (ok) {
-                            setItems((prev) =>
-                              prev.map((item) =>
-                                item.id === n.id
-                                  ? { ...item, read_at: new Date().toISOString() }
-                                  : item,
-                              ),
-                            );
+                          try {
+                            const ok = await notificationsApi.markRead(accessToken, n.id);
+                            if (ok) {
+                              setItems((prev) =>
+                                prev.map((item) =>
+                                  item.id === n.id
+                                    ? { ...item, read_at: new Date().toISOString() }
+                                    : item,
+                                ),
+                              );
+                            }
+                          } catch {
+                            // Leave unread badge intact on transient failure
                           }
                         }}
                       >

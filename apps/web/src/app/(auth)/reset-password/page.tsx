@@ -17,9 +17,13 @@ function ResetPasswordForm() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || success) return;
     setError(null);
 
+    if (!token.trim()) {
+      setError('Please enter your recovery token.');
+      return;
+    }
     if (newPassword.length < 12) {
       setError('New password must be at least 12 characters.');
       return;
@@ -80,7 +84,7 @@ function ResetPasswordForm() {
           onChange={(e) => setConfirmPassword(e.target.value)}
           required
         />
-        <Button type="submit" loading={submitting}>
+        <Button type="submit" loading={submitting} disabled={Boolean(success)}>
           Reset password
         </Button>
         <Link href="/login" style={{ fontSize: 'var(--text-sm)' }}>

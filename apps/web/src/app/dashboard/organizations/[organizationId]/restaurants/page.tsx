@@ -33,16 +33,29 @@ export default function OrganizationRestaurantsPage() {
     }
     if (auth && auth.status === 'loading') return;
     if (auth && !auth.accessToken) {
+      setRestaurants([]);
       setLoading(false);
       return;
     }
 
+    let cancelled = false;
     setError(null);
+    setRestaurants([]);
     setLoading(true);
     listOrgRestaurants(params.organizationId, auth?.accessToken ?? undefined)
-      .then((res) => setRestaurants(res.data?.items ?? []))
-      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to load restaurants.'))
-      .finally(() => setLoading(false));
+      .then((res) => {
+        if (!cancelled) setRestaurants(res.data?.items ?? []);
+      })
+      .catch((err) => {
+        if (!cancelled)
+          setError(err instanceof Error ? err.message : 'Unable to load restaurants.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [params.organizationId, auth?.status, auth?.accessToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -68,7 +81,13 @@ export default function OrganizationRestaurantsPage() {
       {loading && <p>Loading restaurants...</p>}
       {!loading && auth && !auth.accessToken && (
         <Alert variant="info">
-          Please <Link href="/login">sign in</Link> to manage restaurants.
+          Please{' '}
+          <Link
+            href={`/login?next=${encodeURIComponent(`/dashboard/organizations/${params.organizationId}/restaurants`)}`}
+          >
+            sign in
+          </Link>{' '}
+          to manage restaurants.
         </Alert>
       )}
       {error && <Alert variant="destructive">{error}</Alert>}
@@ -123,6 +142,7 @@ export default function OrganizationRestaurantsPage() {
                 </Link>
                 <Link
                   href={`/dashboard/organizations/${params.organizationId}/restaurants/${r.id}/branches`}
+                  onClick={() => orgCtx?.setSelectedRestaurantId(r.id)}
                   aria-label={`Manage branches for ${r.name}`}
                 >
                   Branches →

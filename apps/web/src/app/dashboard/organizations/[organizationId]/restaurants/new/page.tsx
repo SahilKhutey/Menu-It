@@ -76,6 +76,17 @@ export default function NewRestaurantPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} style={{ display: 'grid', gap: '16px' }}>
+            {auth && auth.status === 'unauthenticated' && (
+              <Alert variant="info">
+                Please{' '}
+                <Link
+                  href={`/login?next=/dashboard/organizations/${params.organizationId}/restaurants/new`}
+                >
+                  sign in
+                </Link>{' '}
+                before creating a restaurant.
+              </Alert>
+            )}
             {error && <Alert variant="destructive">{error}</Alert>}
             <label style={{ display: 'grid', gap: '6px' }}>
               <span>Restaurant Name</span>
@@ -106,7 +117,11 @@ export default function NewRestaurantPage() {
               <span>IANA Time Zone</span>
               <Input value={timezone} onChange={(e) => setTimezone(e.target.value)} required />
             </label>
-            <Button type="submit" loading={submitting}>
+            <Button
+              type="submit"
+              loading={submitting}
+              disabled={auth?.status === 'unauthenticated'}
+            >
               Create Restaurant
             </Button>
           </form>

@@ -587,9 +587,24 @@ class LoyaltyService:
     async def get_or_create_program(
         self, *, organization_id: uuid.UUID, restaurant_id: uuid.UUID
     ) -> LoyaltyProgram:
+        rest = (
+            await self.session.execute(
+                select(Restaurant.id).where(
+                    Restaurant.id == restaurant_id,
+                    Restaurant.organization_id == organization_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if rest is None:
+            raise CustomerExperienceError(
+                "Restaurant not found in this organization.", code="RESTAURANT_NOT_FOUND"
+            )
         prog = (
             await self.session.execute(
-                select(LoyaltyProgram).where(LoyaltyProgram.restaurant_id == restaurant_id)
+                select(LoyaltyProgram).where(
+                    LoyaltyProgram.organization_id == organization_id,
+                    LoyaltyProgram.restaurant_id == restaurant_id,
+                )
             )
         ).scalar_one_or_none()
         if prog is None:
@@ -659,7 +674,8 @@ class LoyaltyService:
             existing = (
                 await self.session.execute(
                     select(LoyaltyTransaction).where(
-                        LoyaltyTransaction.idempotency_key == idempotency_key
+                        LoyaltyTransaction.organization_id == organization_id,
+                        LoyaltyTransaction.idempotency_key == idempotency_key,
                     )
                 )
             ).scalar_one_or_none()
@@ -745,11 +761,25 @@ class PromotionService:
     async def create_promotion(
         self, *, organization_id: uuid.UUID, restaurant_id: uuid.UUID, data: dict[str, Any]
     ) -> Promotion:
+        rest = (
+            await self.session.execute(
+                select(Restaurant.id).where(
+                    Restaurant.id == restaurant_id,
+                    Restaurant.organization_id == organization_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if rest is None:
+            raise CustomerExperienceError(
+                "Restaurant not found in this organization.", code="RESTAURANT_NOT_FOUND"
+            )
         code = str(data["code"]).strip().upper()
         existing = (
             await self.session.execute(
                 select(Promotion).where(
-                    Promotion.restaurant_id == restaurant_id, Promotion.code == code
+                    Promotion.organization_id == organization_id,
+                    Promotion.restaurant_id == restaurant_id,
+                    Promotion.code == code,
                 )
             )
         ).scalar_one_or_none()

@@ -61,6 +61,9 @@ export default function KitchenDisplayPage() {
 
   useEffect(() => {
     seenTicketIdsRef.current = null;
+    setDashboard(null);
+    setStations([]);
+    setStationId('');
   }, [branchId]);
 
   useEffect(() => {
@@ -203,6 +206,12 @@ export default function KitchenDisplayPage() {
       description="Track incoming tickets, item preparation across stations, priority escalation, and fulfillment handoff."
     >
       <Stack gap="lg">
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login?next=/kitchen">sign in</Link> to view the kitchen display
+            system.
+          </Alert>
+        )}
         <div
           style={{
             display: 'flex',

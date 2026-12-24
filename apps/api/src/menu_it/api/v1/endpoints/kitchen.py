@@ -20,7 +20,7 @@ from menu_it.api.exceptions.responses import success_response
 from menu_it.api.schemas.common import APIResponse
 from menu_it.authorization.permissions import Permission
 from menu_it.authorization.policies import ORGANIZATION_ROLE_PERMISSIONS
-from menu_it.database.models.kitchen import KitchenStatusHistory
+from menu_it.database.models.kitchen import KitchenStatusHistory, KitchenTicket
 from menu_it.database.session import get_db_session
 from menu_it.domain.base.errors import (
     BusinessRuleViolationError,
@@ -489,12 +489,14 @@ async def _transition_item_endpoint(
             reason=payload.reason,
         )
         await session.commit()
-        await branch_event_broker.publish(
-            "kitchen",
-            item.branch_id,
-            "item_updated",
-            {"item_id": str(item.id), "status": item.status, "version": item.version},
-        )
+        ticket = await session.get(KitchenTicket, item.ticket_id)
+        if ticket is not None:
+            await branch_event_broker.publish(
+                "kitchen",
+                ticket.branch_id,
+                "item_updated",
+                {"item_id": str(item.id), "status": item.status, "version": item.version},
+            )
     except Exception as exc:
         _handle_error(exc)
     return success_response(

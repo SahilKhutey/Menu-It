@@ -15,6 +15,11 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     if (submitting) return;
     setError(null);
+    setMessage(null);
+    if (!email.trim() || !email.includes('@')) {
+      setError('Please enter a valid email address.');
+      return;
+    }
     setSubmitting(true);
 
     try {

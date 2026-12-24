@@ -11,8 +11,10 @@ import {
   CardTitle,
   Dialog,
   DialogFooter,
+  Spinner,
   Stack,
 } from '@menu-it/ui';
+import Link from 'next/link';
 import { PageContainer } from '@/components/shell';
 import { useActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useAuth } from '@/hooks/useAuth';
@@ -34,9 +36,11 @@ export default function SaaSBillingPage() {
   const [subscription, setSubscription] = useState<SubscriptionDTO | null>(null);
   const [invoices, setInvoices] = useState<SubscriptionInvoiceDTO[]>([]);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadBilling = useCallback(async () => {
+    setLoading(true);
     setError(null);
     try {
       const plansRes = await paymentsApi.listPlans();
@@ -48,9 +52,16 @@ export default function SaaSBillingPage() {
         ]);
         setSubscription(subRes.data);
         setInvoices(invRes.data ?? []);
+      } else {
+        setSubscription(null);
+        setInvoices([]);
       }
     } catch (err) {
+      setSubscription(null);
+      setInvoices([]);
       setError(err instanceof Error ? err.message : 'Unable to load subscription billing.');
+    } finally {
+      setLoading(false);
     }
   }, [accessToken, activeOrganization]);
 
@@ -62,9 +73,28 @@ export default function SaaSBillingPage() {
     <PageContainer
       title="SaaS Subscription & Billing"
       description="Manage your Menu-It organization plan, entitlements, and subscription invoices."
+      actions={
+        <Button variant="outline" loading={loading} onClick={() => void loadBilling()}>
+          Refresh
+        </Button>
+      }
     >
       <Stack gap="lg">
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login?next=/billing">sign in</Link> to manage your organization
+            subscription and invoices.
+          </Alert>
+        )}
         {error && <Alert variant="destructive">{error}</Alert>}
+        {loading && plans.length === 0 && (
+          <Card>
+            <CardContent style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 20 }}>
+              <Spinner />
+              <span>Loading subscription plans and invoices...</span>
+            </CardContent>
+          </Card>
+        )}
 
         {subscription && (
           <Card>
@@ -137,8 +167,34 @@ export default function SaaSBillingPage() {
                         {plan.description}
                       </p>
                     )}
+                    {plan.entitlements && Object.keys(plan.entitlements).length > 0 && (
+                      <ul
+                        style={{
+                          margin: 0,
+                          paddingLeft: 18,
+                          fontSize: 12,
+                          color: 'var(--muted-foreground)',
+                          display: 'grid',
+                          gap: 2,
+                        }}
+                      >
+                        {plan.trial_days > 0 && <li>{plan.trial_days}-day trial</li>}
+                        {typeof plan.entitlements.max_restaurants === 'number' && (
+                          <li>Up to {plan.entitlements.max_restaurants} restaurants</li>
+                        )}
+                        {typeof plan.entitlements.max_branches_per_restaurant === 'number' && (
+                          <li>
+                            Up to {plan.entitlements.max_branches_per_restaurant} branches per
+                            restaurant
+                          </li>
+                        )}
+                        {typeof plan.entitlements.max_active_staff === 'number' && (
+                          <li>Up to {plan.entitlements.max_active_staff} active staff</li>
+                        )}
+                      </ul>
+                    )}
                     <Button
-                      disabled={isCurrent}
+                      disabled={isCurrent || !accessToken || !activeOrganization}
                       variant={isCurrent ? 'outline' : 'primary'}
                       onClick={async () => {
                         if (!accessToken || !activeOrganization) return;
@@ -198,6 +254,7 @@ export default function SaaSBillingPage() {
                   >
                     <span>
                       <strong>{inv.invoice_number}</strong> · {inv.status}
+                      {inv.issued_at ? ` · ${new Date(inv.issued_at).toLocaleDateString()}` : ''}
                     </span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <strong>{formatMinorPrice(inv.amount_minor, inv.currency_code)}</strong>
@@ -234,6 +291,16 @@ export default function SaaSBillingPage() {
                 ))}
               </Stack>
             )}
+            <p
+              style={{
+                margin: '12px 0 0',
+                fontSize: 12,
+                color: 'var(--muted-foreground)',
+              }}
+            >
+              In production, issued invoices are settled via verified payment gateway webhooks or
+              platform admin approval.
+            </p>
           </CardContent>
         </Card>
       </Stack>

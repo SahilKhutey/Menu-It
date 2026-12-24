@@ -27,6 +27,7 @@ export default function RestaurantProfileSettingsPage(props: {
   const [publicEmail, setPublicEmail] = useState('');
   const [publicPhone, setPublicPhone] = useState('');
   const [version, setVersion] = useState<number | undefined>(undefined);
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -38,10 +39,23 @@ export default function RestaurantProfileSettingsPage(props: {
     if (auth && !auth.accessToken) return;
     if (orgCtx && !orgCtx.activeOrganization) return;
 
+    let cancelled = false;
     setError(null);
+    setStatus(null);
+    setLoaded(false);
+    setVersion(undefined);
+    setDisplayName('');
+    setCuisineType('');
+    setShortDescription('');
+    setDescription('');
+    setPriceRange('');
+    setWebsiteUrl('');
+    setPublicEmail('');
+    setPublicPhone('');
     restaurantConfigApi
       .getProfile(params.restaurantId, reqCtx)
       .then((res) => {
+        if (cancelled) return;
         const d = res.data;
         if (!d) return;
         setDisplayName(d.display_name);
@@ -53,15 +67,20 @@ export default function RestaurantProfileSettingsPage(props: {
         setPublicEmail(d.public_email ?? '');
         setPublicPhone(d.public_phone ?? '');
         setVersion(d.version);
+        setLoaded(true);
       })
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : 'Unable to load restaurant profile.'),
-      );
+      .catch((err) => {
+        if (!cancelled)
+          setError(err instanceof Error ? err.message : 'Unable to load restaurant profile.');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [params.restaurantId, auth?.status, auth?.accessToken, orgCtx?.activeOrganization?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    if (saving || isPending) return;
+    if (saving || isPending || !loaded) return;
     setSaving(true);
     setError(null);
     setStatus(null);
@@ -103,7 +122,13 @@ export default function RestaurantProfileSettingsPage(props: {
       <Stack gap="md">
         {auth && auth.status === 'unauthenticated' && (
           <Alert variant="info">
-            Please <Link href="/login">sign in</Link> to edit restaurant profile settings.
+            Please{' '}
+            <Link
+              href={`/login?next=${encodeURIComponent(`/dashboard/restaurants/${params.restaurantId}/settings/profile`)}`}
+            >
+              sign in
+            </Link>{' '}
+            to edit restaurant profile settings.
           </Alert>
         )}
         {error && <Alert variant="destructive">{error}</Alert>}
@@ -163,7 +188,7 @@ export default function RestaurantProfileSettingsPage(props: {
                   onChange={(e) => setPublicPhone(e.target.value)}
                 />
                 <div>
-                  <Button type="submit" loading={saving} disabled={isPending}>
+                  <Button type="submit" loading={saving} disabled={isPending || !loaded}>
                     Save Profile
                   </Button>
                 </div>

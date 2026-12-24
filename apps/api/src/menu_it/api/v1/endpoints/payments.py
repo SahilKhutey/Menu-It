@@ -79,7 +79,7 @@ def _handle_error(exc: Exception) -> None:
 class InitiatePaymentRequest(BaseModel):
     method_category: str = Field(default="UPI", max_length=30)
     provider: str = Field(default=settings.payment_provider, max_length=40)
-    return_url: str = Field(default="http://localhost:3000", max_length=500)
+    return_url: str = Field(default_factory=lambda: settings.public_web_base_url, max_length=500)
 
 
 class CashCollectionRequest(BaseModel):

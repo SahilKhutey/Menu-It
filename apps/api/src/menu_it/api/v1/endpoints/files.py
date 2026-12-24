@@ -1,7 +1,9 @@
 """File management REST API endpoints (FCD-09 WP-02)."""
 
+import asyncio
 import io
 import logging
+import re
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -30,6 +32,7 @@ from menu_it.api.dependencies.authentication import (
 from menu_it.api.dependencies.tenant import get_optional_organization_id
 from menu_it.api.schemas.common import APIResponse, ResponseMeta
 from menu_it.auth.principal import AuthenticatedPrincipal
+from menu_it.core.config import get_settings
 from menu_it.database.models.organization_membership import (
     MembershipStatus,
     OrganizationMembership,
@@ -153,7 +156,18 @@ async def upload_file(
 ) -> APIResponse[FileResponseData]:
     """Upload a file securely with MIME verification, size checks, and tenant isolation."""
     effective_org_id = await _resolve_authorized_org_id(session, principal, organization_id)
-    content = await file.read()
+    if visibility == FileVisibility.TENANT_PRIVATE and effective_org_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Organization ID is required for tenant-private file uploads.",
+        )
+    max_bytes = get_settings().file_max_upload_bytes
+    content = await file.read(max_bytes + 1)
+    if len(content) > max_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"File exceeds maximum allowed size of {max_bytes} bytes.",
+        )
     original_filename = file.filename or "uploaded-file"
 
     try:
@@ -248,9 +262,15 @@ async def get_file_content(
             if await service.storage.exists(key=variant_key):
                 cached_stream = await service.storage.open(key=variant_key)
                 body_bytes = cached_stream.read()
+                if body_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+                    media_type = "image/png"
+                elif body_bytes.startswith(b"\xff\xd8\xff"):
+                    media_type = "image/jpeg"
+                elif body_bytes.startswith(b"RIFF") and body_bytes[8:12] == b"WEBP":
+                    media_type = "image/webp"
             else:
-                body_bytes, media_type = _render_image_variant(
-                    raw_bytes, metadata.mime_type, variant
+                body_bytes, media_type = await asyncio.to_thread(
+                    _render_image_variant, raw_bytes, metadata.mime_type, variant
                 )
                 await service.storage.put(
                     key=variant_key,
@@ -259,19 +279,25 @@ async def get_file_content(
                 )
         except Exception as exc:
             logger.warning("Variant cache fallback for %s: %s", variant_key, exc)
-            body_bytes, media_type = _render_image_variant(raw_bytes, metadata.mime_type, variant)
+            body_bytes, media_type = await asyncio.to_thread(
+                _render_image_variant, raw_bytes, metadata.mime_type, variant
+            )
     cache_control = (
         "public, max-age=86400"
         if metadata.visibility == FileVisibility.PUBLIC
         else "private, no-store"
     )
+    safe_filename = (
+        re.sub(r"[^A-Za-z0-9._-]+", "_", metadata.original_filename).strip("_") or "file"
+    )
     return Response(
         content=body_bytes,
         media_type=media_type,
         headers={
-            "Content-Disposition": f'inline; filename="{metadata.original_filename}"',
+            "Content-Disposition": f'inline; filename="{safe_filename}"',
             "Content-Length": str(len(body_bytes)),
             "Cache-Control": cache_control,
+            "X-Content-Type-Options": "nosniff",
         },
     )
 

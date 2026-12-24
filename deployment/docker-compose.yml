@@ -142,6 +142,7 @@ services:
       dockerfile: apps/web/Dockerfile
       args:
         NEXT_PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:?PUBLIC_API_BASE_URL is required}
+        NEXT_PUBLIC_SITE_URL: ${PUBLIC_WEB_BASE_URL:?PUBLIC_WEB_BASE_URL is required}
     container_name: menu-it-web
     restart: unless-stopped
     security_opt:
@@ -154,6 +155,7 @@ services:
       PORT: '3000'
       API_BASE_URL: http://api:8000/api/v1
       NEXT_PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:?PUBLIC_API_BASE_URL is required}
+      NEXT_PUBLIC_SITE_URL: ${PUBLIC_WEB_BASE_URL:?PUBLIC_WEB_BASE_URL is required}
     ports:
       - '127.0.0.1:3000:3000'
     depends_on:

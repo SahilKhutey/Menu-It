@@ -14,6 +14,7 @@ import {
   Select,
   Stack,
 } from '@menu-it/ui';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { PageContainer } from '@/components/shell';
 import { useOptionalActiveOrganization } from '@/hooks/useActiveOrganization';
 import { useOptionalAuth } from '@/hooks/useAuth';
@@ -23,16 +24,20 @@ import { restaurantConfigApi } from '@/services/restaurant-config-api';
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-interface DayScheduleState {
-  isClosed: boolean;
+interface TimeIntervalState {
   opensAt: string;
   closesAt: string;
+}
+
+interface DayScheduleState {
+  isClosed: boolean;
+  intervals: TimeIntervalState[];
 }
 
 function makeDefaultSchedule(): Record<number, DayScheduleState> {
   const initial: Record<number, DayScheduleState> = {};
   for (let i = 0; i < 7; i += 1) {
-    initial[i] = { isClosed: false, opensAt: '09:00', closesAt: '22:00' };
+    initial[i] = { isClosed: false, intervals: [{ opensAt: '09:00', closesAt: '22:00' }] };
   }
   return initial;
 }
@@ -64,7 +69,11 @@ export default function RestaurantHoursSettingsPage(props: {
   const [excOpen, setExcOpen] = useState('10:00');
   const [excClose, setExcClose] = useState('18:00');
   const [saving, setSaving] = useState(false);
+  const [savingException, setSavingException] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<{ id: string; date: string } | null>(null);
+  const [removingException, setRemovingException] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [exceptionError, setExceptionError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
   const { reqCtx, isPending } = resolveOptionalWorkspaceContext(auth, orgCtx);
@@ -74,32 +83,77 @@ export default function RestaurantHoursSettingsPage(props: {
     if (auth && !auth.accessToken) return;
     if (orgCtx && !orgCtx.activeOrganization) return;
 
+    let cancelled = false;
     setError(null);
+    setExceptionError(null);
+    setStatus(null);
+    setSchedule(makeDefaultSchedule());
+    setExceptions([]);
+
     restaurantConfigApi
       .getHours(params.restaurantId, reqCtx)
       .then((res) => {
-        if (!res.data || res.data.length === 0) return;
-        const next = makeDefaultSchedule();
+        if (cancelled || !res.data || res.data.length === 0) return;
+        const grouped: Record<number, DayScheduleState> = {};
         for (const row of res.data) {
-          next[row.day_of_week] = {
-            isClosed: row.is_closed,
-            opensAt: toInputTime(row.opens_at, '09:00'),
-            closesAt: toInputTime(row.closes_at, '22:00'),
-          };
+          const existing = grouped[row.day_of_week] ?? { isClosed: row.is_closed, intervals: [] };
+          existing.isClosed = row.is_closed;
+          if (!row.is_closed && row.opens_at && row.closes_at) {
+            existing.intervals.push({
+              opensAt: toInputTime(row.opens_at, '09:00'),
+              closesAt: toInputTime(row.closes_at, '22:00'),
+            });
+          }
+          grouped[row.day_of_week] = existing;
+        }
+        const next = makeDefaultSchedule();
+        for (let i = 0; i < 7; i += 1) {
+          if (grouped[i]) {
+            next[i] = {
+              isClosed: grouped[i].isClosed,
+              intervals:
+                grouped[i].intervals.length > 0
+                  ? grouped[i].intervals
+                  : [{ opensAt: '09:00', closesAt: '22:00' }],
+            };
+          }
         }
         setSchedule(next);
       })
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : 'Unable to load weekly schedule.'),
-      );
+      .catch((err) => {
+        if (!cancelled)
+          setError(err instanceof Error ? err.message : 'Unable to load weekly schedule.');
+      });
     restaurantConfigApi
       .listScheduleExceptions(params.restaurantId, reqCtx)
-      .then((res) => setExceptions(res.data ?? []))
-      .catch(() => {});
+      .then((res) => {
+        if (!cancelled) setExceptions(res.data ?? []);
+      })
+      .catch((err) => {
+        if (!cancelled)
+          setExceptionError(
+            err instanceof Error ? err.message : 'Unable to load holiday exceptions.',
+          );
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [params.restaurantId, auth?.status, auth?.accessToken, orgCtx?.activeOrganization?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSave = async () => {
     if (saving || isPending) return;
+    for (let idx = 0; idx < 7; idx += 1) {
+      const day = schedule[idx];
+      if (!day || day.isClosed) continue;
+      for (const iv of day.intervals) {
+        if (iv.opensAt === iv.closesAt) {
+          setError(
+            `${WEEKDAYS[idx]}: opening and closing times cannot be identical (${iv.opensAt}).`,
+          );
+          return;
+        }
+      }
+    }
     setSaving(true);
     setError(null);
     setStatus(null);
@@ -107,19 +161,20 @@ export default function RestaurantHoursSettingsPage(props: {
       await restaurantConfigApi.replaceHours(
         params.restaurantId,
         WEEKDAYS.map((_, idx) => {
-          const day = schedule[idx] ?? { isClosed: false, opensAt: '09:00', closesAt: '22:00' };
+          const day = schedule[idx] ?? {
+            isClosed: false,
+            intervals: [{ opensAt: '09:00', closesAt: '22:00' }],
+          };
           return {
             day_of_week: idx,
             is_closed: day.isClosed,
             intervals: day.isClosed
               ? []
-              : [
-                  {
-                    opens_at: toApiTime(day.opensAt),
-                    closes_at: toApiTime(day.closesAt),
-                    closes_next_day: day.closesAt <= day.opensAt,
-                  },
-                ],
+              : day.intervals.map((iv) => ({
+                  opens_at: toApiTime(iv.opensAt),
+                  closes_at: toApiTime(iv.closesAt),
+                  closes_next_day: iv.closesAt < iv.opensAt,
+                })),
           };
         }),
         reqCtx,
@@ -136,7 +191,7 @@ export default function RestaurantHoursSettingsPage(props: {
   return (
     <PageContainer
       title="Business Hours"
-      description="Configure weekly operating days, opening/closing times, and closed overrides."
+      description="Configure weekly operating days, split shifts, opening/closing times, and closed overrides."
       breadcrumbs={[
         { label: 'Settings', href: `/dashboard/restaurants/${params.restaurantId}/settings` },
         { label: 'Business Hours' },
@@ -145,7 +200,13 @@ export default function RestaurantHoursSettingsPage(props: {
       <Stack gap="md">
         {auth && auth.status === 'unauthenticated' && (
           <Alert variant="info">
-            Please <Link href="/login">sign in</Link> to configure operating hours.
+            Please{' '}
+            <Link
+              href={`/login?next=${encodeURIComponent(`/dashboard/restaurants/${params.restaurantId}/settings/hours`)}`}
+            >
+              sign in
+            </Link>{' '}
+            to configure operating hours.
           </Alert>
         )}
         {error && <Alert variant="destructive">{error}</Alert>}
@@ -159,15 +220,14 @@ export default function RestaurantHoursSettingsPage(props: {
               {WEEKDAYS.map((day, idx) => {
                 const row = schedule[idx] ?? {
                   isClosed: false,
-                  opensAt: '09:00',
-                  closesAt: '22:00',
+                  intervals: [{ opensAt: '09:00', closesAt: '22:00' }],
                 };
                 return (
                   <div
                     key={day}
                     style={{
                       display: 'flex',
-                      alignItems: 'center',
+                      alignItems: 'flex-start',
                       justifyContent: 'space-between',
                       flexWrap: 'wrap',
                       gap: '12px',
@@ -175,31 +235,96 @@ export default function RestaurantHoursSettingsPage(props: {
                       borderBottom: '1px solid var(--border)',
                     }}
                   >
-                    <span style={{ fontWeight: 500, minWidth: '100px' }}>{day}</span>
+                    <span style={{ fontWeight: 500, minWidth: '100px', paddingTop: 6 }}>{day}</span>
                     {!row.isClosed && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <Input
-                          label={`${day} opens`}
-                          type="time"
-                          value={row.opensAt}
-                          onChange={(e) =>
-                            setSchedule((prev) => ({
-                              ...prev,
-                              [idx]: { ...row, opensAt: e.target.value },
-                            }))
-                          }
-                        />
-                        <Input
-                          label={`${day} closes`}
-                          type="time"
-                          value={row.closesAt}
-                          onChange={(e) =>
-                            setSchedule((prev) => ({
-                              ...prev,
-                              [idx]: { ...row, closesAt: e.target.value },
-                            }))
-                          }
-                        />
+                      <div style={{ display: 'grid', gap: 8 }}>
+                        {row.intervals.map((iv, ivIdx) => (
+                          <div
+                            key={`${day}-${ivIdx}`}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'flex-end',
+                              gap: '8px',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <Input
+                              label={
+                                ivIdx === 0 ? `${day} opens` : `${day} shift ${ivIdx + 1} opens`
+                              }
+                              type="time"
+                              value={iv.opensAt}
+                              onChange={(e) =>
+                                setSchedule((prev) => ({
+                                  ...prev,
+                                  [idx]: {
+                                    ...row,
+                                    intervals: row.intervals.map((item, j) =>
+                                      j === ivIdx ? { ...item, opensAt: e.target.value } : item,
+                                    ),
+                                  },
+                                }))
+                              }
+                            />
+                            <Input
+                              label={
+                                ivIdx === 0 ? `${day} closes` : `${day} shift ${ivIdx + 1} closes`
+                              }
+                              type="time"
+                              value={iv.closesAt}
+                              onChange={(e) =>
+                                setSchedule((prev) => ({
+                                  ...prev,
+                                  [idx]: {
+                                    ...row,
+                                    intervals: row.intervals.map((item, j) =>
+                                      j === ivIdx ? { ...item, closesAt: e.target.value } : item,
+                                    ),
+                                  },
+                                }))
+                              }
+                            />
+                            {row.intervals.length > 1 && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  setSchedule((prev) => ({
+                                    ...prev,
+                                    [idx]: {
+                                      ...row,
+                                      intervals: row.intervals.filter((_, j) => j !== ivIdx),
+                                    },
+                                  }))
+                                }
+                              >
+                                Remove shift
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                        <div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              setSchedule((prev) => ({
+                                ...prev,
+                                [idx]: {
+                                  ...row,
+                                  intervals: [
+                                    ...row.intervals,
+                                    { opensAt: '18:00', closesAt: '22:00' },
+                                  ],
+                                },
+                              }))
+                            }
+                          >
+                            + Add split shift
+                          </Button>
+                        </div>
                       </div>
                     )}
                     <Checkbox
@@ -226,12 +351,14 @@ export default function RestaurantHoursSettingsPage(props: {
                   onClick={() => {
                     const monday = schedule[0] ?? {
                       isClosed: false,
-                      opensAt: '09:00',
-                      closesAt: '22:00',
+                      intervals: [{ opensAt: '09:00', closesAt: '22:00' }],
                     };
                     const copied: Record<number, DayScheduleState> = {};
                     for (let i = 0; i < 7; i += 1) {
-                      copied[i] = { ...monday };
+                      copied[i] = {
+                        isClosed: monday.isClosed,
+                        intervals: monday.intervals.map((iv) => ({ ...iv })),
+                      };
                     }
                     setSchedule(copied);
                     notify({
@@ -254,6 +381,7 @@ export default function RestaurantHoursSettingsPage(props: {
           </CardHeader>
           <CardContent>
             <Stack gap="md">
+              {exceptionError && <Alert variant="destructive">{exceptionError}</Alert>}
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
                 <Input
                   label="Date"
@@ -293,10 +421,16 @@ export default function RestaurantHoursSettingsPage(props: {
                   onChange={(e) => setExcReason(e.target.value)}
                 />
                 <Button
-                  disabled={!excDate || isPending}
+                  loading={savingException}
+                  disabled={!excDate || isPending || savingException}
                   onClick={async () => {
-                    if (!excDate) return;
-                    setError(null);
+                    if (!excDate || savingException) return;
+                    if (excType === 'special_hours' && excOpen === excClose) {
+                      setExceptionError('Special hour opening and closing times cannot match.');
+                      return;
+                    }
+                    setExceptionError(null);
+                    setSavingException(true);
                     try {
                       await restaurantConfigApi.upsertScheduleException(
                         params.restaurantId,
@@ -310,7 +444,7 @@ export default function RestaurantHoursSettingsPage(props: {
                                   {
                                     opens_at: toApiTime(excOpen),
                                     closes_at: toApiTime(excClose),
-                                    closes_next_day: excClose <= excOpen,
+                                    closes_next_day: excClose < excOpen,
                                   },
                                 ]
                               : [],
@@ -326,7 +460,11 @@ export default function RestaurantHoursSettingsPage(props: {
                       setExcReason('');
                       notify({ title: 'Holiday exception saved', variant: 'success' });
                     } catch (err) {
-                      setError(err instanceof Error ? err.message : 'Unable to save exception.');
+                      setExceptionError(
+                        err instanceof Error ? err.message : 'Unable to save exception.',
+                      );
+                    } finally {
+                      setSavingException(false);
                     }
                   }}
                 >
@@ -358,21 +496,8 @@ export default function RestaurantHoursSettingsPage(props: {
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={async () => {
-                          try {
-                            await restaurantConfigApi.deleteScheduleException(
-                              params.restaurantId,
-                              ex.id,
-                              reqCtx,
-                            );
-                            setExceptions((prev) => prev.filter((item) => item.id !== ex.id));
-                            notify({ title: 'Exception removed', variant: 'info' });
-                          } catch (err) {
-                            setError(
-                              err instanceof Error ? err.message : 'Unable to delete exception.',
-                            );
-                          }
-                        }}
+                        disabled={removingException}
+                        onClick={() => setRemoveTarget({ id: ex.id, date: ex.exception_date })}
                       >
                         Remove
                       </Button>
@@ -384,6 +509,35 @@ export default function RestaurantHoursSettingsPage(props: {
           </CardContent>
         </Card>
       </Stack>
+
+      <ConfirmDialog
+        open={removeTarget !== null}
+        destructive
+        loading={removingException}
+        title={removeTarget ? `Remove exception on ${removeTarget.date}?` : 'Remove exception?'}
+        description="The restaurant will revert to its regular weekly schedule for this date."
+        confirmLabel="Remove exception"
+        onConfirm={async () => {
+          if (!removeTarget || removingException) return;
+          setRemovingException(true);
+          setExceptionError(null);
+          try {
+            await restaurantConfigApi.deleteScheduleException(
+              params.restaurantId,
+              removeTarget.id,
+              reqCtx,
+            );
+            setExceptions((prev) => prev.filter((item) => item.id !== removeTarget.id));
+            notify({ title: 'Exception removed', variant: 'info' });
+          } catch (err) {
+            setExceptionError(err instanceof Error ? err.message : 'Unable to delete exception.');
+          } finally {
+            setRemoveTarget(null);
+            setRemovingException(false);
+          }
+        }}
+        onCancel={() => setRemoveTarget(null)}
+      />
     </PageContainer>
   );
 }

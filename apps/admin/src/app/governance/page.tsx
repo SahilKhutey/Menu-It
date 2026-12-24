@@ -14,6 +14,7 @@ import {
   EmptyState,
   Input,
   Select,
+  Spinner,
   Stack,
 } from '@menu-it/ui';
 import { AdminShell } from '@/components/AdminShell';
@@ -36,14 +37,26 @@ export default function AdminGovernancePage() {
   const [audit, setAudit] = useState<PlatformAuditEventSummary[]>([]);
   const [incTitle, setIncTitle] = useState('');
   const [incSeverity, setIncSeverity] = useState('MEDIUM');
+  const [incComponent, setIncComponent] = useState('api');
+  const [incSummary, setIncSummary] = useState('');
+  const [creatingIncident, setCreatingIncident] = useState(false);
+  const [resolvingIncidentId, setResolvingIncidentId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
   const [invoiceConfirm, setInvoiceConfirm] = useState<PlatformInvoiceSummary | null>(null);
   const [complianceConfirm, setComplianceConfirm] = useState<ComplianceRequestSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
-    if (!auth?.accessToken) return;
+    if (!auth?.accessToken) {
+      setIncidents([]);
+      setInvoices([]);
+      setCompliance([]);
+      setAudit([]);
+      setMessage(null);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -114,7 +127,12 @@ export default function AdminGovernancePage() {
         {error && <Alert variant="destructive">{error}</Alert>}
         {message && <Alert variant="success">{message}</Alert>}
 
-        {!auth?.accessToken ? (
+        {auth?.status === 'loading' ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '16px 0' }}>
+            <Spinner />
+            <span>Checking session...</span>
+          </div>
+        ) : !auth?.accessToken ? (
           <Card>
             <CardHeader>
               <CardTitle>Platform Admin Sign In</CardTitle>
@@ -154,9 +172,21 @@ export default function AdminGovernancePage() {
                   >
                     <Input
                       label="Title"
-                      placeholder="Incident summary"
+                      placeholder="Incident title"
                       value={incTitle}
                       onChange={(e) => setIncTitle(e.target.value)}
+                    />
+                    <Input
+                      label="Component"
+                      placeholder="api, web, worker"
+                      value={incComponent}
+                      onChange={(e) => setIncComponent(e.target.value)}
+                    />
+                    <Input
+                      label="Summary"
+                      placeholder="Impact and mitigation notes"
+                      value={incSummary}
+                      onChange={(e) => setIncSummary(e.target.value)}
                     />
                     <Select
                       label="Severity"
@@ -170,21 +200,34 @@ export default function AdminGovernancePage() {
                       ]}
                     />
                     <Button
+                      loading={creatingIncident}
+                      disabled={creatingIncident}
                       onClick={async () => {
-                        if (!incTitle.trim()) return;
+                        if (creatingIncident) return;
                         setError(null);
+                        setMessage(null);
+                        if (!incTitle.trim() || !incComponent.trim() || !incSummary.trim()) {
+                          setError('Incident title, component, and summary are required.');
+                          return;
+                        }
+                        setCreatingIncident(true);
                         try {
                           await platformAdminApi.createIncident(auth.accessToken!, {
                             title: incTitle.trim(),
                             severity: incSeverity,
+                            component: incComponent.trim(),
+                            summary: incSummary.trim(),
                           });
                           setIncTitle('');
+                          setIncSummary('');
                           setMessage('Incident logged.');
                           await loadAll();
                         } catch (err) {
                           setError(
                             err instanceof Error ? err.message : 'Unable to create incident.',
                           );
+                        } finally {
+                          setCreatingIncident(false);
                         }
                       }}
                     >
@@ -219,8 +262,13 @@ export default function AdminGovernancePage() {
                               <Button
                                 size="sm"
                                 variant="outline"
+                                loading={resolvingIncidentId === inc.id}
+                                disabled={resolvingIncidentId === inc.id}
                                 onClick={async () => {
+                                  if (resolvingIncidentId) return;
+                                  setResolvingIncidentId(inc.id);
                                   setError(null);
+                                  setMessage(null);
                                   try {
                                     await platformAdminApi.updateIncident(
                                       auth.accessToken!,
@@ -235,6 +283,8 @@ export default function AdminGovernancePage() {
                                         ? err.message
                                         : 'Unable to resolve incident.',
                                     );
+                                  } finally {
+                                    setResolvingIncidentId(null);
                                   }
                                 }}
                               >
@@ -388,7 +438,9 @@ export default function AdminGovernancePage() {
 
       <Dialog
         open={Boolean(invoiceConfirm)}
-        onClose={() => setInvoiceConfirm(null)}
+        onClose={() => {
+          if (!actionBusy) setInvoiceConfirm(null);
+        }}
         title="Mark invoice as paid?"
         description={
           invoiceConfirm
@@ -397,21 +449,27 @@ export default function AdminGovernancePage() {
         }
       >
         <DialogFooter>
-          <Button variant="outline" onClick={() => setInvoiceConfirm(null)}>
+          <Button variant="outline" disabled={actionBusy} onClick={() => setInvoiceConfirm(null)}>
             Cancel
           </Button>
           <Button
+            loading={actionBusy}
             onClick={async () => {
-              if (!invoiceConfirm || !auth?.accessToken) return;
+              if (!invoiceConfirm || !auth?.accessToken || actionBusy) return;
               const inv = invoiceConfirm;
-              setInvoiceConfirm(null);
+              setActionBusy(true);
               setError(null);
+              setMessage(null);
               try {
                 await platformAdminApi.markInvoicePaid(auth.accessToken, inv.id);
+                setInvoiceConfirm(null);
                 setMessage(`Invoice ${inv.invoice_number} marked PAID.`);
                 await loadAll();
               } catch (err) {
+                setInvoiceConfirm(null);
                 setError(err instanceof Error ? err.message : 'Unable to mark invoice paid.');
+              } finally {
+                setActionBusy(false);
               }
             }}
           >
@@ -422,7 +480,9 @@ export default function AdminGovernancePage() {
 
       <Dialog
         open={Boolean(complianceConfirm)}
-        onClose={() => setComplianceConfirm(null)}
+        onClose={() => {
+          if (!actionBusy) setComplianceConfirm(null);
+        }}
         title="Complete compliance request?"
         description={
           complianceConfirm
@@ -431,23 +491,33 @@ export default function AdminGovernancePage() {
         }
       >
         <DialogFooter>
-          <Button variant="outline" onClick={() => setComplianceConfirm(null)}>
+          <Button
+            variant="outline"
+            disabled={actionBusy}
+            onClick={() => setComplianceConfirm(null)}
+          >
             Cancel
           </Button>
           <Button
+            loading={actionBusy}
             onClick={async () => {
-              if (!complianceConfirm || !auth?.accessToken) return;
+              if (!complianceConfirm || !auth?.accessToken || actionBusy) return;
               const req = complianceConfirm;
-              setComplianceConfirm(null);
+              setActionBusy(true);
               setError(null);
+              setMessage(null);
               try {
                 await platformAdminApi.processComplianceRequest(auth.accessToken, req.id);
+                setComplianceConfirm(null);
                 setMessage('Compliance request marked completed.');
                 await loadAll();
               } catch (err) {
+                setComplianceConfirm(null);
                 setError(
                   err instanceof Error ? err.message : 'Unable to process compliance request.',
                 );
+              } finally {
+                setActionBusy(false);
               }
             }}
           >

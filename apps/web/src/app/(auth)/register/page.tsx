@@ -29,7 +29,13 @@ export default function RegisterPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const next = params.get('next');
-    if (next && next.startsWith('/') && !next.startsWith('//')) {
+    if (
+      next &&
+      next.startsWith('/') &&
+      !next.startsWith('//') &&
+      !next.startsWith('/\\') &&
+      !/[\r\n\t\\]/.test(next)
+    ) {
       setNextPath(next);
     }
   }, []);
@@ -43,6 +49,10 @@ export default function RegisterPage() {
 
     if (displayName.trim().length < 2) {
       setError('Full name must be at least 2 characters.');
+      return;
+    }
+    if (!email.trim() || !email.includes('@')) {
+      setError('Please enter a valid email address.');
       return;
     }
     if (password.length < 12) {
@@ -85,7 +95,10 @@ export default function RegisterPage() {
           >
             Sign in to workspace
           </Link>
-          <Link href="/verify-email" className="secondary-button">
+          <Link
+            href={nextPath ? `/verify-email?next=${encodeURIComponent(nextPath)}` : '/verify-email'}
+            className="secondary-button"
+          >
             Verify email
           </Link>
         </div>
@@ -160,7 +173,10 @@ export default function RegisterPage() {
           Create account
         </Button>
         <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--muted-foreground)' }}>
-          Already have an account? <Link href="/login">Sign in</Link>
+          Already have an account?{' '}
+          <Link href={nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : '/login'}>
+            Sign in
+          </Link>
         </p>
       </Stack>
     </form>

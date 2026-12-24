@@ -14,5 +14,11 @@ export const apiConfig = {
   get baseUrl(): string {
     return resolveDefaultApiBaseUrl();
   },
+  get publicBaseUrl(): string {
+    if (process.env.NEXT_PUBLIC_API_BASE_URL) {
+      return process.env.NEXT_PUBLIC_API_BASE_URL;
+    }
+    return resolveDefaultApiBaseUrl();
+  },
   timeoutMs: 15_000,
 } as const;

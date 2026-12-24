@@ -155,7 +155,10 @@ export default function RestaurantBranchOverridesPage() {
   useEffect(() => {
     if (!restaurantId) return;
     if (auth && auth.status === 'loading') return;
-    if (auth && !auth.accessToken) return;
+    if (auth && !auth.accessToken) {
+      setLoadingBase(false);
+      return;
+    }
     if (orgCtx && !orgCtx.activeOrganization?.id) return;
 
     let cancelled = false;
@@ -218,7 +221,10 @@ export default function RestaurantBranchOverridesPage() {
   useEffect(() => {
     if (!selectedBranchId || !restaurantId) return;
     if (auth && auth.status === 'loading') return;
-    if (auth && !auth.accessToken) return;
+    if (auth && !auth.accessToken) {
+      setLoadingBase(false);
+      return;
+    }
     if (orgCtx && !orgCtx.activeOrganization?.id) return;
 
     void loadEffectiveBranchConfig(selectedBranchId);
@@ -316,6 +322,7 @@ export default function RestaurantBranchOverridesPage() {
       setStatus('Branch overrides saved.');
       notify({ title: 'Branch overrides saved', variant: 'success' });
     } catch (err) {
+      await loadEffectiveBranchConfig(selectedBranchId).catch(() => undefined);
       setError(err instanceof Error ? err.message : 'Failed to save branch overrides.');
     } finally {
       setSaving(false);
@@ -394,10 +401,19 @@ export default function RestaurantBranchOverridesPage() {
       }
     >
       <Stack gap="lg">
+        {auth && auth.status === 'unauthenticated' && !auth.accessToken && (
+          <Alert variant="info">
+            Please{' '}
+            <Link href={`/login?next=/dashboard/restaurants/${restaurantId}/settings/branches`}>
+              sign in
+            </Link>{' '}
+            to manage branch overrides.
+          </Alert>
+        )}
         {error && <Alert variant="destructive">{error}</Alert>}
         {status && <Alert variant="success">{status}</Alert>}
 
-        {loadingBase ? (
+        {auth && auth.status === 'unauthenticated' && !auth.accessToken ? null : loadingBase ? (
           <Card>
             <CardContent style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 24 }}>
               <Spinner />
@@ -647,7 +663,7 @@ export default function RestaurantBranchOverridesPage() {
                                 key={dayName}
                                 style={{
                                   display: 'grid',
-                                  gridTemplateColumns: '110px 90px 1fr 1fr',
+                                  gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
                                   gap: 12,
                                   alignItems: 'center',
                                 }}

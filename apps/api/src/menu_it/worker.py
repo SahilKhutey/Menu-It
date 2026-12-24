@@ -15,8 +15,10 @@ from sqlalchemy import select
 
 from menu_it.core.config import get_settings
 from menu_it.core.logging import configure_logging
+from menu_it.database.engine import engine
 from menu_it.database.models.analytics_admin import WebhookEndpoint, WebhookEndpointEvent
 from menu_it.database.session import AsyncSessionFactory
+from menu_it.database.tenant_scope import set_database_organization_id
 from menu_it.platform.container import build_platform_services
 from menu_it.platform.events.dispatcher import OutboxDispatcher
 from menu_it.services.analytics_admin import IntegrationAndWebhookService
@@ -34,6 +36,7 @@ async def _fanout_webhooks_for_events(
     async with AsyncSessionFactory() as session:
         svc = IntegrationAndWebhookService(session)
         for organization_id, event_type, payload in events:
+            await set_database_organization_id(session, organization_id)
             endpoints = list(
                 (
                     await session.execute(
@@ -55,6 +58,7 @@ async def _fanout_webhooks_for_events(
             )
             for ep in endpoints:
                 try:
+                    await set_database_organization_id(session, organization_id)
                     await svc.dispatch_webhook_event(
                         organization_id=organization_id,
                         endpoint=ep,
@@ -97,18 +101,21 @@ async def run_worker_loop() -> None:
             loop.add_signal_handler(sig, stop_event.set)
 
     logger.info("Menu-It outbox worker started (poll_interval=%ss)", settings.outbox_poll_interval)
-    while not stop_event.is_set():
-        try:
-            stats = await run_once(batch_size=settings.outbox_batch_size)
-            if stats["events_published"] or stats["webhooks_attempted"]:
-                logger.info("Worker batch processed: %s", stats)
-        except Exception as exc:
-            logger.exception("Worker batch failed: %s", exc)
-        try:
-            await asyncio.wait_for(stop_event.wait(), timeout=settings.outbox_poll_interval)
-        except TimeoutError:
-            continue
-    logger.info("Menu-It outbox worker stopped cleanly.")
+    try:
+        while not stop_event.is_set():
+            try:
+                stats = await run_once(batch_size=settings.outbox_batch_size)
+                if stats["events_published"] or stats["webhooks_attempted"]:
+                    logger.info("Worker batch processed: %s", stats)
+            except Exception as exc:
+                logger.exception("Worker batch failed: %s", exc)
+            try:
+                await asyncio.wait_for(stop_event.wait(), timeout=settings.outbox_poll_interval)
+            except TimeoutError:
+                continue
+    finally:
+        await engine.dispose()
+        logger.info("Menu-It outbox worker stopped cleanly.")
 
 
 if __name__ == "__main__":

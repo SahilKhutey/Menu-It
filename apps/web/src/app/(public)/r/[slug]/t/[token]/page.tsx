@@ -10,6 +10,8 @@ export default async function PublicTableQRRedirectPage(props: {
   let tableId = '';
   let diningSessionId = '';
 
+  let qrError = '';
+
   try {
     const res = await fetch(
       `${apiConfig.baseUrl}/public/r/${encodeURIComponent(params.slug)}/t/${encodeURIComponent(params.token)}`,
@@ -21,9 +23,11 @@ export default async function PublicTableQRRedirectPage(props: {
       tableCode = json?.data?.table_code || '';
       tableId = json?.data?.table_id || '';
       diningSessionId = json?.data?.dining_session_id || '';
+    } else {
+      qrError = res.status === 404 || res.status === 410 ? 'invalid_table' : 'unavailable';
     }
   } catch {
-    // Fallback to restaurant menu even if lookup fails
+    qrError = 'unavailable';
   }
 
   const query = new URLSearchParams();
@@ -31,6 +35,7 @@ export default async function PublicTableQRRedirectPage(props: {
   if (tableCode) query.set('table', tableCode);
   if (tableId) query.set('tableId', tableId);
   if (diningSessionId) query.set('session', diningSessionId);
+  if (qrError) query.set('qrError', qrError);
   const qs = query.toString();
   redirect(`/restaurants/${encodeURIComponent(params.slug)}${qs ? `?${qs}` : ''}`);
 }

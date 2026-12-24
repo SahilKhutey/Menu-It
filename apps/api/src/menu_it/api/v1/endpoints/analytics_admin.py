@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import re
 from datetime import UTC, date, datetime
 from typing import Annotated, Any
 from uuid import UUID
@@ -33,11 +34,16 @@ from menu_it.database.models.branch import Branch
 from menu_it.database.models.organization import Organization, OrganizationStatus
 from menu_it.database.models.organization_profile import OrganizationProfile
 from menu_it.database.models.payments import Subscription, SubscriptionInvoice, SubscriptionPlan
-from menu_it.database.models.platform import PlatformMembership, PlatformMembershipStatus
+from menu_it.database.models.platform import (
+    PlatformMembership,
+    PlatformMembershipStatus,
+    PlatformRole,
+)
 from menu_it.database.models.restaurant import Restaurant
 from menu_it.database.models.security_audit import SecurityAuditEventModel
 from menu_it.database.models.user import User, UserStatus
 from menu_it.database.session import get_db_session
+from menu_it.domain.base.errors import EntityNotFoundError
 from menu_it.services.analytics_admin import (
     AnalyticsAdminError,
     IntegrationAndWebhookService,
@@ -66,6 +72,7 @@ async def _require_platform_admin(
             select(PlatformMembership).where(
                 PlatformMembership.user_id == principal.user_id,
                 PlatformMembership.status == PlatformMembershipStatus.ACTIVE,
+                PlatformMembership.role == PlatformRole.PLATFORM_ADMIN,
             )
         )
     ).scalar_one_or_none()
@@ -108,7 +115,7 @@ class WebhookEndpointIn(BaseModel):
 
 
 class ExportRequestIn(BaseModel):
-    report_type: str = "DAILY_SALES"
+    report_type: str = Field(default="DAILY_SALES", pattern="^[A-Z0-9_]{1,64}$")
     format: str = Field(default="CSV", pattern="^(CSV|XLSX|PDF)$")
 
 
@@ -398,8 +405,8 @@ async def test_restaurant_webhook(
         data={
             "id": str(delivery.id),
             "status": delivery.status,
-            "response_status_code": delivery.response_status_code,
-            "last_error": delivery.last_error,
+            "response_status_code": delivery.response_code,
+            "last_error": delivery.response_summary,
         },
         request_id=get_request_id(request),
     )
@@ -502,7 +509,12 @@ async def download_restaurant_export(
     job = await session.get(ReportExportJob, export_id)
     if not job or job.organization_id != tenant.organization_id:
         raise HTTPException(status_code=404, detail="Export job not found.")
-    if job.expires_at.replace(tzinfo=UTC) < datetime.now(UTC):
+    expires_at = (
+        job.expires_at.replace(tzinfo=UTC)
+        if job.expires_at.tzinfo is None
+        else job.expires_at.astimezone(UTC)
+    )
+    if expires_at < datetime.now(UTC):
         raise HTTPException(status_code=410, detail="Export download link has expired.")
     raw = job.content_text or ""
     if raw.startswith("b64:"):
@@ -516,10 +528,14 @@ async def download_restaurant_export(
         "PDF": "application/pdf",
     }
     ext = fmt.lower()
+    safe_name = re.sub(r"[^a-z0-9_-]", "_", (job.report_type or "export").lower())[:64] or "export"
     return Response(
         content=content,
         media_type=media_map.get(fmt, "application/octet-stream"),
-        headers={"Content-Disposition": f'attachment; filename="{job.report_type.lower()}.{ext}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}.{ext}"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -992,7 +1008,12 @@ async def update_platform_incident(
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found.")
     new_status = str(payload.get("status", "")).upper()
-    if new_status in {"OPEN", "INVESTIGATING", "MITIGATED", "RESOLVED"}:
+    if new_status:
+        if new_status not in {"OPEN", "INVESTIGATING", "MITIGATED", "RESOLVED"}:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Invalid incident status: {new_status}",
+            )
         inc.status = new_status
         if new_status == "RESOLVED":
             inc.resolved_at = datetime.now(UTC)
@@ -1142,7 +1163,10 @@ async def mark_platform_invoice_paid(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> APIResponse[dict[str, Any]]:
     await _require_platform_admin(principal, session)
-    inv = await SubscriptionBillingService(session).settle_invoice(invoice_id)
+    try:
+        inv = await SubscriptionBillingService(session).settle_invoice(invoice_id)
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     await session.commit()
     return success_response(
         data={"id": str(inv.id), "status": inv.status},

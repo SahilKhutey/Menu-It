@@ -27,6 +27,9 @@ fi
 echo "[deploy] Previous release: ${OLD_TAG:-none}"
 echo "[deploy] Candidate release: $IMAGE_TAG"
 
+# Ensure backing database and cache are running before backup & migration
+compose up -d --wait postgres redis
+
 # Fail-closed pre-deployment backup
 "$SCRIPT_DIR/pre-deploy-backup.sh"
 
@@ -40,7 +43,7 @@ compose run --rm --no-deps api alembic upgrade head
 compose up -d --remove-orphans
 
 # Verify endpoints before recording release
-"$SCRIPT_DIR/smoke.sh"
+COMPOSE_FILE="$COMPOSE_FILE" "$SCRIPT_DIR/smoke.sh"
 
 if [[ -n "$OLD_TAG" && "$OLD_TAG" != "$IMAGE_TAG" ]]; then
   printf '%s\n' "$OLD_TAG" > previous-release

@@ -42,6 +42,7 @@ export default function QRCodesStudioPage() {
   const [previewSvg, setPreviewSvg] = useState<string | null>(null);
   const [previewQr, setPreviewQr] = useState<QRCodeDTO | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<QRCodeDTO | null>(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const restaurantBranches = useMemo(
@@ -58,22 +59,33 @@ export default function QRCodesStudioPage() {
 
   const loadQrCodes = useCallback(async () => {
     if (!accessToken || !activeOrganization || !restaurantId) return;
+    setLoading(true);
     setError(null);
     try {
       const res = await publishingApi.listQrCodes(accessToken, activeOrganization.id, restaurantId);
       setQrCodes(res.data ?? []);
     } catch (err) {
+      setQrCodes([]);
       setError(err instanceof Error ? err.message : 'Unable to load QR codes.');
+    } finally {
+      setLoading(false);
     }
   }, [accessToken, activeOrganization, restaurantId]);
 
   useEffect(() => {
+    setQrCodes([]);
+    setPreviewQr(null);
+    setPreviewSvg(null);
     void loadQrCodes();
   }, [loadQrCodes]);
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     if (!accessToken || !activeOrganization || !restaurantId || !label.trim()) return;
+    if (targetType === 'branch' && restaurantBranches.length > 0 && !branchId) {
+      setError('Select a branch for this branch-targeted QR code.');
+      return;
+    }
     setError(null);
     try {
       await publishingApi.createQrCode(accessToken, activeOrganization.id, restaurantId, {
@@ -119,6 +131,26 @@ export default function QRCodesStudioPage() {
     downloadTextFile(filename, previewSvg, 'image/svg+xml;charset=utf-8');
   }
 
+  async function handleDownloadSvgById(qrId: string, qrLabel: string) {
+    if (!accessToken || !activeOrganization || !restaurantId) return;
+    try {
+      const svg = await publishingApi.fetchQrSvg(
+        accessToken,
+        activeOrganization.id,
+        restaurantId,
+        qrId,
+      );
+      const filename = `${slugify(qrLabel || 'menu-qr') || 'menu-qr'}.svg`;
+      downloadTextFile(filename, svg, 'image/svg+xml;charset=utf-8');
+    } catch (err) {
+      notify({
+        title: 'SVG download failed',
+        description: err instanceof Error ? err.message : 'Unable to download QR SVG.',
+        variant: 'error',
+      });
+    }
+  }
+
   async function handleDownloadPng(qrId: string, qrLabel: string) {
     if (!accessToken || !activeOrganization || !restaurantId) return;
     try {
@@ -157,6 +189,7 @@ export default function QRCodesStudioPage() {
       notify({ title: 'QR code deleted', variant: 'info' });
       await loadQrCodes();
     } catch (err) {
+      setDeleteTarget(null);
       setError(err instanceof Error ? err.message : 'Unable to delete QR code.');
     }
   }
@@ -165,8 +198,23 @@ export default function QRCodesStudioPage() {
     <PageContainer
       title="QR Code Studio"
       description="Generate, preview, print, and download scannable SVG and PNG QR codes for restaurants, branches, and tables."
+      actions={
+        <Button
+          variant="outline"
+          loading={loading}
+          disabled={!accessToken || !restaurantId}
+          onClick={() => void loadQrCodes()}
+        >
+          Refresh
+        </Button>
+      }
     >
       <Stack gap="lg">
+        {!accessToken && (
+          <Alert variant="info">
+            Please <Link href="/login?next=/publishing/qr-codes">sign in</Link> to manage QR codes.
+          </Alert>
+        )}
         <div
           style={{
             display: 'flex',
@@ -374,6 +422,13 @@ export default function QRCodesStudioPage() {
                         onClick={() => handlePreview(qr)}
                       >
                         Preview SVG
+                      </Button>
+                      <Button
+                        variant="outline"
+                        aria-label={`Download SVG for QR code ${qr.label}`}
+                        onClick={() => void handleDownloadSvgById(qr.id, qr.label)}
+                      >
+                        Download SVG
                       </Button>
                       <Button
                         variant="outline"

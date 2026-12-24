@@ -1,4 +1,4 @@
-import { Container, Stack } from '@menu-it/ui';
+import { Alert, Container, Stack } from '@menu-it/ui';
 import { PublicLayout } from '@/components/layout';
 import {
   PublicRestaurantsDirectoryClient,
@@ -6,21 +6,35 @@ import {
 } from '@/components/public/PublicRestaurantsDirectoryClient';
 import { apiConfig } from '@/config/api.config';
 
-async function fetchPublishedRestaurants(): Promise<PublishedRestaurantItem[]> {
+async function fetchPublishedRestaurants(): Promise<{
+  restaurants: PublishedRestaurantItem[];
+  error: string | null;
+}> {
   try {
     const res = await fetch(`${apiConfig.baseUrl}/public/sitemap/restaurants`, {
       cache: 'no-store',
     });
-    if (!res.ok) return [];
+    if (!res.ok) {
+      return {
+        restaurants: [],
+        error: `Unable to load restaurants right now (HTTP ${res.status}). Please try again shortly.`,
+      };
+    }
     const json = await res.json();
-    return Array.isArray(json?.data) ? (json.data as PublishedRestaurantItem[]) : [];
+    return {
+      restaurants: Array.isArray(json?.data) ? (json.data as PublishedRestaurantItem[]) : [],
+      error: null,
+    };
   } catch {
-    return [];
+    return {
+      restaurants: [],
+      error: 'Unable to reach the restaurant directory service. Please refresh to try again.',
+    };
   }
 }
 
 export default async function PublicRestaurantsPage() {
-  const restaurants = await fetchPublishedRestaurants();
+  const { restaurants, error } = await fetchPublishedRestaurants();
 
   return (
     <PublicLayout>
@@ -32,7 +46,13 @@ export default async function PublicRestaurantsPage() {
               Browse published digital menus and order directly from participating restaurants.
             </p>
           </div>
-          <PublicRestaurantsDirectoryClient restaurants={restaurants} />
+          {error ? (
+            <Alert variant="destructive" title="Directory unavailable">
+              {error}
+            </Alert>
+          ) : (
+            <PublicRestaurantsDirectoryClient restaurants={restaurants} />
+          )}
         </Stack>
       </Container>
     </PublicLayout>

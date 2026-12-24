@@ -236,9 +236,9 @@ def test_arc11_t019_stop_backend_with_sigterm_graceful_shutdown():
 
 
 def test_arc11_t020_restart_frontend_container_resilience():
-    """T020: Frontend Compose declaration specifies restart policy unless-stopped."""
+    """T020: Web Compose declaration specifies restart policy unless-stopped."""
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text(encoding="utf-8"))
-    assert compose["services"]["frontend"]["restart"] == "unless-stopped"
+    assert compose["services"]["web"]["restart"] == "unless-stopped"
 
 
 def test_arc11_t021_restart_worker_during_processing_work_recoverable():
@@ -262,19 +262,20 @@ def test_arc11_t021_restart_worker_during_processing_work_recoverable():
 
 
 def test_arc11_t022_read_only_root_filesystem_in_production():
-    """T022: Production Compose profile declares read_only: true and tmpfs."""
+    """T022: Legacy production Compose profile declares read_only: true and tmpfs."""
     prod_compose = yaml.safe_load((INFRA_DIR / "compose" / "compose.production.yaml").read_text(encoding="utf-8"))
-    for svc in ["backend", "frontend", "worker"]:
+    for svc in ["api", "web", "admin"]:
         assert prod_compose["services"][svc]["read_only"] is True
         assert "/tmp" in prod_compose["services"][svc]["tmpfs"]
 
 
 def test_arc11_t023_restrict_container_capabilities():
-    """T023: Production Compose specifies no-new-privileges: true."""
-    prod_compose = yaml.safe_load((INFRA_DIR / "compose" / "compose.production.yaml").read_text(encoding="utf-8"))
-    for svc in ["backend", "worker", "reverse_proxy"]:
+    """T023: Authoritative production Compose specifies no-new-privileges: true and cap_drop ALL."""
+    prod_compose = yaml.safe_load((INFRA_DIR / "compose" / "compose.menu-it.production.yaml").read_text(encoding="utf-8"))
+    for svc in ["api", "worker", "outbox-worker", "web", "admin"]:
         opts = prod_compose["services"][svc].get("security_opt", [])
         assert "no-new-privileges:true" in opts
+        assert "ALL" in prod_compose["services"][svc].get("cap_drop", [])
 
 
 def test_arc11_t024_scan_images_manifest_security_checklist():
@@ -324,31 +325,31 @@ def test_arc11_t027_start_postgres_healthcheck():
 
 
 def test_arc11_t028_start_all_required_services_declared():
-    """T028: Required services (frontend, backend, worker, postgres) present."""
+    """T028: Required services (web, admin, api, worker, postgres) present."""
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text(encoding="utf-8"))
-    for s in ["frontend", "backend", "worker", "postgres"]:
+    for s in ["web", "admin", "api", "worker", "postgres"]:
         assert s in compose["services"]
 
 
 def test_arc11_t029_named_volumes_declared_for_data_persistence():
-    """T029: postgres_data and modularmenu_media volumes declared."""
+    """T029: menu_it_postgres_data and menu_it_media volumes declared."""
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text(encoding="utf-8"))
-    assert "postgres_data" in compose["volumes"]
-    assert "modularmenu_media" in compose["volumes"]
+    assert "menu_it_postgres_data" in compose["volumes"]
+    assert "menu_it_media" in compose["volumes"]
 
 
 def test_arc11_t030_restart_policies_configured():
     """T030: Restart policy unless-stopped configured on critical services."""
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text(encoding="utf-8"))
-    for s in ["frontend", "backend", "worker", "postgres"]:
+    for s in ["web", "admin", "api", "worker", "postgres"]:
         assert compose["services"][s]["restart"] == "unless-stopped"
 
 
 def test_arc11_t031_verify_internal_network_isolation():
-    """T031: Production Compose enforces internal application and database networks."""
-    compose = yaml.safe_load((INFRA_DIR / "compose" / "compose.production.yaml").read_text(encoding="utf-8"))
-    assert compose["networks"]["application_net"]["internal"] is True
-    assert compose["networks"]["database_net"]["internal"] is True
+    """T031: Authoritative production Compose enforces internal application and database networks."""
+    compose = yaml.safe_load((INFRA_DIR / "compose" / "compose.menu-it.production.yaml").read_text(encoding="utf-8"))
+    assert compose["networks"]["application"]["internal"] is True
+    assert compose["networks"]["database"]["internal"] is True
 
 
 def test_arc11_t032_verify_database_host_binding():
@@ -365,7 +366,7 @@ def test_arc11_t033_disable_redis_core_flows_remain_available():
     """T033: Redis is in an optional profile; core services do not depend on Redis."""
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text(encoding="utf-8"))
     assert "redis" in compose["services"].get("redis", {}).get("profiles", [])
-    assert "redis" not in compose["services"]["backend"].get("depends_on", {})
+    assert "redis" not in compose["services"]["api"].get("depends_on", {})
 
 
 def test_arc11_t034_stop_redis_safe_degradation():
@@ -398,8 +399,8 @@ def test_arc11_t036_restore_postgresql_services_recover():
 def test_arc11_t037_remove_application_container_durable_data_unaffected():
     """T037: Persistent media and database volumes declared outside container lifecycle."""
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text(encoding="utf-8"))
-    backend_vols = compose["services"]["backend"]["volumes"]
-    assert any("modularmenu_media:/app/storage" in v for v in backend_vols)
+    api_vols = compose["services"]["api"]["volumes"]
+    assert any("menu_it_media:/app/storage" in v for v in api_vols)
 
 
 def test_arc11_t038_recreate_application_container_restores_state():
@@ -415,9 +416,9 @@ def test_arc11_t039_verify_volume_permissions():
 
 
 def test_arc11_t040_verify_production_compose_no_bind_mounts():
-    """T040: Production Compose contains no source bind mounts for application code."""
-    prod_compose = yaml.safe_load((INFRA_DIR / "compose" / "compose.production.yaml").read_text(encoding="utf-8"))
-    for svc in ["frontend", "backend", "worker"]:
+    """T040: Authoritative production Compose contains no source bind mounts for application code."""
+    prod_compose = yaml.safe_load((INFRA_DIR / "compose" / "compose.menu-it.production.yaml").read_text(encoding="utf-8"))
+    for svc in ["web", "admin", "api", "worker", "outbox-worker"]:
         vols = prod_compose["services"][svc].get("volumes", [])
         for v in vols:
             assert not v.startswith("./") and not v.startswith("../"), f"Bind mount found in {svc}: {v}"
@@ -511,10 +512,10 @@ def test_arc11_t052_test_database_restart_recovery():
 
 
 def test_arc11_t053_test_backup_execution_script():
-    """T053: Backup script executes pg_dump with custom format."""
+    """T053: Backup script executes pg_dump with custom format (-Fc) and validates archive listing."""
     script = (INFRA_DIR / "scripts" / "backup-postgres.sh").read_text(encoding="utf-8")
-    assert "--format=custom" in script
-    assert "--no-owner" in script
+    assert "-Fc" in script
+    assert "pg_restore --list" in script
 
 
 def test_arc11_t054_test_backup_integrity_checksum():
@@ -579,17 +580,17 @@ def test_arc11_t062_oversized_upload_limit_enforced():
 
 
 def test_arc11_t063_api_upstream_routing():
-    """T063: /api/ requests routed to backend upstream."""
+    """T063: /api/ requests routed to menu_api upstream."""
     conf = (INFRA_DIR / "proxy" / "nginx.conf").read_text(encoding="utf-8")
     assert "location /api/ {" in conf
-    assert "proxy_pass http://backend_upstream;" in conf
+    assert "proxy_pass http://menu_api;" in conf
 
 
 def test_arc11_t064_frontend_upstream_routing():
-    """T064: Root / requests routed to frontend upstream."""
+    """T064: Root / requests routed to menu_web upstream."""
     conf = (INFRA_DIR / "proxy" / "nginx.conf").read_text(encoding="utf-8")
     assert "location / {" in conf
-    assert "proxy_pass http://frontend_upstream;" in conf
+    assert "proxy_pass http://menu_web;" in conf
 
 
 def test_arc11_t065_internal_database_not_publicly_reachable():
@@ -824,35 +825,34 @@ def test_arc11_t085_outbox_backlog_growth_telemetry():
 # ==============================================================================
 
 def test_arc11_t086_pull_request_ci_workflow():
-    """T086: quality-gates.yml runs on pull_request and push to main/develop."""
-    qg = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "quality-gates.yml").read_text(encoding="utf-8"))
+    """T086: ci.yml runs on pull_request and push to main/develop."""
+    qg = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
     on_section = qg.get("on") or qg.get(True)
     assert "main" in on_section["pull_request"]["branches"]
     assert "develop" in on_section["pull_request"]["branches"]
 
 
 def test_arc11_t087_backend_test_failure_gates():
-    """T087: backend-quality job runs ruff and architecture tests."""
-    qg = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "quality-gates.yml").read_text(encoding="utf-8"))
-    steps = [s["name"] for s in qg["jobs"]["backend-quality"]["steps"]]
-    assert any("Gate 1" in s for s in steps)
-    assert any("Gate 2" in s for s in steps)
+    """T087: backend-quality job runs ruff and pytest."""
+    qg = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    steps = qg["jobs"]["backend-quality"]["steps"]
+    assert any("ruff check" in s.get("run", "") for s in steps)
+    assert any("pytest" in s.get("run", "") for s in steps)
 
 
 def test_arc11_t088_frontend_test_failure_gates():
-    """T088: frontend-quality job runs tsc, lint, and build."""
-    qg = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "quality-gates.yml").read_text(encoding="utf-8"))
-    steps = [s["name"] for s in qg["jobs"]["frontend-quality"]["steps"]]
-    assert any("Type Check" in s for s in steps)
-    assert any("Build Verification" in s for s in steps)
+    """T088: frontend-quality job runs typecheck, lint, test, and build."""
+    qg = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    steps = qg["jobs"]["frontend-quality"]["steps"]
+    assert any("typecheck" in s.get("run", "") for s in steps)
+    assert any("build" in s.get("run", "") for s in steps)
 
 
 def test_arc11_t089_architecture_test_failure_gates():
-    """T089: Architecture boundary enforcement step present in CI."""
-    qg = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "quality-gates.yml").read_text(encoding="utf-8"))
-    b_steps = qg["jobs"]["backend-quality"]["steps"]
-    arch_step = [s for s in b_steps if "Gate 2" in s["name"]][0]
-    assert "pytest tests/architecture/" in arch_step["run"]
+    """T089: Database migration validation gate present in CI."""
+    qg = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    db_steps = qg["jobs"]["database-integration"]["steps"]
+    assert any("alembic upgrade head" in s.get("run", "") for s in db_steps)
 
 
 def test_arc11_t090_secret_scan_finding_policy():
@@ -882,16 +882,17 @@ def test_arc11_t093_image_scan_critical_finding_policy():
 
 
 def test_arc11_t094_staging_deployment_verifies_migration():
-    """T094: deploy.sh script runs migration prior to restarting application."""
+    """T094: deploy.sh backs up, runs migration prior to starting app, and runs smoke checks."""
     script = (INFRA_DIR / "scripts" / "deploy.sh").read_text(encoding="utf-8")
-    assert "migrate.sh" in script
-    assert "smoke-test.sh" in script
+    assert "pre-deploy-backup.sh" in script
+    assert "alembic upgrade head" in script
+    assert "smoke.sh" in script
 
 
 def test_arc11_t095_production_approval_gate_manifest():
-    """T095: Production Compose profile requires RUNTIME_ENV_FILE injection."""
-    prod_compose = yaml.safe_load((INFRA_DIR / "compose" / "compose.production.yaml").read_text(encoding="utf-8"))
-    assert "${RUNTIME_ENV_FILE" in str(prod_compose["services"]["backend"]["env_file"])
+    """T095: Authoritative production Compose profile requires RUNTIME_ENV_FILE injection."""
+    prod_compose = yaml.safe_load((INFRA_DIR / "compose" / "compose.menu-it.production.yaml").read_text(encoding="utf-8"))
+    assert "${RUNTIME_ENV_FILE" in str(prod_compose["services"]["api"]["env_file"])
 
 
 # ==============================================================================

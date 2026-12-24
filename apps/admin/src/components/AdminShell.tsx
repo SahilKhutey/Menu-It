@@ -3,7 +3,8 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Badge, Container, SkipLink } from '@menu-it/ui';
+import { Badge, Button, Container, SkipLink } from '@menu-it/ui';
+import { useOptionalAdminAuth } from '@/components/AdminAuthProvider';
 
 const ADMIN_NAV_ITEMS = [
   { href: '/', label: 'Overview' },
@@ -29,6 +30,7 @@ export function AdminShell({
   padding = '40px 24px',
 }: AdminShellProps) {
   const pathname = usePathname();
+  const auth = useOptionalAdminAuth();
 
   return (
     <div className="admin-shell">
@@ -58,6 +60,11 @@ export function AdminShell({
           <Badge variant="outline">
             {process.env.NEXT_PUBLIC_APP_ENV?.toUpperCase() || 'CONSOLE'}
           </Badge>
+          {auth?.accessToken && (
+            <Button variant="outline" size="sm" onClick={() => void auth.logout()}>
+              Sign Out
+            </Button>
+          )}
         </nav>
       </header>
 
