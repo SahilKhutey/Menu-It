@@ -79,7 +79,7 @@ async def test_postgres_force_rls_blocks_cross_tenant_queries_under_nobypassrls(
                 text(
                     """
                     INSERT INTO organizations (id, name, slug, status)
-                    VALUES (:oa, 'RLS Victim', :sa, 'active'),
+                    VALUES (:oa, 'RLS Victim', :sa, 'provisioning'),
                            (:ob, 'RLS Attacker', :sb, 'active')
                     """
                 ),
@@ -91,11 +91,15 @@ async def test_postgres_force_rls_blocks_cross_tenant_queries_under_nobypassrls(
                 },
             )
             await conn.execute(
+                text("UPDATE organizations SET status = 'active' WHERE id = :oa"),
+                {"oa": org_a},
+            )
+            await conn.execute(
                 text(
                     """
                     INSERT INTO restaurants (id, organization_id, name, slug, timezone, status)
-                    VALUES (:ra, :oa, 'Victim Bistro', :sra, 'UTC', 'active'),
-                           (:rb, :ob, 'Attacker Bistro', :srb, 'UTC', 'active')
+                    VALUES (:ra, :oa, 'Victim Bistro', :sra, 'UTC', 'suspended'),
+                           (:rb, :ob, 'Attacker Bistro', :srb, 'UTC', 'archived')
                     """
                 ),
                 {
@@ -106,6 +110,10 @@ async def test_postgres_force_rls_blocks_cross_tenant_queries_under_nobypassrls(
                     "ob": org_b,
                     "srb": f"attacker-{rest_b.hex[:8]}",
                 },
+            )
+            await conn.execute(
+                text("UPDATE restaurants SET status = 'active' WHERE id IN (:ra, :rb)"),
+                {"ra": rest_a, "rb": rest_b},
             )
 
         async with app_engine.begin() as conn:
