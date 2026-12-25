@@ -16,3 +16,27 @@ groups:
           severity: critical
         annotations:
           summary: "Elevated HTTP 5xx error rate on Menu-It API"
+
+      - alert: MenuItHighP95Latency
+        expr: histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le)) > 1.0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Menu-It API p95 latency exceeded 1s for 5 minutes"
+
+      - alert: MenuItBackgroundJobFailures
+        expr: sum(rate(background_jobs_total{status="failed"}[5m])) > 0.01
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Background job failures detected in Menu-It worker"
+
+      - alert: MenuItRateLimitSpike
+        expr: sum(rate(rate_limit_exceeded_total[5m])) > 1.0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Sustained rate-limit breaches detected on Menu-It API"

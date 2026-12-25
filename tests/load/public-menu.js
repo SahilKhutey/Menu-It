@@ -15,7 +15,7 @@ export const options = {
 };
 
 const BASE_URL = __ENV.BASE_URL || "http://localhost:8000";
-const MENU_PATH = __ENV.MENU_PATH || "/api/v1/public/storefront/demo-bistro";
+const MENU_PATH = __ENV.MENU_PATH || "/api/v1/public/storefront/pilot-bistro";
 
 export default function () {
   const response = http.get(`${BASE_URL}${MENU_PATH}`);

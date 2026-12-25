@@ -140,3 +140,43 @@ jobs:
             test-results/
             /tmp/api-e2e.log
           if-no-files-found: ignore
+
+  cross-browser-smoke:
+    name: Cross-Browser & Mobile Safari Smoke (Firefox, WebKit)
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:8000/api/v1
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+      API_BASE_URL: http://127.0.0.1:8000/api/v1
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable Corepack & pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.11.0 --activate
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Frontend Applications
+        run: |
+          pnpm --filter @menu-it/web build
+          pnpm --filter @menu-it/admin build
+
+      - name: Install Firefox & WebKit Browsers
+        run: pnpm exec playwright install --with-deps firefox webkit
+
+      - name: Run Cross-Browser Smoke (Firefox & WebKit)
+        run: >-
+          pnpm exec playwright test tests/e2e/compatibility tests/e2e/mobile
+          --project=firefox --project=webkit --project=mobile-safari
+          --reporter=list,github
+        env:
+          CI: "true"
