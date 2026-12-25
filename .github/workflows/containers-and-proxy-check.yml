@@ -37,7 +37,6 @@ jobs:
           AUTH_SECRET_KEY: "00000000000000000000000000000000"
           INTEGRATION_ENCRYPTION_KEY: "00000000000000000000000000000000"
           PAYMENT_WEBHOOK_SECRET: "00000000000000000000000000000000"
-          RUNTIME_ENV_FILE: infrastructure/compose/.env.production.example
           PUBLIC_WEB_BASE_URL: https://menu.example.com
           PUBLIC_API_BASE_URL: https://api.example.com/api/v1
           PUBLIC_ADMIN_BASE_URL: https://admin.example.com
@@ -51,7 +50,7 @@ jobs:
         run: |
           docker compose -f compose.yaml config -q
           docker compose -f deployment/docker-compose.yml config -q
-          docker compose -f infrastructure/compose/compose.menu-it.production.yaml config -q
+          RUNTIME_ENV_FILE="${PWD}/infrastructure/compose/.env.production.example" docker compose -f infrastructure/compose/compose.menu-it.production.yaml config -q
 
       - name: Validate Caddyfile
         run: |
