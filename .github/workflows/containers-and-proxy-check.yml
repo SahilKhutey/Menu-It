@@ -1,0 +1,116 @@
+name: Container Builds, Compose & Caddy Validation
+
+on:
+  pull_request:
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "deployment/**"
+      - "infrastructure/proxy/Caddyfile"
+      - "infrastructure/compose/**"
+      - "compose.yaml"
+      - ".github/workflows/containers-and-proxy-check.yml"
+  push:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: containers-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-compose-and-caddy:
+    name: Compose Config & Caddyfile Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Validate Compose Files
+        env:
+          POSTGRES_PASSWORD: ci_dummy_password_32_chars_long_123
+          AUTH_SECRET_KEY: ci_dummy_auth_secret_key_32_chars_long
+          INTEGRATION_ENCRYPTION_KEY: ci_dummy_enc_key_at_least_32_chars_long
+          PAYMENT_WEBHOOK_SECRET: ci_dummy_webhook_secret_32_chars_long
+          PUBLIC_WEB_BASE_URL: https://menu.example.com
+          PUBLIC_API_BASE_URL: https://api.example.com/api/v1
+          PUBLIC_ADMIN_BASE_URL: https://admin.example.com
+          CORS_ORIGINS: https://menu.example.com,https://admin.example.com
+          WEB_DOMAIN: menu.example.com
+          ADMIN_DOMAIN: admin.example.com
+          API_DOMAIN: api.example.com
+          ACME_EMAIL: ops@example.com
+          IMAGE_TAG: ci-check
+          GHCR_OWNER: sahilkhutey
+        run: |
+          docker compose -f compose.yaml config -q
+          docker compose -f deployment/docker-compose.yml config -q
+          docker compose -f infrastructure/compose/compose.menu-it.production.yaml config -q
+
+      - name: Validate Caddyfile
+        run: |
+          docker run --rm \
+            -e WEB_DOMAIN=menu.example.com \
+            -e ADMIN_DOMAIN=admin.example.com \
+            -e API_DOMAIN=api.example.com \
+            -e ACME_EMAIL=ops@example.com \
+            -v "${PWD}/infrastructure/proxy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+  verify-docker-images:
+    name: Verify Production Docker Image Builds (No Push)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build API Image (apps/api)
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/api
+          file: apps/api/Dockerfile
+          load: true
+          push: false
+          tags: menu-it-api:ci
+          cache-from: type=gha,scope=api-ci
+          cache-to: type=gha,mode=max,scope=api-ci
+
+      - name: Smoke Check API Image Import & Alembic Head
+        run: |
+          docker run --rm menu-it-api:ci python -c "import menu_it.main; print('API_IMAGE_OK')"
+          docker run --rm menu-it-api:ci alembic heads
+
+      - name: Build Web Image (apps/web)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          load: false
+          push: false
+          build-args: |
+            NEXT_PUBLIC_API_BASE_URL=https://api.example.com/api/v1
+            NEXT_PUBLIC_SITE_URL=https://menu.example.com
+          tags: menu-it-web:ci
+          cache-from: type=gha,scope=web-ci
+          cache-to: type=gha,mode=max,scope=web-ci
+
+      - name: Build Admin Image (apps/admin)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/admin/Dockerfile
+          load: false
+          push: false
+          build-args: |
+            NEXT_PUBLIC_API_BASE_URL=https://api.example.com/api/v1
+          tags: menu-it-admin:ci
+          cache-from: type=gha,scope=admin-ci
+          cache-to: type=gha,mode=max,scope=admin-ci

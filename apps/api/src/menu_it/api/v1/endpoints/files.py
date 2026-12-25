@@ -315,10 +315,10 @@ async def delete_file(
     organization_id: Annotated[UUID | None, Depends(get_optional_organization_id)] = None,
     x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
 ) -> APIResponse[dict[str, str]]:
-    """Mark a file as deleted with authorization verification."""
+    """Mark a file as deleted and purge cached display/thumb image variants post-commit."""
     effective_org_id = await _resolve_authorized_org_id(session, principal, organization_id)
     try:
-        await service.delete_file(
+        metadata = await service.delete_file(
             file_id=file_id,
             current_org_id=effective_org_id,
             current_user_id=principal.user_id,
@@ -331,6 +331,15 @@ async def delete_file(
     except FileAccessDeniedError as exc:
         await session.rollback()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+
+    if metadata.mime_type.startswith("image/"):
+        for variant_name in _IMAGE_VARIANT_SIZES:
+            variant_key = f".variants/{metadata.id}_{variant_name}_{metadata.checksum_sha256[:12]}"
+            try:
+                if await service.storage.exists(key=variant_key):
+                    await service.storage.delete(key=variant_key)
+            except Exception as exc:
+                logger.warning("Failed to delete cached variant %s: %s", variant_key, exc)
 
     return APIResponse(
         success=True,

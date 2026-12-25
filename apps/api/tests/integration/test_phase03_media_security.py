@@ -237,3 +237,17 @@ async def test_public_media_variants_and_cross_tenant_isolation(
         "data"
     ]
     assert after_del["image_url"] is None
+
+    # Deleting an image file purges cached display/thumb variants post-commit
+    from menu_it.core.config import get_settings
+    from menu_it.platform.files.infrastructure.local_storage import LocalFileStorage
+
+    storage = LocalFileStorage(root=get_settings().file_storage_root)
+    assert any(
+        p.name.startswith(f"{pub_file['id']}_") for p in (storage.root / ".variants").glob("*")
+    )
+    del_file_res = authed_client.delete(f"/api/v1/files/{pub_file['id']}", headers=headers_a)
+    assert del_file_res.status_code == 200
+    assert not any(
+        p.name.startswith(f"{pub_file['id']}_") for p in (storage.root / ".variants").glob("*")
+    )

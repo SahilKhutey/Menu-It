@@ -89,13 +89,25 @@ async def test_engine() -> AsyncIterator[AsyncEngine]:
             cursor.close()
 
     async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.drop_all)
+        if connection.dialect.name == "postgresql":
+            from sqlalchemy import text
+
+            await connection.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
+            await connection.execute(text("CREATE SCHEMA public"))
+        else:
+            await connection.run_sync(Base.metadata.drop_all)
         await connection.run_sync(Base.metadata.create_all)
 
     yield engine
 
     async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.drop_all)
+        if connection.dialect.name == "postgresql":
+            from sqlalchemy import text
+
+            await connection.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
+            await connection.execute(text("CREATE SCHEMA public"))
+        else:
+            await connection.run_sync(Base.metadata.drop_all)
 
     await engine.dispose()
 
