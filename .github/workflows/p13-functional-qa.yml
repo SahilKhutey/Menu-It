@@ -1,0 +1,55 @@
+name: P13 Functional QA
+
+on:
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install API
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e "./apps/api[dev]"
+
+      - name: Run backend lint & tests
+        run: |
+          python -m ruff check apps/api/src apps/api/tests
+          python -m pytest apps/api/tests/unit/test_phase03_services.py apps/api/tests/unit/test_phase04_config.py apps/api/tests/unit/test_phase05_menu_domain.py apps/api/tests/unit/test_phase06_publishing.py apps/api/tests/unit/test_phase07_table_operations.py apps/api/tests/unit/test_phase08_ordering.py apps/api/tests/unit/test_phase09_payments_billing.py apps/api/tests/unit/test_phase10_kitchen.py apps/api/tests/unit/test_phase11_customer_experience.py apps/api/tests/unit/test_phase12_analytics_admin.py apps/api/tests/unit/test_phase13_production_readiness.py apps/api/tests/api apps/api/tests/security apps/api/tests/contract apps/api/tests/integration -q -m "not slow"
+
+  frontend-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.11.0 --activate
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate Web & Admin
+        run: pnpm validate

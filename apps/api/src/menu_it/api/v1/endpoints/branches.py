@@ -4,6 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from menu_it.api.dependencies.request_context import get_request_id
@@ -13,7 +14,8 @@ from menu_it.api.schemas.common import APIResponse
 from menu_it.authorization.permissions import Permission
 from menu_it.authorization.policies import ORGANIZATION_ROLE_PERMISSIONS
 from menu_it.database.models.branch import BranchStatus
-from menu_it.database.models.branch_assignment import BranchRole
+from menu_it.database.models.branch_assignment import BranchAssignment, BranchRole
+from menu_it.database.models.organization_membership import MembershipStatus
 from menu_it.database.session import get_db_session
 from menu_it.domain.base.errors import DomainError, EntityNotFoundError
 from menu_it.exceptions.domain import ResourceConflictError
@@ -28,13 +30,40 @@ from menu_it.services.branch_management import BranchManagementService
 router = APIRouter(prefix="/branches", tags=["Branches"])
 
 
-def _check_branch_permission(tenant: TenantContext, permission: Permission) -> None:
+async def _require_branch_scope_permission(
+    session: AsyncSession,
+    tenant: TenantContext,
+    branch_id: UUID,
+    permission: Permission,
+) -> None:
+    """Enforce organization-level permission or branch-scoped assignment authority (P03-07)."""
     perms = ORGANIZATION_ROLE_PERMISSIONS.get(tenant.organization_role, set())
-    if permission not in perms:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Permission '{permission.value}' required.",
+    if permission in perms:
+        return
+
+    res = await session.execute(
+        select(BranchAssignment).where(
+            BranchAssignment.organization_id == tenant.organization_id,
+            BranchAssignment.branch_id == branch_id,
+            BranchAssignment.user_id == tenant.user_id,
+            BranchAssignment.status == MembershipStatus.ACTIVE,
         )
+    )
+    assignment = res.scalar_one_or_none()
+    if assignment is not None:
+        if assignment.role == BranchRole.BRANCH_MANAGER and permission in {
+            Permission.BRANCH_READ,
+            Permission.BRANCH_UPDATE,
+            Permission.STAFF_READ,
+        }:
+            return
+        if assignment.role == BranchRole.BRANCH_STAFF and permission == Permission.BRANCH_READ:
+            return
+
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=f"Permission '{permission.value}' required for branch '{branch_id}'.",
+    )
 
 
 def _handle_error(exc: Exception) -> None:
@@ -61,7 +90,7 @@ async def get_branch(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> APIResponse[BranchResponse]:
     """Get branch details scoped to active organization."""
-    _check_branch_permission(tenant, Permission.BRANCH_READ)
+    await _require_branch_scope_permission(session, tenant, branch_id, Permission.BRANCH_READ)
     svc = BranchManagementService(session)
     try:
         branch = await svc.get_branch(organization_id=tenant.organization_id, branch_id=branch_id)
@@ -88,7 +117,7 @@ async def update_branch(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> APIResponse[BranchResponse]:
     """Update branch operational details and address."""
-    _check_branch_permission(tenant, Permission.BRANCH_UPDATE)
+    await _require_branch_scope_permission(session, tenant, branch_id, Permission.BRANCH_UPDATE)
     svc = BranchManagementService(session)
     try:
         branch = await svc.update_branch(
@@ -133,7 +162,7 @@ async def activate_branch(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> APIResponse[BranchResponse]:
     """Activate a suspended or inactive branch."""
-    _check_branch_permission(tenant, Permission.BRANCH_UPDATE)
+    await _require_branch_scope_permission(session, tenant, branch_id, Permission.BRANCH_UPDATE)
     svc = BranchManagementService(session)
     try:
         branch = await svc.transition_status(
@@ -168,7 +197,7 @@ async def suspend_branch(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> APIResponse[BranchResponse]:
     """Suspend an active branch."""
-    _check_branch_permission(tenant, Permission.BRANCH_UPDATE)
+    await _require_branch_scope_permission(session, tenant, branch_id, Permission.BRANCH_UPDATE)
     svc = BranchManagementService(session)
     try:
         branch = await svc.transition_status(
@@ -203,7 +232,7 @@ async def list_branch_assignments(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> APIResponse[list[BranchAssignmentResponse]]:
     """List all staff assignments for a branch."""
-    _check_branch_permission(tenant, Permission.BRANCH_READ)
+    await _require_branch_scope_permission(session, tenant, branch_id, Permission.BRANCH_READ)
     svc = BranchManagementService(session)
     try:
         items = await svc.list_assignments(
@@ -233,7 +262,9 @@ async def upsert_branch_assignment(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> APIResponse[BranchAssignmentResponse]:
     """Assign an organization member to a specific branch."""
-    _check_branch_permission(tenant, Permission.BRANCH_MANAGE_ASSIGNMENTS)
+    await _require_branch_scope_permission(
+        session, tenant, branch_id, Permission.BRANCH_MANAGE_ASSIGNMENTS
+    )
     svc = BranchManagementService(session)
     try:
         role_enum = BranchRole(payload.role)
@@ -275,7 +306,9 @@ async def remove_branch_assignment(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> APIResponse[dict[str, str]]:
     """Remove a user's assignment from a branch."""
-    _check_branch_permission(tenant, Permission.BRANCH_MANAGE_ASSIGNMENTS)
+    await _require_branch_scope_permission(
+        session, tenant, branch_id, Permission.BRANCH_MANAGE_ASSIGNMENTS
+    )
     svc = BranchManagementService(session)
     try:
         await svc.remove_assignment(

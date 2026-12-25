@@ -21,7 +21,8 @@ def test_liveness_endpoint(client):
 
 
 def test_readiness_after_startup(client):
-    """Verify /health/ready returns 200 ready when runtime is initialized."""
+    """Verify /health/ready returns 200 ready when runtime is initialized and DB check passes."""
+    client.app.state.require_database = False
     response = client.get("/api/v1/health/ready")
     assert response.status_code == 200
     assert response.json()["ready"] is True

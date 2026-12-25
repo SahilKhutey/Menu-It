@@ -44,6 +44,10 @@ from menu_it.domain.restaurant_configuration import (
     evaluate_open_status,
     validate_daily_intervals,
 )
+from menu_it.domain.restaurant_configuration.phase04_config import (
+    LocalizationConfig,
+    MenuAppearanceConfig,
+)
 from menu_it.platform.cache.service import CacheService
 from menu_it.platform.events.contracts import EventEnvelope
 from menu_it.platform.events.publisher import OutboxEventPublisher
@@ -319,6 +323,22 @@ class RestaurantConfigurationService:
         )
         await self.session.flush()
         return branding
+
+    async def get_menu_appearance(
+        self, organization_id: UUID, restaurant_id: UUID
+    ) -> MenuAppearanceConfig:
+        """Return validated menu presentation settings stored under branding theme_settings."""
+        branding = await self.get_branding(organization_id, restaurant_id)
+        raw = (branding.theme_settings or {}).get("menu_appearance", {})
+        return MenuAppearanceConfig.model_validate(raw)
+
+    async def get_localization_config(
+        self, organization_id: UUID, restaurant_id: UUID
+    ) -> LocalizationConfig:
+        """Return validated localization settings stored under branding theme_settings."""
+        branding = await self.get_branding(organization_id, restaurant_id)
+        raw = (branding.theme_settings or {}).get("localization", {})
+        return LocalizationConfig.model_validate(raw)
 
     # ------------------------------------------------------------------
     # Weekly Hours & Schedule Exceptions
@@ -695,15 +715,17 @@ class RestaurantConfigurationService:
     ) -> BranchConfiguration:
         cfg = await self.get_branch_configuration_record(organization_id, restaurant_id, branch_id)
         if display_name_override is not None:
-            cfg.display_name_override = display_name_override
+            cfg.display_name_override = display_name_override.strip() or None
         if public_phone_override is not None:
-            cfg.public_phone_override = public_phone_override
+            cfg.public_phone_override = public_phone_override.strip() or None
         if schedule_override_enabled is not None:
             cfg.schedule_override_enabled = schedule_override_enabled
         if service_override_enabled is not None:
             cfg.service_override_enabled = service_override_enabled
         if settings is not None:
-            cfg.settings = dict(settings)
+            merged_settings = dict(cfg.settings or {})
+            merged_settings.update(settings)
+            cfg.settings = merged_settings
         cfg.revision += 1
 
         await self._record_event_and_audit(
@@ -866,6 +888,7 @@ class RestaurantConfigurationService:
         actor_user_id: UUID,
         reset_schedule: bool = True,
         reset_services: bool = True,
+        reset_menus: bool = True,
         correlation_id: str | None = None,
     ) -> BranchConfiguration:
         cfg = await self.get_branch_configuration_record(organization_id, restaurant_id, branch_id)
@@ -885,6 +908,11 @@ class RestaurantConfigurationService:
                     BranchServiceConfiguration.branch_id == branch_id,
                 )
             )
+        if reset_menus:
+            updated_settings = dict(cfg.settings or {})
+            updated_settings.pop("menu_ids", None)
+            updated_settings.pop("default_menu_id", None)
+            cfg.settings = updated_settings
         cfg.display_name_override = None
         cfg.public_phone_override = None
         cfg.revision += 1
@@ -1061,6 +1089,7 @@ class RestaurantConfigurationService:
                     service_override_enabled=b_cfg.service_override_enabled,
                     service_overrides=b_services,
                     weekly_hours_override={k: tuple(v) for k, v in b_hours.items()},
+                    settings=dict(b_cfg.settings or {}),
                 )
 
         return build_effective_configuration(

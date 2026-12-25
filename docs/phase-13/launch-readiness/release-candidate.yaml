@@ -1,0 +1,42 @@
+release:
+  product: Menu-It
+  phase: P13-12
+  channel: pilot
+  version: "0.1.0-rc.1"
+
+source:
+  repository: "https://github.com/SahilKhutey/Menu-It"
+  branch: "develop"
+  commit_sha: "98b778d3e74d5bca695e54049abba645d7718655"
+
+scope:
+  enabled_modules:
+    - identity
+    - organizations
+    - restaurants
+    - branches
+    - configuration
+    - menus
+    - publishing
+    - table_operations
+    - ordering
+    - payments
+    - billing
+    - kitchen
+    - customer_experience
+    - analytics_admin
+
+quality:
+  unit_tests: passed
+  integration_tests: passed
+  security_scan: passed
+  frontend_builds: passed
+  api_build: verified_in_process
+  migration_validation: single_head_0020
+  uat: pending_staging_signoff
+
+approval:
+  engineering: pending
+  security: pending
+  operations: pending
+  product: pending

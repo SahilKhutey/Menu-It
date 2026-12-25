@@ -196,8 +196,8 @@ class FileService:
         current_user_id: UUID | None = None,
         is_platform_admin: bool = False,
         correlation_id: str | None = None,
-    ) -> None:
-        """Authorize and soft-delete a file."""
+    ) -> FileMetadata:
+        """Authorize and soft-delete a file, returning its metadata for post-commit cleanup."""
         meta = await self.repository.get_by_id(file_id)
         if meta is None:
             raise FileNotFoundException(f"File '{file_id}' was not found.")
@@ -227,3 +227,4 @@ class FileService:
                     metadata={"filename": meta.original_filename},
                 )
             )
+        return meta

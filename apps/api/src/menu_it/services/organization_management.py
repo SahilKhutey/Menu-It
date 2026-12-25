@@ -82,9 +82,12 @@ class OrganizationManagementService:
         try:
             await self.session.flush()
         except IntegrityError as exc:
-            raise ResourceConflictError(
-                f"Organization slug '{clean_slug}' is already taken."
-            ) from exc
+            err_msg = str(exc.orig).lower() if exc.orig is not None else str(exc).lower()
+            if "uq_organizations_slug" in err_msg or ("unique" in err_msg and "slug" in err_msg):
+                raise ResourceConflictError(
+                    f"Organization slug '{clean_slug}' is already taken."
+                ) from exc
+            raise
 
         owner_membership = OrganizationMembership(
             organization_id=org.id,

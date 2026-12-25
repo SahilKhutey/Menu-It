@@ -1,57 +1,132 @@
-name: Build & Verify Container Artifacts
+name: Build & Publish Container Artifacts
 
 on:
-  push:
+  workflow_run:
+    workflows:
+      - CI Quality Orchestrator
+    types: [completed]
     branches:
       - main
       - develop
-    tags:
-      - "v*"
-      - "fcd-*"
   workflow_dispatch:
 
 permissions:
   contents: read
   packages: write
+  security-events: write
+
+concurrency:
+  group: image-publish-${{ github.event.workflow_run.head_branch || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-containers:
-    name: Build Reproducible Docker Images
+    name: Build, Scan & Push Reproducible Docker Images
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Code
+      - name: Determine Target Commit & Registry Owner
+        id: vars
+        shell: bash
+        run: |
+          TARGET_SHA="${{ github.event.workflow_run.head_sha }}"
+          if [[ -z "$TARGET_SHA" ]]; then
+            TARGET_SHA="${{ github.sha }}"
+          fi
+          echo "sha_full=$TARGET_SHA" >> "$GITHUB_OUTPUT"
+          echo "sha_short=${TARGET_SHA:0:7}" >> "$GITHUB_OUTPUT"
+          echo "owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout Exact Tested Commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.vars.outputs.sha_full }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Determine Git Commit Digest
-        id: vars
-        run: echo "sha_short=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build Menu-It API Image
-        uses: docker/build-push-action@v5
+      - name: Build & Push Menu-It API Image
+        id: build_api
+        uses: docker/build-push-action@v6
         with:
           context: apps/api
           file: apps/api/Dockerfile
-          push: false
-          tags: menu-it-api:${{ steps.vars.outputs.sha_short }}
-          load: true
+          push: true
+          tags: |
+            ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-api:${{ steps.vars.outputs.sha_full }}
+            ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-api:${{ steps.vars.outputs.sha_short }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+          provenance: true
+          sbom: true
 
-      - name: Build Menu-It Web Image
-        uses: docker/build-push-action@v5
+      - name: Scan Menu-It API Image (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-api:${{ steps.vars.outputs.sha_full }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+
+      - name: Build & Push Menu-It Web Image
+        id: build_web
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: apps/web/Dockerfile
-          push: false
-          tags: menu-it-web:${{ steps.vars.outputs.sha_short }}
-          load: true
+          push: true
+          build-args: |
+            NEXT_PUBLIC_API_BASE_URL=${{ vars.PROD_API_BASE_URL }}
+            NEXT_PUBLIC_SITE_URL=${{ vars.PROD_WEB_BASE_URL }}
+          tags: |
+            ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-web:${{ steps.vars.outputs.sha_full }}
+            ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-web:${{ steps.vars.outputs.sha_short }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+          provenance: true
+          sbom: true
 
-      - name: Build Menu-It Admin Image
-        uses: docker/build-push-action@v5
+      - name: Scan Menu-It Web Image (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-web:${{ steps.vars.outputs.sha_full }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+
+      - name: Build & Push Menu-It Admin Image
+        id: build_admin
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: apps/admin/Dockerfile
-          push: false
-          tags: menu-it-admin:${{ steps.vars.outputs.sha_short }}
-          load: true
+          push: true
+          build-args: |
+            NEXT_PUBLIC_API_BASE_URL=${{ vars.PROD_API_BASE_URL }}
+          tags: |
+            ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-admin:${{ steps.vars.outputs.sha_full }}
+            ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-admin:${{ steps.vars.outputs.sha_short }}
+          cache-from: type=gha,scope=admin
+          cache-to: type=gha,mode=max,scope=admin
+          provenance: true
+          sbom: true
+
+      - name: Scan Menu-It Admin Image (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ghcr.io/${{ steps.vars.outputs.owner }}/menu-it-admin:${{ steps.vars.outputs.sha_full }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL

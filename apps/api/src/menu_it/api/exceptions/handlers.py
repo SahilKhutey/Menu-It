@@ -76,12 +76,16 @@ def register_api_exception_handlers(app: FastAPI) -> None:
             )
 
         code = ErrorCode.INTERNAL_ERROR.value
-        if exc.status_code == 401:
+        if exc.status_code == 400:
+            code = ErrorCode.BAD_REQUEST.value
+        elif exc.status_code == 401:
             code = ErrorCode.AUTHENTICATION_REQUIRED.value
         elif exc.status_code == 403:
             code = ErrorCode.PERMISSION_DENIED.value
         elif exc.status_code == 404:
             code = ErrorCode.RESOURCE_NOT_FOUND.value
+        elif exc.status_code == 405:
+            code = ErrorCode.METHOD_NOT_ALLOWED.value
         elif exc.status_code == 409:
             code = ErrorCode.RESOURCE_CONFLICT.value
         elif exc.status_code == 412:

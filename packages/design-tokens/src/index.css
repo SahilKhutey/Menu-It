@@ -42,9 +42,19 @@ img, svg, video {
   height: auto;
 }
 
+:root {
+  --focus-outline-width: 3px;
+  --focus-outline-offset: 2px;
+  --control-min-height: 44px;
+  --control-min-width: 44px;
+  --text-line-height: 1.5;
+  --heading-line-height: 1.25;
+  --accessible-border-width: 1px;
+}
+
 :focus-visible {
-  outline: 3px solid var(--ring);
-  outline-offset: 2px;
+  outline: var(--focus-outline-width) solid var(--ring);
+  outline-offset: var(--focus-outline-offset);
 }
 
 @media (prefers-reduced-motion: reduce) {

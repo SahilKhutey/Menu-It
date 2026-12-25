@@ -9,17 +9,17 @@ from menu_it.core.config import get_settings
 from menu_it.database.session import get_db_session
 from menu_it.platform.audit.publisher import LoggingAuditEventPublisher
 from menu_it.platform.files.application.service import FileService
-from menu_it.platform.files.infrastructure.local_storage import LocalFileStorage
 from menu_it.platform.files.infrastructure.repository import FileRepository
+from menu_it.platform.files.infrastructure.s3_storage import build_file_storage
 
 
 def get_file_service(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FileService:
-    """Construct request-scoped FileService backed by active db session and storage root."""
+    """Construct request-scoped FileService backed by active db session and storage backend."""
     settings = get_settings()
     repo = FileRepository(session)
-    storage = LocalFileStorage(root=settings.file_storage_root)
+    storage = build_file_storage(settings)
     audit_pub = LoggingAuditEventPublisher()
     return FileService(
         repository=repo,

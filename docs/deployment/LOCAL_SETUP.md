@@ -1,36 +1,60 @@
 # Local Development Setup Guide
-**ModularMenu Operational Documentation**
+
+**Menu-It Operational Documentation**
 
 ## 1. Prerequisites
-- Docker Engine >= 24.0 and Docker Compose >= 2.20
-- Python 3.12+ and Poetry / venv
-- Node.js 20+ and pnpm >= 9.0
+
+- Python 3.12+
+- Node.js 20+ (CI uses Node.js 22) and `pnpm` (`pnpm@11.11.0`)
+- Docker Engine >= 24.0 and Docker Compose >= 2.20 (optional for containerized runs or PostgreSQL/Redis)
 
 ## 2. Initial Setup
+
 ```bash
 # Clone the repository
 git clone https://github.com/SahilKhutey/Menu-It.git
 cd Menu-It
 
-# Copy local development configuration
-cp .env.example .env
-
-# Install backend dependencies
-cd backend
-python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-
-# Install frontend dependencies
-cd ../frontend
+# Install monorepo JS/TS dependencies
 pnpm install
+
+# Install API dependencies in editable/dev mode
+cd apps/api
+pip install -e ".[dev]"
+cd ../..
+
+# Seed demo organizations, restaurants, menus, QR codes, and storefront data
+pnpm seed:mvp
 ```
 
-## 3. Starting the Local Stack
+## 3. Running Locally (Host Processes)
+
 ```bash
-# From repository root
-docker compose -f compose.yaml -f compose.dev.yaml up -d
+# Run API (:8000), Web (:3000), and Platform Admin (:3001) concurrently
+pnpm dev
 ```
-- Frontend UI: `http://localhost:3000`
-- Backend API Docs: `http://localhost:8000/docs`
-- Healthcheck: `http://localhost:8000/health/live`\n
+
+Or run individually with `pnpm dev:api`, `pnpm dev:web`, and `pnpm dev:admin`.
+
+- Public Restaurant Directory: `http://localhost:3000/restaurants`
+- Seeded Customer Menu: `http://localhost:3000/r/pilot-bistro`
+- Restaurant Operator Dashboard: `http://localhost:3000/dashboard`
+- Platform Admin Portal: `http://localhost:3001`
+- FastAPI OpenAPI Docs: `http://localhost:8000/api/v1/docs`
+- Liveness Probe: `http://localhost:8000/api/v1/health/live`
+- Platform Health Probe: `http://localhost:8000/api/v1/health/platform`
+
+Seeded local accounts from `pnpm seed:mvp`:
+
+- Restaurant Owner: `pilot-owner@menuit.dev` / `PilotPass123!`
+- Platform Admin: `platform-admin@menuit.dev` / `AdminPass123!`
+
+## 4. Running via Docker Compose
+
+```bash
+# Authoritative local development stack (PostgreSQL 17, API, worker, web, admin)
+docker compose -f compose.yaml up -d --build
+
+# Include Redis when exercising Redis-backed cache/workers locally
+docker compose -f compose.yaml --profile redis up -d --build
+```

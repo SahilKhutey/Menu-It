@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from menu_it.api.exceptions.handlers import register_api_exception_handlers
+from menu_it.api.middleware.rate_limit import RateLimitMiddleware
 from menu_it.api.middleware.request_id import RequestIDMiddleware
 from menu_it.api.middleware.request_logging import RequestLoggingMiddleware
 from menu_it.api.middleware.security_headers import SecurityHeadersMiddleware
@@ -67,6 +68,7 @@ def create_application() -> FastAPI:
 
     # Middleware Stack
     # (Middlewares added last execute first on requests, last on responses)
+    application.add_middleware(RateLimitMiddleware)
     application.add_middleware(RequestIDMiddleware)
     application.add_middleware(RequestTimingMiddleware)
     application.add_middleware(RequestLoggingMiddleware)

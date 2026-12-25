@@ -1,42 +1,52 @@
-.PHONY: install lint format test backend-test frontend-test typecheck architecture-test run-backend run-frontend seed validate-e2e clean
+.PHONY: install lint format test backend-test frontend-test typecheck seed e2e validate clean
 
 install:
-	cd backend && pip install -r requirements.txt
-	cd frontend && pnpm install
+	pnpm install
+	cd apps/api && pip install -e ".[dev]"
 
 lint:
-	cd backend && ruff check .
-	cd frontend && pnpm run lint
+	cd apps/api && ruff check src tests
+	pnpm -r lint
 
 format:
-	cd backend && ruff format .
-	cd frontend && npx prettier --write "src/**/*.{ts,tsx,css,json}"
+	cd apps/api && ruff format src tests
+	pnpm format
 
 test: backend-test frontend-test
 
 backend-test:
-	pytest tests/ -v
+	cd apps/api && python -m pytest tests -v
 
 frontend-test:
-	cd frontend && pnpm run build
+	pnpm test
 
 typecheck:
-	cd frontend && npx tsc --noEmit
+	pnpm -r typecheck
 
-architecture-test:
-	pytest tests/architecture -v
+build:
+	pnpm build
 
-run-backend:
-	cd backend && uvicorn app.main:app --reload --port 8000
+run-api:
+	pnpm dev:api
 
-run-frontend:
-	cd frontend && pnpm run dev
+run-web:
+	pnpm dev:web
+
+run-admin:
+	pnpm dev:admin
+
+run-dev:
+	pnpm dev
 
 seed:
-	cd backend && python -m app.seed
+	pnpm seed:mvp
 
-validate-e2e:
-	python scripts/validate_arc02_e2e.py
+e2e:
+	pnpm test:e2e:chromium
+
+validate:
+	pnpm validate
+	cd apps/api && ruff format --check src tests && ruff check src tests && python -m pytest tests/unit tests/security -v
 
 clean:
 	find . -type d -name "__pycache__" -exec rm -rf {} +

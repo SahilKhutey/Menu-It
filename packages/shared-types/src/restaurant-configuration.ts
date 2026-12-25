@@ -26,6 +26,8 @@ export interface RestaurantBrandingDTO {
   alternate_logo_asset_id?: string | null;
   cover_asset_id?: string | null;
   favicon_asset_id?: string | null;
+  logo_url?: string | null;
+  cover_image_url?: string | null;
   primary_color?: string | null;
   secondary_color?: string | null;
   accent_color?: string | null;
@@ -36,6 +38,32 @@ export interface RestaurantBrandingDTO {
   theme_preset?: string | null;
   theme_settings: Record<string, unknown>;
   revision: number;
+}
+
+export interface EffectiveConfigurationDTO {
+  organization_id: string;
+  restaurant_id: string;
+  branch_id?: string | null;
+  display_name: string;
+  timezone: string;
+  currency_code: string;
+  public_phone?: string | null;
+  enabled_services: string[];
+  operational_settings: Record<string, unknown>;
+  revision: number;
+  display_name_override?: string | null;
+  public_phone_override?: string | null;
+  schedule_override_enabled?: boolean;
+  service_override_enabled?: boolean;
+  settings: {
+    menu_ids?: string[] | null;
+    default_menu_id?: string | null;
+    [key: string]: unknown;
+  };
+  weekly_hours?: Record<
+    string,
+    Array<{ opens_at: string; closes_at: string; closes_next_day?: boolean }>
+  >;
 }
 
 export interface WeeklyHourRowDTO {

@@ -1,6 +1,7 @@
 """Pure deterministic configuration resolution engine (FCD-15 §2.3, §5)."""
 
 from collections.abc import Sequence
+from typing import Any
 
 from menu_it.domain.restaurant_configuration.entities import (
     BranchConfigurationEntity,
@@ -76,10 +77,11 @@ def build_effective_configuration(
     effective_exceptions = base_exceptions
     effective_ops = base_ops
 
+    effective_settings: dict[str, Any] = {}
     if branch_config is not None:
-        if branch_config.display_name_override is not None:
+        if branch_config.display_name_override:
             effective_name = branch_config.display_name_override
-        if branch_config.public_phone_override is not None:
+        if branch_config.public_phone_override:
             effective_phone = branch_config.public_phone_override
         if branch_config.service_override_enabled:
             effective_services = resolve_service_modes(
@@ -93,6 +95,7 @@ def build_effective_configuration(
                 effective_exceptions = branch_config.schedule_exceptions_override
         if branch_config.operational_settings_override is not None:
             effective_ops = branch_config.operational_settings_override
+        effective_settings = dict(branch_config.settings or {})
 
     enabled_services = tuple(sorted(key for key, cfg in effective_services.items() if cfg.enabled))
 
@@ -111,4 +114,11 @@ def build_effective_configuration(
         branding=branding,
         operational_settings=effective_ops,
         revision=revision,
+        display_name_override=branch_config.display_name_override if branch_config else None,
+        public_phone_override=branch_config.public_phone_override if branch_config else None,
+        schedule_override_enabled=(
+            branch_config.schedule_override_enabled if branch_config else False
+        ),
+        service_override_enabled=branch_config.service_override_enabled if branch_config else False,
+        settings=effective_settings,
     )

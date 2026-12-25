@@ -39,4 +39,7 @@ class WorkerSettings:
     @classmethod
     async def on_shutdown(cls, ctx: dict) -> None:
         """Clean up worker platform resources."""
-        pass
+        from menu_it.database.engine import engine
+
+        await engine.dispose()
+        ctx.pop("services", None)

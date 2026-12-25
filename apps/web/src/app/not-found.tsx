@@ -1,11 +1,17 @@
 import Link from 'next/link';
+import { ErrorLayout } from '@/components/layout';
 
 export default function NotFound() {
   return (
-    <main style={{ padding: 32 }}>
-      <h1>404 — Page not found</h1>
-      <p>The page you requested does not exist.</p>
-      <Link href="/">Return to home</Link>
-    </main>
+    <ErrorLayout
+      code="404"
+      title="Page not found"
+      description="The page you requested does not exist or has moved."
+      actions={
+        <Link href="/" className="primary-button">
+          Return to home
+        </Link>
+      }
+    />
   );
 }

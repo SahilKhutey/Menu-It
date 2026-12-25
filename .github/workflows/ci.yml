@@ -66,8 +66,8 @@ jobs:
       - name: Ruff Lint Check
         run: ruff check src tests
 
-      - name: Pytest Unit & Security Tests
-        run: python -m pytest tests/unit tests/security -v
+      - name: Pytest Unit, Security, API, Contract & UAT Tests
+        run: python -m pytest tests/unit tests/security tests/api tests/contract tests/uat -v --tb=short
 
   frontend-quality:
     name: Frontend Lint, Typecheck & Vitest
@@ -109,7 +109,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_DB: menu_it_test
           POSTGRES_USER: postgres
@@ -145,8 +145,22 @@ jobs:
       - name: Validate Alembic Migration Heads
         run: alembic heads
 
-      - name: Apply Alembic Migrations
-        run: alembic upgrade head
+      - name: Apply Alembic Migrations (Upgrade -> Downgrade -1 -> Upgrade)
+        run: |
+          alembic upgrade head
+          alembic downgrade -1
+          alembic upgrade head
+
+      - name: Provision NOBYPASSRLS Test Role & Verify Kernel RLS Isolation
+        env:
+          DATABASE_TEST_URL: postgresql+asyncpg://postgres:test_password@localhost:5432/menu_it_test
+          DATABASE_RLS_TEST_URL: postgresql+asyncpg://menu_it_app:rls_test_password@localhost:5432/menu_it_test
+        run: |
+          python tests/security/provision_rls_role.py
+          python -m pytest tests/security/test_postgres_rls_live.py -v --tb=short
+
+      - name: Run Integration Tests Against PostgreSQL 17
+        run: python -m pytest tests/integration -v -m "not slow" --tb=short
 
   security-scan:
     name: Dependency & Secret Scanning
@@ -172,8 +186,11 @@ jobs:
           corepack enable
           corepack prepare pnpm@11.11.0 --activate
 
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
       - name: Node Production Audit
-        run: pnpm audit --prod || true
+        run: pnpm audit --prod --audit-level high
 
   ci-summary:
     name: CI Quality Gate Summary

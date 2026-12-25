@@ -12,8 +12,8 @@ from menu_it.platform.notifications.application.renderer import TemplateRenderer
 from menu_it.platform.notifications.application.service import NotificationService
 from menu_it.platform.notifications.domain.contracts import NotificationChannel
 from menu_it.platform.notifications.infrastructure.email_adapter import (
-    ConsoleEmailProvider,
     EmailNotificationAdapter,
+    build_email_provider,
 )
 from menu_it.platform.notifications.infrastructure.repository import NotificationRepository
 
@@ -22,13 +22,13 @@ def get_notification_service(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> NotificationService:
     """Construct request-scoped NotificationService with configured adapters and repository."""
-    get_settings()
+    settings = get_settings()
     repo = NotificationRepository(session)
     renderer = TemplateRenderer()
     audit_pub = LoggingAuditEventPublisher()
 
-    # Configure Email Adapter
-    email_provider = ConsoleEmailProvider()
+    # Configure Email Adapter from runtime settings
+    email_provider = build_email_provider(settings)
     email_adapter = EmailNotificationAdapter(provider=email_provider, renderer=renderer)
 
     adapters = {

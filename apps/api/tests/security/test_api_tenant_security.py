@@ -1,5 +1,6 @@
 """Security tests for Tenant API endpoints and authorization boundaries (FCD-04 §10, §18.8)."""
 
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -17,6 +18,14 @@ from menu_it.database.models.organization_membership import (
 )
 from menu_it.database.models.user import User, UserStatus
 from menu_it.database.session import get_db_session
+
+
+@pytest.fixture(autouse=True)
+def _enable_test_header_auth(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "menu_it.auth.dependencies.get_settings",
+        lambda: SimpleNamespace(app_env="test"),
+    )
 
 
 @pytest.fixture

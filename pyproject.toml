@@ -2,11 +2,12 @@
 line-length = 100
 target-version = "py312"
 exclude = [
-    "backend/migrations",
     ".venv",
-    "tests",
-    "frontend",
+    "node_modules",
     "packages",
+    "apps/web",
+    "apps/admin",
+    "apps/api/alembic/versions",
 ]
 
 [tool.ruff.lint]
@@ -30,9 +31,6 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401", "F403"]
-"backend/app/seed.py" = ["T201"]
-"backend/app/scripts/*" = ["T201", "E402"]
-"backend/migrations/*" = ["ALL"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app"]
+known-first-party = ["menu_it"]

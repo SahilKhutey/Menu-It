@@ -1,0 +1,238 @@
+name: menu-it
+
+services:
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL is required}
+      WEB_DOMAIN: ${WEB_DOMAIN:?WEB_DOMAIN is required}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:?ADMIN_DOMAIN is required}
+      API_DOMAIN: ${API_DOMAIN:?API_DOMAIN is required}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ../proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - edge
+      - application
+    depends_on:
+      web:
+        condition: service_healthy
+      admin:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+  web:
+    image: ghcr.io/sahilkhutey/menu-it-web:${IMAGE_TAG:?IMAGE_TAG is required}
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      API_BASE_URL: http://api:8000/api/v1
+      NEXT_PUBLIC_SITE_URL: https://${WEB_DOMAIN:?WEB_DOMAIN is required}
+    expose:
+      - "3000"
+    networks:
+      - application
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/ || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  admin:
+    image: ghcr.io/sahilkhutey/menu-it-admin:${IMAGE_TAG:?IMAGE_TAG is required}
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      PORT: "3001"
+      HOSTNAME: "0.0.0.0"
+      API_BASE_URL: http://api:8000/api/v1
+    expose:
+      - "3001"
+    networks:
+      - application
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3001/ || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  api:
+    image: ghcr.io/sahilkhutey/menu-it-api:${IMAGE_TAG:?IMAGE_TAG is required}
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    env_file:
+      - ${RUNTIME_ENV_FILE:-/opt/menu-it/.env.production}
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      APP_DEBUG: "false"
+      API_HOST: "0.0.0.0"
+      API_PORT: "8000"
+      DOCS_ENABLED: "false"
+      AUTH_COOKIE_SECURE: "true"
+      AUTH_COOKIE_SAMESITE: "lax"
+      FILE_STORAGE_BACKEND: ${FILE_STORAGE_BACKEND:-local}
+      FILE_STORAGE_ROOT: /app/storage
+      LOG_LEVEL: INFO
+      LOG_FORMAT: json
+      REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-menu-it:production}
+    expose:
+      - "8000"
+    volumes:
+      - menu_it_storage:/app/storage
+    networks:
+      - application
+      - database
+      - egress
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4)"
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  worker:
+    image: ghcr.io/sahilkhutey/menu-it-api:${IMAGE_TAG:?IMAGE_TAG is required}
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    command: ["arq", "menu_it.platform.jobs.worker.WorkerSettings"]
+    env_file:
+      - ${RUNTIME_ENV_FILE:-/opt/menu-it/.env.production}
+    environment:
+      PYTHONPATH: src
+      APP_ENV: ${APP_ENV:-production}
+      APP_DEBUG: "false"
+      FILE_STORAGE_BACKEND: ${FILE_STORAGE_BACKEND:-local}
+      FILE_STORAGE_ROOT: /app/storage
+      LOG_LEVEL: INFO
+      LOG_FORMAT: json
+    volumes:
+      - menu_it_storage:/app/storage
+    networks:
+      - database
+      - egress
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  outbox-worker:
+    image: ghcr.io/sahilkhutey/menu-it-api:${IMAGE_TAG:?IMAGE_TAG is required}
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    command: ["python", "-m", "menu_it.worker"]
+    env_file:
+      - ${RUNTIME_ENV_FILE:-/opt/menu-it/.env.production}
+    environment:
+      PYTHONPATH: src
+      APP_ENV: ${APP_ENV:-production}
+      APP_DEBUG: "false"
+      FILE_STORAGE_BACKEND: ${FILE_STORAGE_BACKEND:-local}
+      FILE_STORAGE_ROOT: /app/storage
+      LOG_LEVEL: INFO
+      LOG_FORMAT: json
+    volumes:
+      - menu_it_storage:/app/storage
+    networks:
+      - database
+      - egress
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file:
+      - ${RUNTIME_ENV_FILE:-/opt/menu-it/.env.production}
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - database
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - redis_data:/data
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  edge:
+  egress:
+  application:
+    internal: true
+  database:
+    internal: true
+
+volumes:
+  postgres_data:
+  redis_data:
+  menu_it_storage:
+  caddy_data:
+  caddy_config:

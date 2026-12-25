@@ -1,4 +1,4 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:8000/api/v1';
+import { getAdminApiBaseUrl } from './api-client';
 
 export interface BackendHealth {
   status: string;
@@ -7,7 +7,7 @@ export interface BackendHealth {
 }
 
 export async function checkBackendHealth(): Promise<BackendHealth> {
-  const response = await fetch(`${API_BASE_URL}/health`, {
+  const response = await fetch(`${getAdminApiBaseUrl()}/health`, {
     cache: 'no-store',
   });
 

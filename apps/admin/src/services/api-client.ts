@@ -1,6 +1,15 @@
 import type { APIErrorDetail, APIResponse, ErrorCode } from '@menu-it/shared-types';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:8000/api/v1';
+export function getAdminApiBaseUrl(): string {
+  const configured = process.env.API_BASE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL;
+  if (configured) {
+    return configured;
+  }
+  if (typeof window !== 'undefined' && window.location?.hostname === '127.0.0.1') {
+    return 'http://127.0.0.1:8000/api/v1';
+  }
+  return 'http://localhost:8000/api/v1';
+}
 
 export interface APIRequestOptions extends RequestInit {
   idempotencyKey?: string;
@@ -20,9 +29,25 @@ export class APIClientError extends Error {
   }
 }
 
+let unauthorizedRefreshHandler: (() => Promise<string | null>) | null = null;
+
+export function registerUnauthorizedRefreshHandler(
+  handler: (() => Promise<string | null>) | null,
+): void {
+  unauthorizedRefreshHandler = handler;
+}
+
 export async function apiRequest<T>(
   path: string,
   options?: APIRequestOptions,
+): Promise<APIResponse<T>> {
+  return performApiRequest<T>(path, options, true);
+}
+
+async function performApiRequest<T>(
+  path: string,
+  options: APIRequestOptions | undefined,
+  allowRefresh: boolean,
 ): Promise<APIResponse<T>> {
   const { idempotencyKey, token, headers: customHeaders, ...restInit } = options ?? {};
 
@@ -43,11 +68,12 @@ export async function apiRequest<T>(
     headers['Content-Type'] = 'application/json';
   }
 
-  const url = path.startsWith('http') ? path : `${API_BASE_URL}${path}`;
+  const url = path.startsWith('http') ? path : `${getAdminApiBaseUrl()}${path}`;
 
   const response = await fetch(url, {
     ...restInit,
     headers,
+    credentials: 'include',
     cache: 'no-store',
   });
 
@@ -63,6 +89,19 @@ export async function apiRequest<T>(
         timestamp: new Date().toISOString(),
       },
     };
+  }
+
+  if (
+    response.status === 401 &&
+    allowRefresh &&
+    token &&
+    unauthorizedRefreshHandler &&
+    !path.startsWith('/auth/')
+  ) {
+    const newToken = await unauthorizedRefreshHandler();
+    if (newToken) {
+      return performApiRequest<T>(path, { ...options, token: newToken }, false);
+    }
   }
 
   const payload = await response.json().catch(() => null);

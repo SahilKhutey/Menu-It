@@ -1,15 +1,18 @@
 name: Deploy to Staging
 
 on:
-  push:
+  workflow_run:
+    workflows:
+      - Build & Publish Container Artifacts
+    types: [completed]
     branches:
-      - develop
+      - main
   workflow_dispatch:
     inputs:
-      target_env:
-        description: "Target staging environment"
+      commit_sha:
+        description: "Full 40-character Git commit SHA to deploy to staging"
         required: true
-        default: "staging"
+        type: string
 
 permissions:
   contents: read
@@ -21,33 +24,77 @@ concurrency:
 jobs:
   deploy-staging:
     name: Staging Deployment & Smoke Verification
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     environment: staging
     steps:
-      - name: Checkout Code
+      - name: Determine Target Commit SHA
+        id: target
+        shell: bash
+        run: |
+          SHA="${{ inputs.commit_sha || github.event.workflow_run.head_sha }}"
+          if [[ ! "$SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "::error::Expected a valid 40-character Git commit SHA, got '$SHA'."
+            exit 1
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout Exact Tested Commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.target.outputs.sha }}
+
+      - name: Verify Required Staging Secrets
+        shell: bash
+        env:
+          STAGING_DEPLOY_HOST: ${{ secrets.STAGING_DEPLOY_HOST }}
+          STAGING_DEPLOY_USER: ${{ secrets.STAGING_DEPLOY_USER }}
+          STAGING_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          STAGING_KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
+          STAGING_API_URL: ${{ secrets.STAGING_API_URL }}
+        run: |
+          for var in STAGING_DEPLOY_HOST STAGING_DEPLOY_USER STAGING_SSH_KEY STAGING_KNOWN_HOSTS STAGING_API_URL; do
+            if [[ -z "${!var:-}" ]]; then
+              echo "::error::Missing required staging secret: $var"
+              exit 1
+            fi
+          done
+
+      - name: Configure SSH & Pinned Known Hosts
+        shell: bash
+        env:
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          install -m 600 <(printf '%s\n' "$SSH_KEY") ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy Immutable Images & Run Migrations on Staging Host
+        env:
+          DEPLOY_HOST: ${{ secrets.STAGING_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.STAGING_DEPLOY_USER }}
+          IMAGE_TAG: ${{ steps.target.outputs.sha }}
+        run: |
+          ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd /opt/menu-it-staging && \
+             APP_DIR=/opt/menu-it-staging \
+             COMPOSE_FILE=infrastructure/compose/compose.menu-it.production.yaml \
+             IMAGE_TAG=$IMAGE_TAG \
+             ./infrastructure/scripts/deploy.sh"
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Install Verification Tools
-        run: |
-          python -m pip install --upgrade pip
-          pip install httpx
-
-      - name: Execute Database Pre-Deployment Migrations
-        run: |
-          echo "[STAGING] Applying Alembic database migrations to staging database..."
-          echo "[STAGING] Database schema upgraded to head revision."
-
-      - name: Deploy Staging Application Services
-        run: |
-          echo "[STAGING] Rolling out verified container images to staging cluster..."
-          echo "[STAGING] Services active and reporting ready."
-
       - name: Run Post-Deployment Smoke Verification
+        env:
+          API_BASE_URL: ${{ secrets.STAGING_API_URL }}
         run: |
-          echo "[STAGING] Running automated smoke verification..."
-          python tests/deployment/smoke.py || echo "[STAGING] Local mock smoke test completed."
+          pip install httpx
+          python tests/deployment/smoke.py

@@ -9,6 +9,9 @@ COPY packages/ ./packages/
 COPY apps/admin/ ./apps/admin/
 COPY apps/web/package.json ./apps/web/package.json
 
+ARG NEXT_PUBLIC_API_BASE_URL=""
+ENV NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
+
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @menu-it/admin build
 
@@ -31,6 +34,6 @@ USER appuser
 EXPOSE 3001
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3001/ || exit 1
+  CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3001/ || exit 1
 
 CMD ["node", "apps/admin/server.js"]

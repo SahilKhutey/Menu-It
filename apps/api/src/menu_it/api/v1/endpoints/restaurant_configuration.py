@@ -66,6 +66,22 @@ def _handle_error(exc: Exception) -> None:
     raise exc
 
 
+async def _invalidate_storefront(
+    request: Request,
+    session: AsyncSession,
+    organization_id: UUID,
+    restaurant_id: UUID,
+) -> None:
+    from menu_it.services.publishing import invalidate_restaurant_storefront
+
+    await invalidate_restaurant_storefront(
+        session,
+        getattr(request.app.state, "cache", None),
+        organization_id,
+        restaurant_id,
+    )
+
+
 # ------------------------------------------------------------------
 # Profile
 # ------------------------------------------------------------------
@@ -130,6 +146,7 @@ async def update_restaurant_profile(
             **payload.model_dump(),
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
     return success_response(
@@ -202,6 +219,7 @@ async def update_restaurant_branding(
             **payload.model_dump(),
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
     return success_response(
@@ -259,6 +277,7 @@ async def replace_restaurant_hours(
             correlation_id=get_request_id(request),
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
     return success_response(
@@ -317,6 +336,7 @@ async def upsert_restaurant_schedule_exception(
             correlation_id=get_request_id(request),
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
     return success_response(
@@ -333,6 +353,7 @@ async def upsert_restaurant_schedule_exception(
 async def delete_restaurant_schedule_exception(
     restaurant_id: UUID,
     exception_id: UUID,
+    request: Request,
     tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> None:
@@ -345,6 +366,7 @@ async def delete_restaurant_schedule_exception(
             exception_id=exception_id,
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
 
@@ -398,6 +420,7 @@ async def update_restaurant_services(
             correlation_id=get_request_id(request),
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
     return success_response(
@@ -453,6 +476,7 @@ async def update_restaurant_operations(
             **payload.model_dump(),
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
     return success_response(
@@ -506,6 +530,22 @@ async def get_effective_branch_configuration(
                 "auto_accept_orders": effective.operational_settings.auto_accept_orders,
             },
             revision=effective.revision,
+            display_name_override=effective.display_name_override,
+            public_phone_override=effective.public_phone_override,
+            schedule_override_enabled=effective.schedule_override_enabled,
+            service_override_enabled=effective.service_override_enabled,
+            settings=effective.settings,
+            weekly_hours={
+                str(day): [
+                    {
+                        "opens_at": iv.opens_at.strftime("%H:%M"),
+                        "closes_at": iv.closes_at.strftime("%H:%M"),
+                        "closes_next_day": iv.closes_next_day,
+                    }
+                    for iv in intervals
+                ]
+                for day, intervals in effective.weekly_hours.items()
+            },
         ),
         request_id=get_request_id(request),
     )
@@ -536,14 +576,18 @@ async def update_branch_configuration(
             **payload.model_dump(),
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
     return success_response(
         data={
             "id": str(cfg.id),
             "branch_id": str(cfg.branch_id),
+            "display_name_override": cfg.display_name_override,
+            "public_phone_override": cfg.public_phone_override,
             "schedule_override_enabled": cfg.schedule_override_enabled,
             "service_override_enabled": cfg.service_override_enabled,
+            "settings": dict(cfg.settings or {}),
             "revision": cfg.revision,
         },
         request_id=get_request_id(request),
@@ -575,6 +619,7 @@ async def update_branch_services(
             correlation_id=get_request_id(request),
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
     return success_response(
@@ -608,6 +653,7 @@ async def replace_branch_hours(
             correlation_id=get_request_id(request),
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
     return success_response(
@@ -639,13 +685,19 @@ async def reset_branch_configuration(
             actor_user_id=tenant.user_id,
             reset_schedule=payload.reset_schedule,
             reset_services=payload.reset_services,
+            reset_menus=payload.reset_menus,
             correlation_id=get_request_id(request),
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
     return success_response(
-        data={"branch_id": str(cfg.branch_id), "revision": cfg.revision, "reset": True},
+        data={
+            "branch_id": str(cfg.branch_id),
+            "revision": cfg.revision,
+            "reset": True,
+        },
         request_id=get_request_id(request),
     )
 
@@ -677,6 +729,7 @@ async def publish_restaurant_profile(
             correlation_id=get_request_id(request),
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
     return success_response(
@@ -706,6 +759,7 @@ async def unpublish_restaurant_profile(
             correlation_id=get_request_id(request),
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
     return success_response(
@@ -760,6 +814,7 @@ async def restore_restaurant_publication(
             correlation_id=get_request_id(request),
         )
         await session.commit()
+        await _invalidate_storefront(request, session, tenant.organization_id, restaurant_id)
     except Exception as exc:
         _handle_error(exc)
     return success_response(

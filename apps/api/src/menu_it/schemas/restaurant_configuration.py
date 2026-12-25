@@ -4,7 +4,9 @@ from datetime import date, datetime, time
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from menu_it.platform.files.urls import public_file_content_url
 
 
 class RestaurantProfileConfigResponse(BaseModel):
@@ -46,6 +48,8 @@ class RestaurantBrandingResponse(BaseModel):
     alternate_logo_asset_id: UUID | None = None
     cover_asset_id: UUID | None = None
     favicon_asset_id: UUID | None = None
+    logo_url: str | None = None
+    cover_image_url: str | None = None
     primary_color: str | None = None
     secondary_color: str | None = None
     accent_color: str | None = None
@@ -56,6 +60,14 @@ class RestaurantBrandingResponse(BaseModel):
     theme_preset: str | None = None
     theme_settings: dict[str, Any] = Field(default_factory=dict)
     revision: int
+
+    @model_validator(mode="after")
+    def _populate_asset_urls(self) -> "RestaurantBrandingResponse":
+        if not self.logo_url and self.logo_asset_id:
+            self.logo_url = public_file_content_url(self.logo_asset_id, variant="display")
+        if not self.cover_image_url and self.cover_asset_id:
+            self.cover_image_url = public_file_content_url(self.cover_asset_id, variant="display")
+        return self
 
 
 class RestaurantBrandingUpdateRequest(BaseModel):
@@ -185,6 +197,7 @@ class BranchConfigurationResetRequest(BaseModel):
 
     reset_schedule: bool = True
     reset_services: bool = True
+    reset_menus: bool = True
 
 
 class EffectiveConfigurationResponse(BaseModel):
@@ -198,6 +211,12 @@ class EffectiveConfigurationResponse(BaseModel):
     enabled_services: list[str]
     operational_settings: dict[str, Any]
     revision: int
+    display_name_override: str | None = None
+    public_phone_override: str | None = None
+    schedule_override_enabled: bool = False
+    service_override_enabled: bool = False
+    settings: dict[str, Any] = Field(default_factory=dict)
+    weekly_hours: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
 
 
 class PublishProfileRequest(BaseModel):

@@ -1,22 +1,30 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
-echo "=== ModularMenu System Health Inspection ==="
+API_URL="${API_URL:-http://127.0.0.1:8000}"
+WEB_URL="${WEB_URL:-http://127.0.0.1:3000}"
+ADMIN_URL="${ADMIN_URL:-http://127.0.0.1:3001}"
 
-HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health || echo "DOWN")
+echo "=== Menu-It System Health Inspection ==="
 
-if [ "$HTTP_STATUS" == "200" ]; then
-    echo "Backend API: Healthy (HTTP 200)"
-    curl -s http://localhost:8000/health
-    echo ""
+API_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$API_URL/api/v1/health/live" || echo "DOWN")
+if [ "$API_STATUS" = "200" ]; then
+  echo "Backend API liveness: Healthy (HTTP 200)"
+  curl -sf "$API_URL/api/v1/health/platform"
+  echo ""
 else
-    echo "Backend API: Failed or unreachable (Status: $HTTP_STATUS)"
-    exit 1
+  echo "Backend API: Unreachable or unhealthy (Status: $API_STATUS)" >&2
+  exit 1
 fi
 
-WEB_STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000 || echo "DOWN")
-if [ "$WEB_STATUS" == "200" ]; then
-    echo "Frontend Web: Healthy (HTTP 200)"
-else
-    echo "Frontend Web: Status $WEB_STATUS"
+WEB_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$WEB_URL/" || echo "DOWN")
+echo "Web App ($WEB_URL): HTTP $WEB_STATUS"
+if [ "$WEB_STATUS" != "200" ]; then
+  exit 1
+fi
+
+ADMIN_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$ADMIN_URL/" || echo "DOWN")
+echo "Admin Console ($ADMIN_URL): HTTP $ADMIN_STATUS"
+if [ "$ADMIN_STATUS" != "200" ]; then
+  exit 1
 fi

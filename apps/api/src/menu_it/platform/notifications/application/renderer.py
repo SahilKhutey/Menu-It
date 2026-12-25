@@ -23,7 +23,7 @@ class TemplateRenderer:
                 default_for_string=True,
             ),
         )
-        self._text_env = Environment(
+        self._text_env = Environment(  # nosec B701 - plain-text templates; HTML uses _html_env
             loader=FileSystemLoader(str(root)),
             autoescape=False,
         )

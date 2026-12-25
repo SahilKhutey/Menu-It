@@ -2,13 +2,14 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Menu-It',
+    name: 'Menu-It — Digital Menus & Restaurant Ops',
     short_name: 'Menu-It',
-    description: 'Menu-It restaurant platform.',
+    description:
+      'Digital QR menus, live table operations, ordering, and kitchen display for modern restaurants.',
     start_url: '/',
     display: 'standalone',
     background_color: '#ffffff',
-    theme_color: '#ffffff',
+    theme_color: '#ea580c',
     icons: [
       {
         src: '/icons/icon-192.png',

@@ -6,11 +6,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from menu_it.api.dependencies.authentication import get_authenticated_principal
 from menu_it.api.dependencies.tenant import get_optional_organization_id
 from menu_it.api.schemas.common import APIResponse, ResponseMeta
 from menu_it.auth.principal import AuthenticatedPrincipal
+from menu_it.database.session import get_db_session
 from menu_it.platform.notifications.application.service import NotificationService
 from menu_it.platform.notifications.dependencies import get_notification_service
 
@@ -80,6 +82,7 @@ async def mark_notification_read(
     notification_id: UUID,
     service: Annotated[NotificationService, Depends(get_notification_service)],
     principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
     x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
 ) -> APIResponse[dict[str, str]]:
     """Mark an in-app notification as read for the authenticated recipient."""
@@ -92,9 +95,37 @@ async def mark_notification_read(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Notification '{notification_id}' not found or already read.",
         )
+    await session.commit()
 
     return APIResponse(
         success=True,
         data={"id": str(notification_id), "status": "read"},
         meta=ResponseMeta(request_id=x_request_id or str(notification_id)),
+    )
+
+
+@router.post(
+    "/mark-all-read",
+    response_model=APIResponse[dict[str, int]],
+    summary="Mark All Notifications as Read",
+)
+async def mark_all_notifications_read(
+    service: Annotated[NotificationService, Depends(get_notification_service)],
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    organization_id: Annotated[UUID | None, Depends(get_optional_organization_id)] = None,
+    x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
+) -> APIResponse[dict[str, int]]:
+    """Mark all unread in-app notifications as read for the authenticated user."""
+    count = 0
+    if service.repository is not None:
+        count = await service.repository.mark_all_as_read(
+            recipient_user_id=principal.user_id,
+            organization_id=organization_id,
+        )
+    await session.commit()
+    return APIResponse(
+        success=True,
+        data={"marked_read": count},
+        meta=ResponseMeta(request_id=x_request_id or "notifications-mark-all-read"),
     )

@@ -5,6 +5,99 @@ from menu_it.database.models.organization_membership import OrganizationRole
 from menu_it.database.models.platform import PlatformRole
 from menu_it.database.models.restaurant_membership import RestaurantRole
 
+_ALL_TABLE_OPS_PERMISSIONS: set[Permission] = {
+    Permission.FLOOR_READ,
+    Permission.FLOOR_MANAGE,
+    Permission.TABLE_READ,
+    Permission.TABLE_CREATE,
+    Permission.TABLE_UPDATE,
+    Permission.TABLE_DEACTIVATE,
+    Permission.TABLE_STATUS_MANAGE,
+    Permission.TABLE_QR_MANAGE,
+    Permission.SEATING_MANAGE,
+    Permission.RESERVATION_READ,
+    Permission.RESERVATION_CREATE,
+    Permission.RESERVATION_UPDATE,
+    Permission.RESERVATION_CANCEL,
+    Permission.RESERVATION_ASSIGN_TABLE,
+    Permission.SESSION_READ,
+    Permission.SESSION_OPEN,
+    Permission.SESSION_COMPLETE,
+    Permission.SESSION_TRANSFER,
+    Permission.STAFF_ASSIGNMENT_MANAGE,
+}
+
+_STAFF_TABLE_OPS_PERMISSIONS: set[Permission] = {
+    Permission.FLOOR_READ,
+    Permission.TABLE_READ,
+    Permission.TABLE_STATUS_MANAGE,
+    Permission.SEATING_MANAGE,
+    Permission.RESERVATION_READ,
+    Permission.RESERVATION_CREATE,
+    Permission.RESERVATION_UPDATE,
+    Permission.RESERVATION_ASSIGN_TABLE,
+    Permission.SESSION_READ,
+    Permission.SESSION_OPEN,
+    Permission.SESSION_COMPLETE,
+    Permission.SESSION_TRANSFER,
+}
+
+_ALL_ORDER_OPS_PERMISSIONS: set[Permission] = {
+    Permission.ORDER_ACCEPT,
+    Permission.ORDER_REJECT,
+    Permission.ORDER_PREPARE,
+    Permission.ORDER_READY,
+    Permission.ORDER_SERVE,
+    Permission.ORDER_DISPATCH,
+    Permission.ORDER_COMPLETE,
+    Permission.ORDER_MODIFY,
+    Permission.ORDER_HISTORY_READ,
+}
+
+_ALL_PAYMENT_OPS_PERMISSIONS: set[Permission] = {
+    Permission.PAYMENT_READ,
+    Permission.PAYMENT_CREATE,
+    Permission.PAYMENT_VERIFY,
+    Permission.PAYMENT_CASH_COLLECT,
+    Permission.PAYMENT_CASH_READ,
+    Permission.PAYMENT_CASH_RECONCILE,
+    Permission.REFUND_READ,
+    Permission.REFUND_REQUEST,
+    Permission.REFUND_APPROVE,
+    Permission.INVOICE_READ,
+    Permission.INVOICE_CREATE,
+    Permission.FINANCE_READ,
+    Permission.FINANCE_RECONCILE,
+}
+
+_ALL_KITCHEN_OPS_PERMISSIONS: set[Permission] = {
+    Permission.KITCHEN_DASHBOARD_READ,
+    Permission.KITCHEN_TICKET_READ,
+    Permission.KITCHEN_TICKET_ACKNOWLEDGE,
+    Permission.KITCHEN_TICKET_PREPARE,
+    Permission.KITCHEN_TICKET_HOLD,
+    Permission.KITCHEN_TICKET_CANCEL,
+    Permission.KITCHEN_PRIORITY_MANAGE,
+    Permission.KITCHEN_STATION_MANAGE,
+    Permission.KITCHEN_STAFF_ASSIGN,
+    Permission.KITCHEN_FULFILLMENT_SERVE,
+    Permission.KITCHEN_FULFILLMENT_DISPATCH,
+    Permission.KITCHEN_HISTORY_READ,
+}
+
+_ALL_PHASE11_12_PERMISSIONS: set[Permission] = {
+    Permission.CUSTOMERS_READ,
+    Permission.CUSTOMERS_MANAGE,
+    Permission.REVIEWS_MODERATE,
+    Permission.LOYALTY_MANAGE,
+    Permission.PROMOTIONS_MANAGE,
+    Permission.SUPPORT_MANAGE,
+    Permission.ANALYTICS_EXPORT,
+    Permission.INTEGRATIONS_MANAGE,
+    Permission.WEBHOOKS_MANAGE,
+    Permission.AUDIT_READ,
+}
+
 ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
     OrganizationRole.OWNER: {
         Permission.ORGANIZATION_READ,
@@ -35,6 +128,11 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.BILLING_READ,
         Permission.BILLING_MANAGE,
         Permission.ANALYTICS_READ,
+        *_ALL_TABLE_OPS_PERMISSIONS,
+        *_ALL_ORDER_OPS_PERMISSIONS,
+        *_ALL_PAYMENT_OPS_PERMISSIONS,
+        *_ALL_KITCHEN_OPS_PERMISSIONS,
+        *_ALL_PHASE11_12_PERMISSIONS,
     },
     OrganizationRole.ADMIN: {
         Permission.ORGANIZATION_READ,
@@ -63,6 +161,11 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.BILLING_READ,
         Permission.BILLING_MANAGE,
         Permission.ANALYTICS_READ,
+        *_ALL_TABLE_OPS_PERMISSIONS,
+        *_ALL_ORDER_OPS_PERMISSIONS,
+        *_ALL_PAYMENT_OPS_PERMISSIONS,
+        *_ALL_KITCHEN_OPS_PERMISSIONS,
+        *_ALL_PHASE11_12_PERMISSIONS,
     },
     OrganizationRole.MANAGER: {
         Permission.ORGANIZATION_READ,
@@ -82,6 +185,19 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.ORDER_CANCEL,
         Permission.STAFF_READ,
         Permission.ANALYTICS_READ,
+        *_ALL_TABLE_OPS_PERMISSIONS,
+        *_ALL_ORDER_OPS_PERMISSIONS,
+        Permission.PAYMENT_READ,
+        Permission.PAYMENT_CREATE,
+        Permission.PAYMENT_VERIFY,
+        Permission.PAYMENT_CASH_COLLECT,
+        Permission.PAYMENT_CASH_READ,
+        Permission.REFUND_READ,
+        Permission.REFUND_REQUEST,
+        Permission.INVOICE_READ,
+        Permission.INVOICE_CREATE,
+        Permission.FINANCE_READ,
+        *_ALL_KITCHEN_OPS_PERMISSIONS,
     },
     OrganizationRole.STAFF: {
         Permission.ORGANIZATION_READ,
@@ -93,6 +209,19 @@ ORGANIZATION_ROLE_PERMISSIONS: dict[str, set[Permission]] = {
         Permission.ORDER_READ,
         Permission.ORDER_CREATE,
         Permission.ORDER_UPDATE,
+        *_STAFF_TABLE_OPS_PERMISSIONS,
+        Permission.ORDER_ACCEPT,
+        Permission.ORDER_PREPARE,
+        Permission.ORDER_READY,
+        Permission.ORDER_SERVE,
+        Permission.ORDER_DISPATCH,
+        Permission.ORDER_COMPLETE,
+        Permission.KITCHEN_DASHBOARD_READ,
+        Permission.KITCHEN_TICKET_READ,
+        Permission.KITCHEN_TICKET_ACKNOWLEDGE,
+        Permission.KITCHEN_TICKET_PREPARE,
+        Permission.KITCHEN_TICKET_HOLD,
+        Permission.KITCHEN_FULFILLMENT_SERVE,
     },
     OrganizationRole.VIEWER: {
         Permission.ORGANIZATION_READ,

@@ -7,8 +7,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from menu_it.api.dependencies.authentication import get_authenticated_principal
+from menu_it.auth.dependencies import get_current_principal
 from menu_it.auth.principal import AuthenticatedPrincipal
 from menu_it.database.models.organization import Organization, OrganizationStatus
+from menu_it.database.models.platform import (
+    PlatformMembership,
+    PlatformMembershipStatus,
+    PlatformRole,
+)
 from menu_it.database.models.user import User, UserStatus
 from menu_it.database.session import get_db_session
 from menu_it.platform.jobs.dead_letter import DeadLetterService
@@ -30,6 +36,7 @@ async def test_internal_jobs_api_submit_and_inspect(
 ):
     app = client.app
     app.dependency_overrides[get_authenticated_principal] = lambda: mock_principal
+    app.dependency_overrides[get_current_principal] = lambda: mock_principal
     app.dependency_overrides[get_db_session] = lambda: db_session
 
     try:
@@ -42,6 +49,13 @@ async def test_internal_jobs_api_submit_and_inspect(
             email_verified=True,
         )
         db_session.add(user)
+        db_session.add(
+            PlatformMembership(
+                user_id=user.id,
+                role=PlatformRole.PLATFORM_ADMIN,
+                status=PlatformMembershipStatus.ACTIVE,
+            )
+        )
         await db_session.flush()
 
         # 1. Submit job (platform-level job with organization_id=None)
@@ -83,6 +97,7 @@ async def test_internal_dead_letters_api_list_and_replay(
 ):
     app = client.app
     app.dependency_overrides[get_authenticated_principal] = lambda: mock_principal
+    app.dependency_overrides[get_current_principal] = lambda: mock_principal
     app.dependency_overrides[get_db_session] = lambda: db_session
 
     try:
@@ -95,6 +110,13 @@ async def test_internal_dead_letters_api_list_and_replay(
             email_verified=True,
         )
         db_session.add(user)
+        db_session.add(
+            PlatformMembership(
+                user_id=user.id,
+                role=PlatformRole.PLATFORM_ADMIN,
+                status=PlatformMembershipStatus.ACTIVE,
+            )
+        )
         await db_session.flush()
 
         org = Organization(

@@ -67,6 +67,7 @@ class BranchConfigurationEntity:
     service_overrides: dict[str, ServiceModeConfig | None] = field(default_factory=dict)
     weekly_hours_override: dict[int, tuple[OpeningInterval, ...]] = field(default_factory=dict)
     schedule_exceptions_override: tuple[ScheduleExceptionEntry, ...] = ()
+    settings: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -107,3 +108,8 @@ class EffectiveRestaurantConfiguration:
     branding: RestaurantBrandingEntity | None
     operational_settings: OperationalSettings
     revision: int
+    display_name_override: str | None = None
+    public_phone_override: str | None = None
+    schedule_override_enabled: bool = False
+    service_override_enabled: bool = False
+    settings: dict[str, Any] = field(default_factory=dict)

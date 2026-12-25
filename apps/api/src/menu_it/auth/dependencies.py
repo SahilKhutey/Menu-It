@@ -21,7 +21,7 @@ from menu_it.sessions.service import SessionService
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
-async def get_current_principal(
+async def get_optional_principal(
     credentials: Annotated[
         HTTPAuthorizationCredentials | None,
         Depends(bearer_scheme),
@@ -34,8 +34,8 @@ async def get_current_principal(
         str | None,
         Header(alias="X-User-ID", description="Development/testing user ID fallback header"),
     ] = None,
-) -> AuthenticatedPrincipal:
-    """Retrieve authenticated principal validating JWT, session state, and user active status."""
+) -> AuthenticatedPrincipal | None:
+    """Resolve authenticated principal when credentials exist, or None for anonymous callers."""
     settings = get_settings()
 
     # 1. Bearer Token Authentication (Primary FCD-05 flow)
@@ -99,8 +99,8 @@ async def get_current_principal(
             is_authenticated=True,
         )
 
-    # 2. Testing / Fallback Header (FCD-04 compatibility)
-    if x_user_id:
+    # 2. Testing-only Fallback Header (strictly disabled outside APP_ENV=test)
+    if x_user_id and settings.app_env == "test":
         try:
             user_uuid = UUID(x_user_id)
         except ValueError as exc:
@@ -110,8 +110,20 @@ async def get_current_principal(
             ) from exc
         return AuthenticatedPrincipal(user_id=user_uuid, is_authenticated=True)
 
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Authentication credentials are required.",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+    return None
+
+
+async def get_current_principal(
+    principal: Annotated[
+        AuthenticatedPrincipal | None,
+        Depends(get_optional_principal),
+    ],
+) -> AuthenticatedPrincipal:
+    """Require an authenticated principal validating JWT, session state, and user status."""
+    if principal is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication credentials are required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return principal

@@ -12,7 +12,8 @@ TIMEOUT_SECONDS = 15.0
 
 
 async def _run_smoke_async(in_process: bool) -> bool:
-    base_url = os.environ.get("API_BASE_URL", "http://127.0.0.1:8000")
+    raw_base = os.environ.get("API_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
+    base_url = raw_base.removesuffix("/api/v1")
 
     if in_process:
         print("[SMOKE] Running post-deployment smoke verification in-process via ASGITransport")  # noqa: T201
@@ -33,6 +34,8 @@ async def _run_smoke_async(in_process: bool) -> bool:
 
     endpoints = [
         ("/api/v1/health", [200], "API Liveness & Health"),
+        ("/api/v1/health/live", [200], "API Liveness Probe"),
+        ("/api/v1/health/platform", [200], "Platform Component Health"),
         ("/api/v1/database/health", [200, 503], "Database Connectivity Probe"),
         ("/api/v1/system/info", [200], "System Information"),
         ("/api/v1/metrics", [200], "Telemetry Metrics"),

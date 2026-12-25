@@ -1,8 +1,11 @@
 'use client';
 
 import { useEffect } from 'react';
+import Link from 'next/link';
+import { Button } from '@menu-it/ui';
+import { ErrorLayout } from '@/components/layout';
 
-export default function Error({
+export default function GlobalError({
   error,
   reset,
 }: {
@@ -10,17 +13,24 @@ export default function Error({
   reset: () => void;
 }) {
   useEffect(() => {
-    // Send sanitized diagnostics to future centralized observability service
     console.error('Application rendering failed.', {
       digest: error.digest,
     });
   }, [error.digest]);
 
   return (
-    <section role="alert" style={{ padding: 24 }}>
-      <h1>Something went wrong.</h1>
-      <p>We could not complete this request. Please try again.</p>
-      <button onClick={reset}>Try again</button>
-    </section>
+    <ErrorLayout
+      code="500"
+      title="Something went wrong"
+      description="We could not complete this request. Please try again."
+      actions={
+        <>
+          <Button onClick={reset}>Try again</Button>
+          <Link href="/" className="secondary-button">
+            Return to home
+          </Link>
+        </>
+      }
+    />
   );
 }

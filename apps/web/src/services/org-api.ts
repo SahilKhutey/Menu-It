@@ -83,6 +83,47 @@ export async function createRestaurantBranch(
   });
 }
 
+export async function updateBranch(
+  branchId: string,
+  organizationId: string,
+  payload: Partial<{
+    name: string;
+    branch_code: string | null;
+    email: string | null;
+    phone: string | null;
+    address_line_1: string | null;
+    city: string | null;
+    state_region: string | null;
+    postal_code: string | null;
+    country_code: string | null;
+    timezone: string | null;
+  }>,
+  token?: string,
+) {
+  return apiRequest<BranchDTO>(`/branches/${branchId}`, {
+    method: 'PATCH',
+    headers: { 'X-Organization-ID': organizationId },
+    body: JSON.stringify(payload),
+    token,
+  });
+}
+
+export async function activateBranch(branchId: string, organizationId: string, token?: string) {
+  return apiRequest<BranchDTO>(`/branches/${branchId}/activate`, {
+    method: 'POST',
+    headers: { 'X-Organization-ID': organizationId },
+    token,
+  });
+}
+
+export async function suspendBranch(branchId: string, organizationId: string, token?: string) {
+  return apiRequest<BranchDTO>(`/branches/${branchId}/suspend`, {
+    method: 'POST',
+    headers: { 'X-Organization-ID': organizationId },
+    token,
+  });
+}
+
 export async function listOrgMembers(organizationId: string, token?: string) {
   return apiRequest<OrganizationMemberDTO[]>(`/organizations/${organizationId}/members`, { token });
 }
@@ -103,6 +144,28 @@ export async function createOrgInvitation(
     {
       method: 'POST',
       body: JSON.stringify(payload),
+      token,
+    },
+  );
+}
+
+export async function acceptInvitation(invitationToken: string, authToken?: string) {
+  return apiRequest<OrganizationMemberDTO>('/organizations/invitations/accept', {
+    method: 'POST',
+    body: JSON.stringify({ token: invitationToken }),
+    token: authToken,
+  });
+}
+
+export async function revokeOrgInvitation(
+  organizationId: string,
+  invitationId: string,
+  token?: string,
+) {
+  return apiRequest<OrganizationInvitationDTO>(
+    `/organizations/${organizationId}/invitations/${invitationId}`,
+    {
+      method: 'DELETE',
       token,
     },
   );

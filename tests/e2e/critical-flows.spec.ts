@@ -13,7 +13,19 @@ test.describe("Menu-It Critical End-to-End Workflows", () => {
     }
   });
 
+  test("E2E-02: Public Restaurants Directory renders primary heading and landmark", async ({
+    page,
+  }) => {
+    await page.goto("/restaurants", { waitUntil: "load" });
+    await expect(page.getByRole("main")).toBeVisible();
+    await expect(page.locator("h1").first()).toBeVisible();
+  });
+
   test("E2E-06 & E2E-12: Authentication and Session Protection", async ({ page }) => {
+    // Visiting /dashboard without an authenticated session shows the Operations Dashboard gate
+    await page.goto("/dashboard", { waitUntil: "load" });
+    await expect(page.getByRole("heading", { name: "Operations Dashboard" })).toBeVisible();
+
     // Navigate to admin portal dashboard directly without session
     const adminUrl = process.env.ADMIN_BASE_URL || "http://127.0.0.1:3001";
     await page.goto(`${adminUrl}/dashboard`, { waitUntil: "domcontentloaded" });

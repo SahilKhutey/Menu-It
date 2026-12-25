@@ -1,43 +1,72 @@
 #!/usr/bin/env bash
-# ModularMenu — PostgreSQL Logical Backup Automation (ARC-11 §15.3)
-set -euo pipefail
+set -Eeuo pipefail
 
-: "${PGHOST:=localhost}"
-: "${PGPORT:=5432}"
-: "${PGUSER:=modularmenu}"
-: "${PGDATABASE:=modularmenu}"
-: "${BACKUP_DIR:=./backups}"
-
+APP_DIR="${APP_DIR:-/opt/menu-it}"
+COMPOSE_FILE="${COMPOSE_FILE:-infrastructure/compose/compose.menu-it.production.yaml}"
+ENV_FILE="${RUNTIME_ENV_FILE:-$APP_DIR/.env.production}"
+BACKUP_DIR="${BACKUP_DIR:-$APP_DIR/backups/postgres}"
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-OUTPUT="$BACKUP_DIR/modularmenu-$TIMESTAMP.dump"
+AGE_RECIPIENT="${AGE_RECIPIENT:-}"
+REMOTE="${BACKUP_REMOTE:-}"
 
 mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
+cd "$APP_DIR"
 
-echo "=== Initiating PostgreSQL Backup to $OUTPUT ==="
+RAW="$BACKUP_DIR/menu-it-$TIMESTAMP.dump"
+ENCRYPTED="$RAW.age"
 
-# Execute pg_dump with custom compressed format
-if command -v pg_dump &> /dev/null; then
-    pg_dump \
-        --host="$PGHOST" \
-        --port="$PGPORT" \
-        --username="$PGUSER" \
-        --format=custom \
-        --no-owner \
-        --no-acl \
-        --file="$OUTPUT" \
-        "$PGDATABASE"
+cleanup() {
+  if [[ -n "$AGE_RECIPIENT" && -f "$ENCRYPTED" ]]; then
+    rm -f "$RAW"
+  fi
+}
+trap cleanup EXIT
 
-    # Verify listing can be read
-    pg_restore --list "$OUTPUT" > /dev/null
+echo "[1/6] Creating PostgreSQL logical backup..."
+docker compose \
+  --env-file "$ENV_FILE" \
+  -f "$COMPOSE_FILE" \
+  exec -T postgres \
+  sh -c 'pg_dump -U "${POSTGRES_USER:-menu_it}" -d "${POSTGRES_DB:-menu_it}" -Fc' \
+  > "$RAW"
 
-    # Generate SHA-256 checksum
-    if command -v sha256sum &> /dev/null; then
-        sha256sum "$OUTPUT" > "$OUTPUT.sha256"
-    fi
+test -s "$RAW"
 
-    echo "✓ Backup created and verified: $OUTPUT"
+echo "[2/6] Validating PostgreSQL archive..."
+docker compose \
+  --env-file "$ENV_FILE" \
+  -f "$COMPOSE_FILE" \
+  exec -T postgres \
+  sh -c 'pg_restore --list' \
+  < "$RAW" >/dev/null
+
+ARTIFACT="$RAW"
+if [[ -n "$AGE_RECIPIENT" ]]; then
+  echo "[3/6] Encrypting backup with age..."
+  age -r "$AGE_RECIPIENT" -o "$ENCRYPTED" "$RAW"
+  test -s "$ENCRYPTED"
+  ARTIFACT="$ENCRYPTED"
 else
-    echo "NOTICE: pg_dump client not installed on host. Generating simulated backup descriptor."
-    echo "modularmenu-backup-test-$TIMESTAMP" > "$OUTPUT"
-    echo "✓ Synthetic backup created for non-PostgreSQL environment: $OUTPUT"
+  echo "[3/6] AGE_RECIPIENT not set; skipping age encryption (local/rehearsal mode)."
 fi
+
+echo "[4/6] Creating SHA-256 checksum..."
+sha256sum "$ARTIFACT" > "$ARTIFACT.sha256"
+chmod 600 "$ARTIFACT" "$ARTIFACT.sha256"
+
+if [[ -n "$REMOTE" ]]; then
+  echo "[5/6] Uploading to independent backup storage ($REMOTE)..."
+  rclone copy "$ARTIFACT" "$REMOTE/postgres/"
+  rclone copy "$ARTIFACT.sha256" "$REMOTE/postgres/"
+
+  echo "[6/6] Verifying remote artifact..."
+  rclone check "$BACKUP_DIR" "$REMOTE/postgres/" \
+    --include "$(basename "$ARTIFACT")" \
+    --include "$(basename "$ARTIFACT").sha256" \
+    --one-way
+else
+  echo "[5/6] BACKUP_REMOTE not set; skipping off-host upload."
+fi
+
+echo "[backup] PostgreSQL backup completed: $ARTIFACT"

@@ -12,10 +12,16 @@ from menu_it.api.dependencies.authentication import get_authenticated_principal
 from menu_it.api.dependencies.tenant import get_optional_organization_id
 from menu_it.api.schemas.common import APIResponse, ResponseMeta
 from menu_it.auth.principal import AuthenticatedPrincipal
+from menu_it.authorization.dependencies import require_platform_role
+from menu_it.database.models.platform import PlatformMembership, PlatformRole
 from menu_it.database.session import get_db_session
 from menu_it.platform.jobs.contracts import JobContext
 from menu_it.platform.jobs.dead_letter import DeadLetterService
 from menu_it.platform.jobs.service import JobService
+
+_require_platform_admin = require_platform_role(
+    PlatformRole.PLATFORM_ADMIN, PlatformRole.PLATFORM_OPERATOR
+)
 
 router = APIRouter(
     prefix="/internal",
@@ -69,6 +75,7 @@ class DeadLetterResponseData(BaseModel):
 async def submit_job_endpoint(
     req: SubmitJobRequest,
     principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    _platform: Annotated[PlatformMembership, Depends(_require_platform_admin)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     organization_id: Annotated[UUID | None, Depends(get_optional_organization_id)] = None,
     x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
@@ -120,6 +127,7 @@ async def submit_job_endpoint(
 async def get_job_endpoint(
     job_id: UUID,
     principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    _platform: Annotated[PlatformMembership, Depends(_require_platform_admin)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     organization_id: Annotated[UUID | None, Depends(get_optional_organization_id)] = None,
     x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
@@ -154,6 +162,7 @@ async def get_job_endpoint(
 async def cancel_job_endpoint(
     job_id: UUID,
     principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    _platform: Annotated[PlatformMembership, Depends(_require_platform_admin)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     organization_id: Annotated[UUID | None, Depends(get_optional_organization_id)] = None,
     x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
@@ -185,6 +194,7 @@ async def cancel_job_endpoint(
 )
 async def list_dead_letters_endpoint(
     principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    _platform: Annotated[PlatformMembership, Depends(_require_platform_admin)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     organization_id: Annotated[UUID | None, Depends(get_optional_organization_id)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
@@ -231,6 +241,7 @@ async def list_dead_letters_endpoint(
 async def get_dead_letter_endpoint(
     record_id: UUID,
     principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    _platform: Annotated[PlatformMembership, Depends(_require_platform_admin)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     organization_id: Annotated[UUID | None, Depends(get_optional_organization_id)] = None,
     x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
@@ -272,6 +283,7 @@ async def get_dead_letter_endpoint(
 async def replay_dead_letter_endpoint(
     record_id: UUID,
     principal: Annotated[AuthenticatedPrincipal, Depends(get_authenticated_principal)],
+    _platform: Annotated[PlatformMembership, Depends(_require_platform_admin)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     organization_id: Annotated[UUID | None, Depends(get_optional_organization_id)] = None,
     x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
@@ -282,6 +294,11 @@ async def replay_dead_letter_endpoint(
     if not record:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Dead-letter record not found."
+        )
+    if record.replayed_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Dead-letter record has already been replayed.",
         )
 
     job_service = JobService(session)

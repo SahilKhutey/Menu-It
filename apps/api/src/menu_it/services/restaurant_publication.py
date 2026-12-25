@@ -19,6 +19,7 @@ from menu_it.domain.restaurant_configuration import PublicationStatus
 from menu_it.platform.cache.service import CacheService
 from menu_it.platform.events.contracts import EventEnvelope
 from menu_it.platform.events.publisher import OutboxEventPublisher
+from menu_it.platform.files.urls import public_file_content_url
 from menu_it.services.restaurant_configuration import RestaurantConfigurationService
 
 
@@ -105,6 +106,12 @@ class RestaurantPublicationService:
                 "cover_asset_id": str(effective.branding.cover_asset_id)
                 if effective.branding.cover_asset_id
                 else None,
+                "logo_url": public_file_content_url(
+                    effective.branding.logo_asset_id, variant="display"
+                ),
+                "cover_image_url": public_file_content_url(
+                    effective.branding.cover_asset_id, variant="display"
+                ),
                 "primary_color": effective.branding.primary_color.normalized()
                 if effective.branding.primary_color
                 else None,
@@ -353,3 +360,8 @@ class RestaurantPublicationService:
         )
         if self.cache is not None:
             await self.cache.invalidate_organization_resource(organization_id, "restaurant_config")
+            slug = payload.get("public_slug")
+            if isinstance(slug, str) and slug:
+                from menu_it.services.publishing import invalidate_public_storefront_cache
+
+                await invalidate_public_storefront_cache(self.cache, slug)

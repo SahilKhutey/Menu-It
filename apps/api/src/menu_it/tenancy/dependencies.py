@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from menu_it.auth.dependencies import get_current_principal
 from menu_it.auth.principal import AuthenticatedPrincipal
 from menu_it.database.session import get_db_session
+from menu_it.database.tenant_scope import set_database_tenant_context
 from menu_it.tenancy.context import TenantContext
 from menu_it.tenancy.exceptions import (
     RestaurantAccessDeniedError,
@@ -37,11 +38,13 @@ async def get_tenant_context(
     """FastAPI dependency resolving organization-level TenantContext."""
     resolver = TenantResolver(session)
     try:
-        return await resolver.resolve(
+        ctx = await resolver.resolve(
             principal=principal,
             organization_id=organization_id,
             correlation_id=x_request_id,
         )
+        await set_database_tenant_context(session, ctx)
+        return ctx
     except TenantNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -78,12 +81,14 @@ async def get_restaurant_tenant_context(
     """FastAPI dependency resolving restaurant-scoped TenantContext."""
     resolver = TenantResolver(session)
     try:
-        return await resolver.resolve(
+        ctx = await resolver.resolve(
             principal=principal,
             organization_id=organization_id,
             restaurant_id=restaurant_id,
             correlation_id=x_request_id,
         )
+        await set_database_tenant_context(session, ctx)
+        return ctx
     except TenantNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

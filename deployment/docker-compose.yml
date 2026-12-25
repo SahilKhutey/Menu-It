@@ -1,53 +1,192 @@
-version: '3.8'
-
+# Menu-It — Production Deployment Compose (Authoritative apps/* Runtime)
+# Usage: cp deployment/.env.example .env && edit secrets && docker compose -f deployment/docker-compose.yml up -d --build
 services:
   postgres:
-    image: postgres:16-alpine
-    container_name: modularmenu_customer_db
+    image: postgres:17
+    container_name: menu-it-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-modularmenu}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secure_db_password}
-      POSTGRES_DB: ${POSTGRES_DB:-modularmenu_db}
+      POSTGRES_USER: ${POSTGRES_USER:-menu_it}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-menu_it}
     volumes:
-      - customer_db_data:/var/lib/postgresql/data
+      - menu_it_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U modularmenu -d modularmenu_db"]
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-menu_it} -d ${POSTGRES_DB:-menu_it}']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: menu-it-redis
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - menu_it_redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
       interval: 10s
       timeout: 5s
       retries: 5
 
-  backend:
-    image: modularmenu/backend:latest
-    container_name: modularmenu_customer_api
+  api:
+    build:
+      context: ../apps/api
+      dockerfile: Dockerfile
+    container_name: menu-it-api
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
-      DEPLOYMENT_MODE: self_hosted
-      ENVIRONMENT: production
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-modularmenu}:${POSTGRES_PASSWORD:-secure_db_password}@postgres:5432/${POSTGRES_DB:-modularmenu_db}
-      SECRET_KEY: ${SECRET_KEY}
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
-      LICENSE_KEY: ${LICENSE_KEY}
+      APP_ENV: production
+      APP_DEBUG: 'false'
+      DOCS_ENABLED: ${DOCS_ENABLED:-false}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-menu_it}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-menu_it}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:?AUTH_SECRET_KEY is required}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
+      INTEGRATION_ENCRYPTION_KEY: ${INTEGRATION_ENCRYPTION_KEY:?INTEGRATION_ENCRYPTION_KEY is required}
+      PUBLIC_WEB_BASE_URL: ${PUBLIC_WEB_BASE_URL:?PUBLIC_WEB_BASE_URL is required}
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS is required}
+      FILE_STORAGE_BACKEND: ${FILE_STORAGE_BACKEND:-s3}
+      FILE_STORAGE_ROOT: /app/storage
+      FILE_STORAGE_S3_BUCKET: ${FILE_STORAGE_S3_BUCKET:-}
+      FILE_STORAGE_S3_REGION: ${FILE_STORAGE_S3_REGION:-ap-south-1}
+      FILE_STORAGE_S3_ENDPOINT_URL: ${FILE_STORAGE_S3_ENDPOINT_URL:-}
+      FILE_STORAGE_S3_ACCESS_KEY: ${FILE_STORAGE_S3_ACCESS_KEY:-}
+      FILE_STORAGE_S3_SECRET_KEY: ${FILE_STORAGE_S3_SECRET_KEY:-}
+      NOTIFICATION_EMAIL_ENABLED: ${NOTIFICATION_EMAIL_ENABLED:-true}
+      NOTIFICATION_EMAIL_PROVIDER: ${NOTIFICATION_EMAIL_PROVIDER:-smtp}
+      NOTIFICATION_DEFAULT_FROM: ${NOTIFICATION_DEFAULT_FROM:-noreply@menuit.dev}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      SMTP_USE_SSL: ${SMTP_USE_SSL:-false}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-cash}
+      PAYMENT_GATEWAY_MODE: ${PAYMENT_GATEWAY_MODE:-disabled}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?PAYMENT_WEBHOOK_SECRET is required}
     ports:
-      - "8000:8000"
+      - '127.0.0.1:8000:8000'
+    volumes:
+      - menu_it_media:/app/storage
     depends_on:
       postgres:
         condition: service_healthy
-    volumes:
-      - customer_media_storage:/app/uploads
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/live')",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
-  frontend:
-    image: modularmenu/frontend:latest
-    container_name: modularmenu_customer_web
+  worker:
+    build:
+      context: ../apps/api
+      dockerfile: Dockerfile
+    container_name: menu-it-worker
+    command: ['python', '-m', 'menu_it.worker']
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      APP_ENV: production
+      APP_DEBUG: 'false'
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-menu_it}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-menu_it}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:?AUTH_SECRET_KEY is required}
+      INTEGRATION_ENCRYPTION_KEY: ${INTEGRATION_ENCRYPTION_KEY:?INTEGRATION_ENCRYPTION_KEY is required}
+      PUBLIC_WEB_BASE_URL: ${PUBLIC_WEB_BASE_URL:?PUBLIC_WEB_BASE_URL is required}
+      FILE_STORAGE_BACKEND: ${FILE_STORAGE_BACKEND:-s3}
+      FILE_STORAGE_ROOT: /app/storage
+      FILE_STORAGE_S3_BUCKET: ${FILE_STORAGE_S3_BUCKET:-}
+      FILE_STORAGE_S3_REGION: ${FILE_STORAGE_S3_REGION:-ap-south-1}
+      FILE_STORAGE_S3_ENDPOINT_URL: ${FILE_STORAGE_S3_ENDPOINT_URL:-}
+      FILE_STORAGE_S3_ACCESS_KEY: ${FILE_STORAGE_S3_ACCESS_KEY:-}
+      FILE_STORAGE_S3_SECRET_KEY: ${FILE_STORAGE_S3_SECRET_KEY:-}
+      NOTIFICATION_EMAIL_ENABLED: ${NOTIFICATION_EMAIL_ENABLED:-true}
+      NOTIFICATION_EMAIL_PROVIDER: ${NOTIFICATION_EMAIL_PROVIDER:-smtp}
+      NOTIFICATION_DEFAULT_FROM: ${NOTIFICATION_DEFAULT_FROM:-noreply@menuit.dev}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      SMTP_USE_SSL: ${SMTP_USE_SSL:-false}
+    volumes:
+      - menu_it_media:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:?PUBLIC_API_BASE_URL is required}
+        NEXT_PUBLIC_SITE_URL: ${PUBLIC_WEB_BASE_URL:?PUBLIC_WEB_BASE_URL is required}
+    container_name: menu-it-web
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     environment:
       NODE_ENV: production
-      PORT: 3000
+      NEXT_TELEMETRY_DISABLED: '1'
+      PORT: '3000'
+      API_BASE_URL: http://api:8000/api/v1
+      NEXT_PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:?PUBLIC_API_BASE_URL is required}
+      NEXT_PUBLIC_SITE_URL: ${PUBLIC_WEB_BASE_URL:?PUBLIC_WEB_BASE_URL is required}
     ports:
-      - "3000:3000"
+      - '127.0.0.1:3000:3000'
     depends_on:
-      - backend
+      api:
+        condition: service_healthy
+
+  admin:
+    build:
+      context: ..
+      dockerfile: apps/admin/Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:?PUBLIC_API_BASE_URL is required}
+    container_name: menu-it-admin
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: '1'
+      PORT: '3001'
+      API_BASE_URL: http://api:8000/api/v1
+      NEXT_PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:?PUBLIC_API_BASE_URL is required}
+    ports:
+      - '127.0.0.1:3001:3001'
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
-  customer_db_data:
-  customer_media_storage:
+  menu_it_postgres_data:
+  menu_it_redis_data:
+  menu_it_media:

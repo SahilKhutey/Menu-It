@@ -1,8 +1,9 @@
 """Authentication endpoints for user registration, login, and token rotation (FCD-05 §18)."""
 
 import contextlib
+import logging
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import (
     APIRouter,
@@ -38,9 +39,12 @@ from menu_it.authentication.schemas import (
 )
 from menu_it.authentication.service import AuthenticationService
 from menu_it.core.config import get_settings
+from menu_it.database.models.user import User
 from menu_it.database.session import get_db_session
 from menu_it.identity.exceptions import UserAlreadyExistsError
 from menu_it.identity.schemas import UserResponse
+from menu_it.platform.audit.writer import SecurityAuditWriter, SecurityEvent
+from menu_it.platform.notifications.infrastructure.email_adapter import build_email_provider
 from menu_it.recovery.exceptions import InvalidRecoveryTokenError
 from menu_it.recovery.service import PasswordRecoveryService
 from menu_it.schemas.common import APIResponse, ResponseMetadata
@@ -51,6 +55,8 @@ from menu_it.sessions.exceptions import (
 from menu_it.sessions.service import SessionService
 from menu_it.verification.exceptions import InvalidVerificationTokenError
 from menu_it.verification.service import EmailVerificationService
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/auth",
@@ -80,10 +86,21 @@ async def register(
     """Register a new user account with pending verification state."""
     auth_service = AuthenticationService(session)
     try:
-        user, _ = await auth_service.register(
+        user, verification_token = await auth_service.register(
             email=payload.email,
             display_name=payload.display_name,
             password=payload.password,
+        )
+        await SecurityAuditWriter(session).write(
+            SecurityEvent(
+                event_type="auth.register",
+                outcome="success",
+                resource_type="user",
+                resource_id=str(user.id),
+                actor_user_id=user.id,
+                action="register",
+                correlation_id=x_request_id,
+            )
         )
         await session.commit()
         await session.refresh(user)
@@ -97,6 +114,28 @@ async def register(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(exc),
         ) from exc
+
+    settings = get_settings()
+    if verification_token:
+        verify_url = (
+            f"{settings.public_web_base_url.rstrip('/')}/verify-email?token={verification_token}"
+        )
+        email_provider = build_email_provider(settings)
+        try:
+            await email_provider.send_email(
+                recipient=user.email,
+                subject="Verify your Menu-It account",
+                html_body=(
+                    "<p>Welcome to Menu-It! Verify your email: "
+                    f'<a href="{verify_url}">{verify_url}</a></p>'
+                ),
+                text_body=f"Welcome to Menu-It!\nVerify your email: {verify_url}",
+                idempotency_key=f"verify-register-{user.id}",
+            )
+        except Exception:
+            logger.exception(
+                "Failed to send verification email on registration for user=%s", user.id
+            )
 
     return APIResponse(
         success=True,
@@ -131,19 +170,71 @@ async def login(
             ip_address=ip_address,
             user_agent=user_agent,
         )
+        await SecurityAuditWriter(session).write(
+            SecurityEvent(
+                event_type="auth.login",
+                outcome="success",
+                resource_type="session",
+                resource_id=str(user_session.id),
+                actor_user_id=user.id,
+                action="login",
+                source_ip=ip_address,
+                user_agent=user_agent,
+                correlation_id=x_request_id,
+            )
+        )
         await session.commit()
         await session.refresh(user)
     except AccountLockedError as exc:
+        await SecurityAuditWriter(session).write(
+            SecurityEvent(
+                event_type="auth.login",
+                outcome="denied",
+                resource_type="user",
+                action="login",
+                source_ip=ip_address,
+                user_agent=user_agent,
+                reason_code="ACCOUNT_LOCKED",
+                correlation_id=x_request_id,
+            )
+        )
+        await session.commit()
         raise HTTPException(
             status_code=status.HTTP_423_LOCKED,
             detail=str(exc),
         ) from exc
     except AccountSuspendedError as exc:
+        await SecurityAuditWriter(session).write(
+            SecurityEvent(
+                event_type="auth.login",
+                outcome="denied",
+                resource_type="user",
+                action="login",
+                source_ip=ip_address,
+                user_agent=user_agent,
+                reason_code="ACCOUNT_SUSPENDED",
+                correlation_id=x_request_id,
+            )
+        )
+        await session.commit()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=str(exc),
         ) from exc
     except (InvalidCredentialsError, AccountNotActiveError) as exc:
+        await SecurityAuditWriter(session).write(
+            SecurityEvent(
+                event_type="auth.login",
+                outcome="failure",
+                resource_type="user",
+                action="login",
+                source_ip=ip_address,
+                user_agent=user_agent,
+                reason_code="INVALID_CREDENTIALS",
+                correlation_id=x_request_id,
+            )
+        )
+        await session.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
@@ -202,7 +293,14 @@ async def refresh_tokens(
         await session.commit()
     except TokenReuseDetectedError as exc:
         # Clear compromised cookie immediately
-        response.delete_cookie(key="menu_it_refresh", path="/api/v1/auth")
+        response.delete_cookie(
+            key="menu_it_refresh",
+            path="/api/v1/auth",
+            domain=settings.auth_cookie_domain,
+            secure=settings.auth_cookie_secure,
+            samesite=settings.auth_cookie_samesite,
+            httponly=True,
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(exc),
@@ -254,7 +352,15 @@ async def logout(
         await session_svc.revoke_session(principal.user_id, principal.session_id)
         await session.commit()
 
-    response.delete_cookie(key="menu_it_refresh", path="/api/v1/auth")
+    settings = get_settings()
+    response.delete_cookie(
+        key="menu_it_refresh",
+        path="/api/v1/auth",
+        domain=settings.auth_cookie_domain,
+        secure=settings.auth_cookie_secure,
+        samesite=settings.auth_cookie_samesite,
+        httponly=True,
+    )
     return APIResponse(
         success=True,
         data={"message": "Logged out successfully."},
@@ -278,7 +384,15 @@ async def logout_all(
     count = await session_svc.revoke_all_user_sessions(principal.user_id)
     await session.commit()
 
-    response.delete_cookie(key="menu_it_refresh", path="/api/v1/auth")
+    settings = get_settings()
+    response.delete_cookie(
+        key="menu_it_refresh",
+        path="/api/v1/auth",
+        domain=settings.auth_cookie_domain,
+        secure=settings.auth_cookie_secure,
+        samesite=settings.auth_cookie_samesite,
+        httponly=True,
+    )
     return APIResponse(
         success=True,
         data={"revoked_sessions": count},
@@ -327,8 +441,24 @@ async def resend_verification(
 ) -> APIResponse[dict[str, str]]:
     """Idempotently request a new verification token without leaking account existence."""
     verification_svc = EmailVerificationService(session)
-    await verification_svc.resend_verification(payload.email)
+    token = await verification_svc.resend_verification(payload.email)
     await session.commit()
+    if token:
+        settings = get_settings()
+        verify_url = f"{settings.public_web_base_url.rstrip('/')}/verify-email?token={token}"
+        email_provider = build_email_provider(settings)
+        try:
+            await email_provider.send_email(
+                recipient=payload.email,
+                subject="Verify your Menu-It account",
+                html_body=(
+                    f'<p>Verify your Menu-It email: <a href="{verify_url}">{verify_url}</a></p>'
+                ),
+                text_body=f"Verify your Menu-It email: {verify_url}",
+                idempotency_key=f"verify-resend-{uuid4()}",
+            )
+        except Exception:
+            logger.exception("Failed to send verification resend email")
 
     return APIResponse(
         success=True,
@@ -351,8 +481,24 @@ async def forgot_password(
 ) -> APIResponse[dict[str, str]]:
     """Initiate password reset workflow without exposing account registration status."""
     recovery_svc = PasswordRecoveryService(session)
-    await recovery_svc.create_password_reset_token(payload.email)
+    reset_token = await recovery_svc.create_password_reset_token(payload.email)
     await session.commit()
+    if reset_token:
+        settings = get_settings()
+        reset_url = f"{settings.public_web_base_url.rstrip('/')}/reset-password?token={reset_token}"
+        email_provider = build_email_provider(settings)
+        try:
+            await email_provider.send_email(
+                recipient=payload.email,
+                subject="Reset your Menu-It password",
+                html_body=(
+                    f'<p>Reset your Menu-It password: <a href="{reset_url}">{reset_url}</a></p>'
+                ),
+                text_body=f"Reset your Menu-It password: {reset_url}",
+                idempotency_key=f"pw-reset-{uuid4()}",
+            )
+        except Exception:
+            logger.exception("Failed to send password reset email")
 
     return APIResponse(
         success=True,
@@ -433,5 +579,34 @@ async def change_password(
     return APIResponse(
         success=True,
         data={"message": "Password changed successfully."},
+        meta=_meta(x_request_id),
+    )
+
+
+@router.get(
+    "/email/status",
+    response_model=APIResponse[dict[str, object]],
+    summary="Get Email Verification Status",
+)
+async def get_email_verification_status(
+    principal: Annotated[AuthenticatedPrincipal, Depends(get_current_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    x_request_id: Annotated[str | None, Header(alias="X-Request-ID")] = None,
+) -> APIResponse[dict[str, object]]:
+    """Return email verification status for the currently authenticated user."""
+    user = await session.get(User, principal.user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User account not found.",
+        )
+
+    return APIResponse(
+        success=True,
+        data={
+            "email": user.email,
+            "email_verified": user.email_verified,
+            "status": str(user.status),
+        },
         meta=_meta(x_request_id),
     )
