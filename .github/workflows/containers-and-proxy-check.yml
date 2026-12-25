@@ -33,10 +33,11 @@ jobs:
 
       - name: Validate Compose Files
         env:
-          POSTGRES_PASSWORD: ci_dummy_password_32_chars_long_123
-          AUTH_SECRET_KEY: ci_dummy_auth_secret_key_32_chars_long
-          INTEGRATION_ENCRYPTION_KEY: ci_dummy_enc_key_at_least_32_chars_long
-          PAYMENT_WEBHOOK_SECRET: ci_dummy_webhook_secret_32_chars_long
+          POSTGRES_PASSWORD: ci_test_only_value_000000000000
+          AUTH_SECRET_KEY: "00000000000000000000000000000000"
+          INTEGRATION_ENCRYPTION_KEY: "00000000000000000000000000000000"
+          PAYMENT_WEBHOOK_SECRET: "00000000000000000000000000000000"
+          RUNTIME_ENV_FILE: infrastructure/compose/.env.production.example
           PUBLIC_WEB_BASE_URL: https://menu.example.com
           PUBLIC_API_BASE_URL: https://api.example.com/api/v1
           PUBLIC_ADMIN_BASE_URL: https://admin.example.com
