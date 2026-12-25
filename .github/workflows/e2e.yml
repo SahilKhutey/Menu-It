@@ -65,13 +65,19 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
-      - name: Install API, Migrate & Seed Database
+      - name: Install API Package
         working-directory: apps/api
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
-          alembic upgrade head
-          python -m menu_it.scripts.seed_mvp
+
+      - name: Migrate Database (Alembic)
+        working-directory: apps/api
+        run: alembic upgrade head
+
+      - name: Seed MVP Pilot Data
+        working-directory: apps/api
+        run: python -m menu_it.scripts.seed_mvp
 
       - name: Start FastAPI Backend
         working-directory: apps/api
