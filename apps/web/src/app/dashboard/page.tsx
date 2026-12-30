@@ -272,6 +272,33 @@ export default function DashboardOverviewPage() {
     );
   }
 
+  const getReadinessFixLink = (key: string): { href: string; label: string } | null => {
+    if (!restaurantId) return null;
+    switch (key) {
+      case 'display_name':
+        return {
+          href: `/dashboard/restaurants/${restaurantId}/settings/profile`,
+          label: 'Edit Profile',
+        };
+      case 'enabled_services':
+        return {
+          href: `/dashboard/restaurants/${restaurantId}/settings/services`,
+          label: 'Configure Services',
+        };
+      case 'menus_published':
+        return { href: '/menus', label: 'Open Menus' };
+      case 'profile_published':
+        return { href: '/publishing', label: 'Publish Storefront' };
+      case 'restaurant_active':
+        return {
+          href: `/dashboard/restaurants/${restaurantId}/settings`,
+          label: 'Open Settings',
+        };
+      default:
+        return null;
+    }
+  };
+
   const passedChecks = overview?.readiness_checks.filter((item) => item.passed).length ?? 0;
   const totalChecks = overview?.readiness_checks.length ?? 0;
   const analyticsTotals = Object.entries(analytics?.totals ?? {});
@@ -453,23 +480,37 @@ export default function DashboardOverviewPage() {
               </CardHeader>
               <CardContent>
                 <Stack gap="xs">
-                  {overview.readiness_checks.map((check) => (
-                    <div
-                      key={check.key}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        padding: '6px 0',
-                        borderBottom: '1px solid var(--border, #f4f4f5)',
-                      }}
-                    >
-                      <span>{check.label}</span>
-                      <Badge variant={check.passed ? 'success' : 'warning'}>
-                        {check.passed ? 'Ready' : 'Action Needed'}
-                      </Badge>
-                    </div>
-                  ))}
+                  {overview.readiness_checks.map((check) => {
+                    const fixLink = !check.passed ? getReadinessFixLink(check.key) : null;
+                    return (
+                      <div
+                        key={check.key}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 12,
+                          flexWrap: 'wrap',
+                          padding: '6px 0',
+                          borderBottom: '1px solid var(--border, #f4f4f5)',
+                        }}
+                      >
+                        <span>{check.label}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          {fixLink && (
+                            <Link href={fixLink.href}>
+                              <Button size="sm" variant="outline">
+                                {fixLink.label}
+                              </Button>
+                            </Link>
+                          )}
+                          <Badge variant={check.passed ? 'success' : 'warning'}>
+                            {check.passed ? 'Ready' : 'Action Needed'}
+                          </Badge>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </Stack>
               </CardContent>
             </Card>

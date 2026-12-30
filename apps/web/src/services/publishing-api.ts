@@ -135,6 +135,30 @@ export const publishingApi = {
     );
   },
 
+  bulkCreateQrCodes(
+    accessToken: string,
+    organizationId: string,
+    restaurantId: string,
+    payload: {
+      mode: 'range' | 'floor_tables';
+      branch_id?: string | null;
+      prefix?: string;
+      start_number?: number;
+      end_number?: number;
+      pad_width?: number;
+    },
+  ) {
+    return requestJson<{ created: QRCodeDTO[]; skipped: string[] }>(
+      `/restaurants/${restaurantId}/qr-codes/bulk`,
+      accessToken,
+      organizationId,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
   toggleQrCode(
     accessToken: string,
     organizationId: string,

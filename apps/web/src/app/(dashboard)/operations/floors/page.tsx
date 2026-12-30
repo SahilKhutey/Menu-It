@@ -252,11 +252,6 @@ export default function FloorEditorPage() {
           </div>
         </div>
 
-        {!accessToken && (
-          <Alert variant="info">
-            Please <Link href="/login">sign in</Link> to configure floors and tables.
-          </Alert>
-        )}
         {error && <Alert variant="destructive">{error}</Alert>}
 
         <Card>

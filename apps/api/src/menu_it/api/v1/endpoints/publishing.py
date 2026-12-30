@@ -43,6 +43,15 @@ class CreateQRCodeRequest(BaseModel):
     table_number: str | None = Field(default=None, max_length=40)
 
 
+class BulkCreateQRCodesRequest(BaseModel):
+    mode: str = Field(default="range", pattern="^(range|floor_tables)$")
+    branch_id: UUID | None = None
+    prefix: str = Field(default="T-", max_length=12)
+    start_number: int = Field(default=1, ge=1, le=999)
+    end_number: int = Field(default=10, ge=1, le=999)
+    pad_width: int = Field(default=2, ge=1, le=4)
+
+
 class ToggleQRCodeRequest(BaseModel):
     is_active: bool
 
@@ -196,9 +205,53 @@ async def create_qr_code(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except BusinessRuleViolationError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
         ) from exc
     return success_response(data=_serialize_qr(qr), request_id=get_request_id(request))
+
+
+@router.post(
+    "/restaurants/{restaurant_id}/qr-codes/bulk",
+    response_model=APIResponse[dict[str, Any]],
+    status_code=status.HTTP_201_CREATED,
+    tags=["Publishing QR Codes"],
+)
+async def bulk_create_qr_codes(
+    restaurant_id: UUID,
+    payload: BulkCreateQRCodesRequest,
+    request: Request,
+    tenant: Annotated[TenantContext, Depends(get_tenant_context_from_request)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> dict[str, Any]:
+    """Bulk-create table QR codes from a numeric range or active floor tables (idempotent)."""
+    _require_permission(tenant, Permission.RESTAURANT_UPDATE)
+    svc = PublishingService(session, cache=_get_cache(request))
+    try:
+        result = await svc.bulk_create_qr_codes(
+            organization_id=tenant.organization_id,
+            restaurant_id=restaurant_id,
+            actor_user_id=tenant.user_id,
+            mode=payload.mode,
+            branch_id=payload.branch_id,
+            prefix=payload.prefix,
+            start_number=payload.start_number,
+            end_number=payload.end_number,
+            pad_width=payload.pad_width,
+        )
+        await session.commit()
+    except EntityNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except BusinessRuleViolationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+    return success_response(
+        data={
+            "created": [_serialize_qr(r) for r in result["created"]],
+            "skipped": result["skipped"],
+        },
+        request_id=get_request_id(request),
+    )
 
 
 @router.get(
@@ -354,7 +407,7 @@ async def register_custom_domain(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except BusinessRuleViolationError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
         ) from exc
     return success_response(data=_serialize_domain(dom), request_id=get_request_id(request))
 
@@ -532,6 +585,6 @@ async def track_public_analytics_event(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except BusinessRuleViolationError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
         ) from exc
     return success_response(data={"accepted": True}, request_id=get_request_id(request))

@@ -349,49 +349,6 @@ export default function KitchenDisplayPage() {
                           0,
                           Math.floor((nowMs - new Date(ticket.queued_at).getTime()) / 60000),
                         );
-                        function printKitchenTicket(ticket: KitchenTicketDTO) {
-                          const win = window.open('', '_blank', 'width=380,height=560');
-                          if (!win) {
-                            notify({
-                              title: 'Pop-up blocked',
-                              description: 'Allow pop-ups to print kitchen tickets.',
-                              variant: 'error',
-                            });
-                            return;
-                          }
-                          const itemsHtml = ticket.items
-                            .map((item) => {
-                              const mods = (item.modifiers ?? [])
-                                .map((m) =>
-                                  m.quantity > 1
-                                    ? `${m.quantity}x ${escapeHtml(m.name)}`
-                                    : escapeHtml(m.name),
-                                )
-                                .join(', ');
-                              return `<li style="margin-bottom:8px">
-          <strong style="font-size:15px">${item.quantity}x ${escapeHtml(item.product_name)}</strong>
-          ${mods ? `<div style="font-size:12px">${mods}</div>` : ''}
-          ${item.special_instructions ? `<div style="font-size:12px;font-weight:700;color:#b91c1c">NOTE: ${escapeHtml(item.special_instructions)}</div>` : ''}
-        </li>`;
-                            })
-                            .join('');
-                          win.document
-                            .write(`<!doctype html><html><head><title>KOT ${escapeHtml(ticket.ticket_number)}</title></head>
-      <body style="font-family:monospace;padding:16px;color:#111;max-width:320px">
-        <h2 style="margin:0 0 4px">KOT ${escapeHtml(ticket.ticket_number)}</h2>
-        <div style="font-size:12px;margin-bottom:6px">${escapeHtml(ticket.fulfillment_type)} · ${escapeHtml(ticket.priority.toUpperCase())}</div>
-        <div style="font-size:11px;margin-bottom:8px">Queued: ${escapeHtml(new Date(ticket.queued_at).toLocaleTimeString())}</div>
-        <hr/>
-        <ul style="padding-left:18px;margin:8px 0">${itemsHtml}</ul>
-      </body></html>`);
-                          win.document.close();
-                          win.focus();
-                          win.print();
-                        }
-
-                        const visibleTickets = (dashboard?.tickets ?? []).filter((t) =>
-                          hideHandedOver ? t.status !== 'handed_over' : true,
-                        );
 
                         return (
                           <Badge

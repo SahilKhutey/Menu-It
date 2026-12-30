@@ -15,6 +15,7 @@ import {
   Stack,
 } from '@menu-it/ui';
 import { PublicLayout } from '@/components/layout';
+import { apiConfig } from '@/config/api.config';
 import { orderingApi, type OrderTrackingDTO } from '@/services/ordering-api';
 
 const TERMINAL_ORDER_STATUSES = new Set(['COMPLETED', 'CANCELLED', 'REJECTED']);
@@ -44,7 +45,52 @@ function OrderTrackingContent() {
 
   const [tracking, setTracking] = useState<OrderTrackingDTO | null>(null);
   const [copied, setCopied] = useState(false);
+  const [retryingPayment, setRetryingPayment] = useState(false);
+  const [paymentRetryError, setPaymentRetryError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const handleRetryOnlinePayment = useCallback(async () => {
+    if (!params?.orderId || !token || retryingPayment) return;
+    setRetryingPayment(true);
+    setPaymentRetryError(null);
+    try {
+      const payRes = await fetch(`${apiConfig.baseUrl}/orders/${params.orderId}/payments`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': crypto.randomUUID(),
+          'X-Tracking-Token': token,
+        },
+        body: JSON.stringify({
+          method_category: 'ONLINE',
+          provider: 'razorpay',
+          return_url: `${window.location.origin}/orders/${params.orderId}?token=${encodeURIComponent(token)}`,
+        }),
+      });
+      if (!payRes.ok) {
+        const errJson = (await payRes.json().catch(() => null)) as { detail?: string } | null;
+        throw new Error(errJson?.detail || 'Online payment is currently unavailable.');
+      }
+      const payJson = (await payRes.json()) as {
+        data?: { checkout_url?: string | null };
+      };
+      const rawUrl = payJson?.data?.checkout_url;
+      if (!rawUrl) {
+        throw new Error('Payment provider did not return a checkout link.');
+      }
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        throw new Error('Received an invalid payment checkout URL.');
+      }
+      window.location.href = parsed.toString();
+    } catch (err) {
+      setPaymentRetryError(
+        err instanceof Error ? err.message : 'Unable to start online payment right now.',
+      );
+    } finally {
+      setRetryingPayment(false);
+    }
+  }, [params?.orderId, token, retryingPayment]);
 
   const loadTracking = useCallback(async () => {
     if (!params?.orderId || !token) {
@@ -113,10 +159,27 @@ function OrderTrackingContent() {
             </div>
           </div>
 
-          {paymentError === 'init_failed' && (
+          {paymentError === 'init_failed' && tracking?.payment_status !== 'PAID' && (
             <Alert variant="destructive" title="Online payment did not start">
-              Your order was placed, but we could not open the online payment checkout. Please ask
-              staff for assistance or pay at the counter.
+              <div style={{ display: 'grid', gap: 10 }}>
+                <span>
+                  Your order was placed, but we could not open the online payment checkout. You can
+                  retry online payment below or pay at the counter.
+                </span>
+                {paymentRetryError && (
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>{paymentRetryError}</span>
+                )}
+                <div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    loading={retryingPayment}
+                    onClick={() => void handleRetryOnlinePayment()}
+                  >
+                    Retry Online Payment
+                  </Button>
+                </div>
+              </div>
             </Alert>
           )}
           {error && <Alert variant="destructive">{error}</Alert>}

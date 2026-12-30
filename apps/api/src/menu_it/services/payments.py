@@ -427,6 +427,104 @@ class PaymentService:
         return cc
 
 
+def _normalize_webhook_payload(
+    payload: dict[str, Any],
+    lowered_headers: dict[str, str],
+) -> dict[str, Any]:
+    """Normalize both internal/sandbox webhook envelopes and native Razorpay payloads."""
+    if payload.get("event_id") or payload.get("event_type"):
+        return {
+            "event_id": str(payload.get("event_id") or ""),
+            "event_type": str(payload.get("event_type") or ""),
+            "payment_id": str(payload.get("payment_id") or ""),
+            "provider_order_id": str(payload.get("provider_order_id") or "") or None,
+            "provider_transaction_id": str(
+                payload.get("provider_transaction_id") or payload.get("event_id") or ""
+            ),
+            "amount_minor": payload.get("amount_minor"),
+            "currency_code": payload.get("currency_code"),
+        }
+
+    # Native Razorpay webhook envelope:
+    # { "event": "...", "payload": { "payment": ..., "payment_link": ... } }
+    raw_event = str(payload.get("event") or "").strip().lower()
+    nested = payload.get("payload")
+    if raw_event and isinstance(nested, dict):
+        payment_entity = (
+            nested.get("payment", {}).get("entity", {})
+            if isinstance(nested.get("payment"), dict)
+            else {}
+        )
+        link_entity = (
+            nested.get("payment_link", {}).get("entity", {})
+            if isinstance(nested.get("payment_link"), dict)
+            else {}
+        )
+        payment_notes = payment_entity.get("notes") if isinstance(payment_entity, dict) else None
+        link_notes = link_entity.get("notes") if isinstance(link_entity, dict) else None
+        if not isinstance(payment_notes, dict):
+            payment_notes = {}
+        if not isinstance(link_notes, dict):
+            link_notes = {}
+
+        if raw_event in {"payment.captured", "payment_link.paid", "order.paid"}:
+            normalized_event = "payment.succeeded"
+        elif raw_event in {"payment.failed", "payment_link.expired", "payment_link.cancelled"}:
+            normalized_event = "payment.failed"
+        else:
+            normalized_event = raw_event
+
+        pay_id = str(payment_entity.get("id") or "") if isinstance(payment_entity, dict) else ""
+        link_id = str(link_entity.get("id") or "") if isinstance(link_entity, dict) else ""
+        event_id = (
+            lowered_headers.get("x-razorpay-event-id")
+            or str(payload.get("id") or "")
+            or (f"{raw_event}:{pay_id or link_id}" if (pay_id or link_id) else "")
+        )
+        internal_payment_id = str(
+            payment_notes.get("internal_payment_id")
+            or link_notes.get("internal_payment_id")
+            or (link_entity.get("reference_id") if isinstance(link_entity, dict) else "")
+            or ""
+        )
+        provider_order_id = (
+            link_id
+            or (
+                str(payment_entity.get("order_id") or "")
+                if isinstance(payment_entity, dict)
+                else ""
+            )
+            or None
+        )
+        amount_minor = (
+            payment_entity.get("amount")
+            if isinstance(payment_entity, dict) and payment_entity.get("amount") is not None
+            else (link_entity.get("amount_paid") if isinstance(link_entity, dict) else None)
+        )
+        currency_code = (
+            payment_entity.get("currency") if isinstance(payment_entity, dict) else None
+        ) or (link_entity.get("currency") if isinstance(link_entity, dict) else None)
+        return {
+            "event_id": event_id,
+            "event_type": normalized_event,
+            "payment_id": internal_payment_id,
+            "provider_order_id": provider_order_id,
+            "provider_transaction_id": pay_id or link_id or event_id,
+            "amount_minor": amount_minor,
+            "currency_code": currency_code,
+        }
+
+    return {
+        "event_id": "",
+        "event_type": "",
+        "payment_id": "",
+        "provider_order_id": None,
+        "provider_transaction_id": "",
+        "amount_minor": None,
+        "currency_code": None,
+    }
+
+
 class WebhookService:
     """P09-05 Authoritative signed webhook verification and idempotent processing."""
 
@@ -445,13 +543,21 @@ class WebhookService:
         if not await provider.verify_webhook(raw_body, lowered_headers):
             raise BusinessRuleViolationError("Invalid webhook signature.")
 
-        payload = json.loads(raw_body.decode("utf-8"))
-        event_id = str(payload.get("event_id") or "")
-        event_type = str(payload.get("event_type") or "")
-        payment_id_str = str(payload.get("payment_id") or "")
-        provider_tx_id = str(payload.get("provider_transaction_id") or event_id)
-        amount_minor = payload.get("amount_minor")
-        currency_code = payload.get("currency_code")
+        try:
+            payload = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise BusinessRuleViolationError("Invalid JSON webhook payload.") from exc
+        if not isinstance(payload, dict):
+            raise BusinessRuleViolationError("Webhook payload must be a JSON object.")
+
+        normalized = _normalize_webhook_payload(payload, lowered_headers)
+        event_id = normalized["event_id"]
+        event_type = normalized["event_type"]
+        payment_id_str = normalized["payment_id"]
+        provider_order_id = normalized["provider_order_id"]
+        provider_tx_id = normalized["provider_transaction_id"] or event_id
+        amount_minor = normalized["amount_minor"]
+        currency_code = normalized["currency_code"]
 
         if not event_id or not event_type:
             raise BusinessRuleViolationError("Webhook payload missing event_id or event_type.")
@@ -476,16 +582,31 @@ class WebhookService:
             self.session.add(evt)
             await self.session.flush()
 
-        if not payment_id_str:
-            evt.quarantined = True
-            evt.quarantine_reason = "Missing internal payment_id"
-            await self.session.flush()
-            return {"received": True, "quarantined": True}
+        intent: PaymentIntent | None = None
+        if payment_id_str:
+            try:
+                intent = await self.session.get(PaymentIntent, UUID(payment_id_str))
+            except ValueError:
+                evt.quarantined = True
+                evt.quarantine_reason = "Invalid internal payment_id UUID"
+                await self.session.flush()
+                return {"received": True, "quarantined": True}
+        if intent is None and provider_order_id:
+            by_order = await self.session.execute(
+                select(PaymentIntent).where(
+                    PaymentIntent.provider == provider_name.lower(),
+                    PaymentIntent.provider_order_id == provider_order_id,
+                )
+            )
+            intent = by_order.scalar_one_or_none()
 
-        intent = await self.session.get(PaymentIntent, UUID(payment_id_str))
         if intent is None:
             evt.quarantined = True
-            evt.quarantine_reason = "Unknown payment_intent"
+            evt.quarantine_reason = (
+                "Missing internal payment_id"
+                if not payment_id_str and not provider_order_id
+                else "Unknown payment_intent"
+            )
             await self.session.flush()
             return {"received": True, "quarantined": True}
 
@@ -507,12 +628,24 @@ class WebhookService:
             await self.session.flush()
             return {"received": True, "ignored_late_failure": True}
 
+        # Treat repeated success events (e.g. payment.captured + payment_link.paid) idempotently
+        if (
+            intent.status == PaymentIntentStatus.SUCCEEDED.value
+            and event_type == "payment.succeeded"
+        ):
+            evt.processed_at = datetime.now(UTC)
+            await self.session.flush()
+            return {"received": True, "already_succeeded": True}
+
         if event_type == "payment.succeeded":
             await PaymentService(self.session).confirm_payment_success(
                 payment_intent=intent,
                 provider_transaction_id=provider_tx_id,
             )
-        elif event_type == "payment.failed":
+        elif event_type == "payment.failed" and intent.status in {
+            PaymentIntentStatus.CREATED.value,
+            PaymentIntentStatus.PENDING.value,
+        }:
             intent.status = PaymentIntentStatus.FAILED.value
             intent.version += 1
 
@@ -607,9 +740,22 @@ class RefundService:
         if intent is None:
             raise EntityNotFoundError("Parent payment intent not found.")
 
+        tx_res = await self.session.execute(
+            select(PaymentTransaction.provider_transaction_id)
+            .where(
+                PaymentTransaction.payment_intent_id == intent.id,
+                PaymentTransaction.transaction_type == "CAPTURE",
+                PaymentTransaction.status == "succeeded",
+            )
+            .order_by(PaymentTransaction.created_at.desc())
+            .limit(1)
+        )
+        provider_payment_ref = (
+            tx_res.scalar_one_or_none() or intent.provider_order_id or str(intent.id)
+        )
         provider = get_payment_provider(intent.provider)
         prov_res = await provider.create_refund(
-            str(intent.id), refund.amount_minor, f"rfnd-{refund.id}"
+            provider_payment_ref, refund.amount_minor, f"rfnd-{refund.id}"
         )
         refund.approved_by = approver_id
         refund.provider_refund_id = prov_res.provider_refund_id

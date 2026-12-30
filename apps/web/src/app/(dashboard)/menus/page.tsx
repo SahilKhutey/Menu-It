@@ -32,6 +32,37 @@ const MENU_TYPE_OPTIONS = [
   { value: 'DRINKS', label: 'Drinks' },
 ];
 
+const STARTER_MENU_TEMPLATES = [
+  {
+    name: 'All-Day Dining',
+    slug: 'all-day-dining',
+    menuType: 'GENERAL',
+    description: 'Signature starters, mains, breads, and desserts served all day.',
+    isDefault: true,
+  },
+  {
+    name: 'Breakfast & Brunch',
+    slug: 'breakfast-brunch',
+    menuType: 'BREAKFAST',
+    description: 'Morning favorites, eggs, regional classics, and fresh coffee.',
+    isDefault: false,
+  },
+  {
+    name: 'Beverages & Bar',
+    slug: 'beverages-bar',
+    menuType: 'DRINKS',
+    description: 'Craft mocktails, fresh juices, tea, coffee, and house coolers.',
+    isDefault: false,
+  },
+  {
+    name: 'Takeaway Specials',
+    slug: 'takeaway-specials',
+    menuType: 'LUNCH',
+    description: 'Quick combos and travel-friendly meals for pickup and delivery.',
+    isDefault: false,
+  },
+];
+
 export default function MenusPage() {
   const { accessToken, activeOrganization, availableRestaurants, restaurantId, setRestaurantId } =
     useRestaurantScope();
@@ -250,6 +281,28 @@ export default function MenusPage() {
           <CardContent>
             <form onSubmit={handleCreate}>
               <Stack gap="md">
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                    Quick-fill template:
+                  </span>
+                  {STARTER_MENU_TEMPLATES.map((tpl) => (
+                    <Button
+                      key={tpl.slug}
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setName(tpl.name);
+                        setSlug(tpl.slug);
+                        setMenuType(tpl.menuType);
+                        setDescription(tpl.description);
+                        setIsDefault(tpl.isDefault);
+                      }}
+                    >
+                      {tpl.name}
+                    </Button>
+                  ))}
+                </div>
                 <Grid minColumnWidth="14rem" gap="md">
                   <Input
                     label="Menu name"

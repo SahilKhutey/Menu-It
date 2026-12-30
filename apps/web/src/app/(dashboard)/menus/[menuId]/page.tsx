@@ -796,10 +796,60 @@ export default function MenuDetailEditorPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Bulk CSV Import</CardTitle>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '8px',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <CardTitle>Bulk CSV Import</CardTitle>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const sample = [
+                      'category,name,slug,price_minor,currency,dietary',
+                      'Starters,Paneer Tikka,paneer-tikka,26000,INR,VEGETARIAN',
+                      'Mains,Veg Biryani,veg-biryani,29000,INR,VEGETARIAN',
+                      'Beverages,Fresh Lime Soda,fresh-lime-soda,9000,INR,VEGAN',
+                    ].join('\n');
+                    downloadTextFile('menu-it-sample-import.csv', sample, 'text/csv;charset=utf-8');
+                  }}
+                >
+                  Download Template
+                </Button>
+              </div>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleImportCsv} style={{ display: 'grid', gap: '10px' }}>
+                <label style={{ display: 'grid', gap: '4px', fontSize: '0.875rem' }}>
+                  <span>Upload CSV file (optional, max 1 MB)</span>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      if (file.size > 1_048_576) {
+                        setError('CSV file must be smaller than 1 MB.');
+                        e.target.value = '';
+                        return;
+                      }
+                      setError(null);
+                      const content = await file.text();
+                      setCsvText(content);
+                      notify({
+                        title: `Loaded ${file.name}`,
+                        description: 'Review rows below and click Run CSV Import.',
+                        variant: 'info',
+                      });
+                    }}
+                  />
+                </label>
                 <Textarea
                   label="Paste CSV rows (category,name,slug,price_minor,currency,dietary)"
                   rows={4}
@@ -886,6 +936,9 @@ export default function MenuDetailEditorPage() {
                       <img
                         src={resolveMediaUrl(prod.image_url)!}
                         alt={prod.name}
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
                         style={{
                           width: '40px',
                           height: '40px',

@@ -63,7 +63,7 @@ export default function OrganizationOnboardingPage() {
       );
       if (res.data) {
         await orgCtx?.refreshContext(res.data.id);
-        router.push(`/dashboard/organizations/${res.data.id}`);
+        router.push(`/dashboard/organizations/${res.data.id}/restaurants/new?onboarding=1`);
       }
     } catch (err) {
       if (err instanceof APIClientError) {

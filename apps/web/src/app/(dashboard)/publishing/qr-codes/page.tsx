@@ -18,9 +18,10 @@ import {
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { PageContainer } from '@/components/shell';
 import { useRestaurantScope } from '@/hooks/useRestaurantScope';
-import { downloadBlobFile, downloadTextFile, slugify } from '@/lib/format';
+import { downloadBlobFile, downloadTextFile, resolveMediaUrl, slugify } from '@/lib/format';
 import { useToast } from '@/providers/ToastProvider';
 import { publishingApi, type QRCodeDTO } from '@/services/publishing-api';
+import { restaurantConfigApi } from '@/services/restaurant-config-api';
 
 export default function QRCodesStudioPage() {
   const {
@@ -35,12 +36,20 @@ export default function QRCodesStudioPage() {
   const { notify } = useToast();
 
   const [qrCodes, setQrCodes] = useState<QRCodeDTO[]>([]);
+  const [restaurantLogoUrl, setRestaurantLogoUrl] = useState<string | null>(null);
   const [label, setLabel] = useState('');
   const [targetType, setTargetType] = useState('restaurant');
   const [branchId, setBranchId] = useState('');
   const [tableNumber, setTableNumber] = useState('');
   const [previewSvg, setPreviewSvg] = useState<string | null>(null);
   const [previewQr, setPreviewQr] = useState<QRCodeDTO | null>(null);
+  const [printSheetItems, setPrintSheetItems] = useState<Array<{ qr: QRCodeDTO; svg: string }>>([]);
+  const [loadingSheet, setLoadingSheet] = useState(false);
+  const [bulkMode, setBulkMode] = useState<'range' | 'floor_tables'>('range');
+  const [bulkPrefix, setBulkPrefix] = useState('T-');
+  const [bulkStart, setBulkStart] = useState('1');
+  const [bulkEnd, setBulkEnd] = useState('10');
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<QRCodeDTO | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,8 +71,17 @@ export default function QRCodesStudioPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await publishingApi.listQrCodes(accessToken, activeOrganization.id, restaurantId);
+      const [res, brandingRes] = await Promise.all([
+        publishingApi.listQrCodes(accessToken, activeOrganization.id, restaurantId),
+        restaurantConfigApi
+          .getBranding(restaurantId, {
+            token: accessToken,
+            organizationId: activeOrganization.id,
+          })
+          .catch(() => null),
+      ]);
       setQrCodes(res.data ?? []);
+      setRestaurantLogoUrl(resolveMediaUrl(brandingRes?.data?.logo_url ?? null) ?? null);
     } catch (err) {
       setQrCodes([]);
       setError(err instanceof Error ? err.message : 'Unable to load QR codes.');
@@ -74,10 +92,88 @@ export default function QRCodesStudioPage() {
 
   useEffect(() => {
     setQrCodes([]);
+    setRestaurantLogoUrl(null);
     setPreviewQr(null);
     setPreviewSvg(null);
+    setPrintSheetItems([]);
     void loadQrCodes();
   }, [loadQrCodes]);
+
+  async function handleBulkCreate(e: FormEvent) {
+    e.preventDefault();
+    if (!accessToken || !activeOrganization || !restaurantId) return;
+    setBulkBusy(true);
+    setError(null);
+    try {
+      const startNum = Number(bulkStart) || 1;
+      const endNum = Number(bulkEnd) || startNum;
+      const res = await publishingApi.bulkCreateQrCodes(
+        accessToken,
+        activeOrganization.id,
+        restaurantId,
+        {
+          mode: bulkMode,
+          branch_id: branchId || null,
+          ...(bulkMode === 'range'
+            ? {
+                prefix: bulkPrefix.trim() || 'T-',
+                start_number: startNum,
+                end_number: endNum,
+                pad_width: 2,
+              }
+            : {}),
+        },
+      );
+      const createdCount = res.data?.created?.length ?? 0;
+      const skippedCount = res.data?.skipped?.length ?? 0;
+      notify({
+        title: `Created ${createdCount} table QR code${createdCount === 1 ? '' : 's'}`,
+        description:
+          skippedCount > 0 ? `Skipped ${skippedCount} already active table(s).` : undefined,
+        variant: createdCount > 0 ? 'success' : 'info',
+      });
+      await loadQrCodes();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unable to bulk-generate QR codes.';
+      setError(message);
+      notify({ title: 'Bulk QR generation failed', description: message, variant: 'error' });
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handlePreparePrintSheet() {
+    if (!accessToken || !activeOrganization || !restaurantId) return;
+    const activeCodes = qrCodes.filter((qr) => qr.is_active);
+    if (activeCodes.length === 0) return;
+    setLoadingSheet(true);
+    setPreviewQr(null);
+    setPreviewSvg(null);
+    setError(null);
+    try {
+      const collected: Array<{ qr: QRCodeDTO; svg: string }> = [];
+      for (let i = 0; i < activeCodes.length; i += 4) {
+        const batch = activeCodes.slice(i, i + 4);
+        const batchSvgs = await Promise.all(
+          batch.map(async (qr) => ({
+            qr,
+            svg: await publishingApi.fetchQrSvg(
+              accessToken,
+              activeOrganization.id,
+              restaurantId,
+              qr.id,
+            ),
+          })),
+        );
+        collected.push(...batchSvgs);
+      }
+      setPrintSheetItems(collected);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to prepare printable QR sheet.');
+    } finally {
+      setLoadingSheet(false);
+    }
+  }
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -114,6 +210,7 @@ export default function QRCodesStudioPage() {
         restaurantId,
         qr.id,
       );
+      setPrintSheetItems([]);
       setPreviewSvg(svg);
       setPreviewQr(qr);
     } catch (err) {
@@ -199,14 +296,26 @@ export default function QRCodesStudioPage() {
       title="QR Code Studio"
       description="Generate, preview, print, and download scannable SVG and PNG QR codes for restaurants, branches, and tables."
       actions={
-        <Button
-          variant="outline"
-          loading={loading}
-          disabled={!accessToken || !restaurantId}
-          onClick={() => void loadQrCodes()}
-        >
-          Refresh
-        </Button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Button
+            variant="outline"
+            loading={loadingSheet}
+            disabled={
+              !accessToken || !restaurantId || qrCodes.filter((q) => q.is_active).length === 0
+            }
+            onClick={() => void handlePreparePrintSheet()}
+          >
+            Print All Active Cards
+          </Button>
+          <Button
+            variant="outline"
+            loading={loading}
+            disabled={!accessToken || !restaurantId}
+            onClick={() => void loadQrCodes()}
+          >
+            Refresh
+          </Button>
+        </div>
       }
     >
       <Stack gap="lg">
@@ -304,6 +413,169 @@ export default function QRCodesStudioPage() {
           </CardContent>
         </Card>
 
+        <Card>
+          <CardHeader>
+            <CardTitle>Bulk Generate Table QR Codes</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form
+              onSubmit={handleBulkCreate}
+              style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}
+            >
+              <div style={{ minWidth: 190 }}>
+                <Select
+                  label="Source"
+                  value={bulkMode}
+                  onChange={(e) => setBulkMode(e.target.value as 'range' | 'floor_tables')}
+                  options={[
+                    { value: 'range', label: 'Number Range (e.g. T-01..T-10)' },
+                    { value: 'floor_tables', label: 'Import from Floor Tables' },
+                  ]}
+                />
+              </div>
+              {restaurantBranches.length > 0 && (
+                <div style={{ minWidth: 180 }}>
+                  <Select
+                    label="Branch"
+                    value={branchId}
+                    onChange={(e) => setBranchId(e.target.value)}
+                    options={[
+                      { value: '', label: 'Main Storefront' },
+                      ...restaurantBranches.map((b) => ({ value: b.id, label: b.name })),
+                    ]}
+                  />
+                </div>
+              )}
+              {bulkMode === 'range' && (
+                <>
+                  <div style={{ width: 100 }}>
+                    <Input
+                      label="Prefix"
+                      value={bulkPrefix}
+                      maxLength={12}
+                      onChange={(e) => setBulkPrefix(e.target.value)}
+                    />
+                  </div>
+                  <div style={{ width: 100 }}>
+                    <Input
+                      label="Start #"
+                      type="number"
+                      min={1}
+                      max={999}
+                      value={bulkStart}
+                      onChange={(e) => setBulkStart(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div style={{ width: 100 }}>
+                    <Input
+                      label="End #"
+                      type="number"
+                      min={1}
+                      max={999}
+                      value={bulkEnd}
+                      onChange={(e) => setBulkEnd(e.target.value)}
+                      required
+                    />
+                  </div>
+                </>
+              )}
+              <div style={{ alignSelf: 'flex-end' }}>
+                <Button
+                  type="submit"
+                  loading={bulkBusy}
+                  disabled={!accessToken || !activeOrganization || !restaurantId}
+                >
+                  {bulkMode === 'floor_tables' ? 'Generate for Floor Tables' : 'Generate Range'}
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+
+        {printSheetItems.length > 0 && (
+          <Card>
+            <CardHeader>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                }}
+              >
+                <CardTitle>Printable Table-Tent Sheet ({printSheetItems.length} cards)</CardTitle>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <Button onClick={() => window.print()}>Print All Cards</Button>
+                  <Button variant="outline" onClick={() => setPrintSheetItems([])}>
+                    Close Sheet
+                  </Button>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div
+                data-testid="printable-qr-sheet"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+                  gap: 16,
+                }}
+              >
+                {printSheetItems.map(({ qr, svg }) => (
+                  <div
+                    key={qr.id}
+                    className="printable-qr-sheet-card"
+                    style={{
+                      background: '#fff',
+                      color: '#111827',
+                      padding: 16,
+                      borderRadius: 12,
+                      border: '1px solid #d1d5db',
+                      textAlign: 'center',
+                      display: 'grid',
+                      gap: 8,
+                      justifyItems: 'center',
+                      breakInside: 'avoid',
+                    }}
+                  >
+                    {restaurantLogoUrl && (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={restaurantLogoUrl}
+                        alt={`${activeRestaurant?.name ?? 'Restaurant'} logo`}
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                        style={{
+                          width: 44,
+                          height: 44,
+                          objectFit: 'cover',
+                          borderRadius: 10,
+                          border: '1px solid #e5e7eb',
+                        }}
+                      />
+                    )}
+                    <strong style={{ fontSize: '0.95rem' }}>
+                      {activeRestaurant?.name ?? 'Digital Menu'}
+                    </strong>
+                    <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>{qr.label}</span>
+                    {qr.table_number && <Badge variant="outline">Table {qr.table_number}</Badge>}
+                    <div
+                      style={{ width: 180, background: '#fff', padding: 4 }}
+                      dangerouslySetInnerHTML={{ __html: svg }}
+                    />
+                    <span style={{ fontSize: '0.7rem', color: '#4b5563', wordBreak: 'break-all' }}>
+                      Scan to view menu
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
         {previewSvg && previewQr && (
           <Card>
             <CardHeader>
@@ -347,6 +619,23 @@ export default function QRCodesStudioPage() {
                   justifyItems: 'center',
                 }}
               >
+                {restaurantLogoUrl && (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={restaurantLogoUrl}
+                    alt={`${activeRestaurant?.name ?? 'Restaurant'} logo`}
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                    style={{
+                      width: 52,
+                      height: 52,
+                      objectFit: 'cover',
+                      borderRadius: 12,
+                      border: '1px solid #e5e7eb',
+                    }}
+                  />
+                )}
                 <strong style={{ fontSize: '1rem' }}>
                   {activeRestaurant?.name ?? 'Digital Menu'}
                 </strong>

@@ -833,4 +833,31 @@ svg {
     box-shadow: none !important;
     border: 2px solid #111827 !important;
   }
+
+  body:has([data-testid='printable-qr-sheet']) * {
+    visibility: hidden;
+  }
+
+  body:has([data-testid='printable-qr-sheet']) [data-testid='printable-qr-sheet'],
+  body:has([data-testid='printable-qr-sheet']) [data-testid='printable-qr-sheet'] * {
+    visibility: visible;
+  }
+
+  [data-testid='printable-qr-sheet'] {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 16px !important;
+    padding: 12px;
+    background: #fff;
+  }
+
+  .printable-qr-sheet-card {
+    border: 2px solid #111827 !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }

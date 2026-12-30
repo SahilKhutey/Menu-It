@@ -192,11 +192,6 @@ export default function KitchenStationsPage() {
           </div>
         </div>
 
-        {!accessToken && (
-          <Alert variant="info">
-            Please <Link href="/login">sign in</Link> to configure kitchen stations.
-          </Alert>
-        )}
         {error && <Alert variant="destructive">{error}</Alert>}
 
         <Card>
