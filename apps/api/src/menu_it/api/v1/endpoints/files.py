@@ -158,7 +158,7 @@ async def upload_file(
     effective_org_id = await _resolve_authorized_org_id(session, principal, organization_id)
     if visibility == FileVisibility.TENANT_PRIVATE and effective_org_id is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Organization ID is required for tenant-private file uploads.",
         )
     max_bytes = get_settings().file_max_upload_bytes
@@ -183,7 +183,7 @@ async def upload_file(
     except FileValidationError as exc:
         await session.rollback()
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
 

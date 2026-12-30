@@ -9,7 +9,7 @@ description = "Menu-It FastAPI Backend API Application"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.110.0,<1.0.0",
+    "fastapi>=0.117.0,<1.0.0",
     "python-multipart>=0.0.9",
     "uvicorn[standard]>=0.28.0,<1.0.0",
     "pydantic[email]>=2.6.0,<3.0.0",

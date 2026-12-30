@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import OrderTrackingPage from '@/app/(public)/orders/[orderId]/page';
 import { orderingApi } from '@/services/ordering-api';
@@ -7,6 +7,22 @@ vi.mock('next/navigation', () => ({
   useParams: () => ({ orderId: 'order-123' }),
   useSearchParams: () => new URLSearchParams('token=track-abc'),
   usePathname: () => '/orders/order-123',
+}));
+
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    children,
+    ...props
+  }: {
+    href: string;
+    children: React.ReactNode;
+    [key: string]: unknown;
+  }) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
 }));
 
 describe('OrderTrackingPage polling lifecycle', () => {
@@ -41,14 +57,18 @@ describe('OrderTrackingPage polling lifecycle', () => {
       },
     });
 
-    render(<OrderTrackingPage />);
+    await act(async () => {
+      render(<OrderTrackingPage />);
+    });
 
     await waitFor(() => {
       expect(screen.getByText('Order ORD-1001')).toBeTruthy();
     });
     expect(getTrackingSpy).toHaveBeenCalledTimes(1);
 
-    await vi.advanceTimersByTimeAsync(5000);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
     expect(getTrackingSpy).toHaveBeenCalledTimes(2);
   });
 
@@ -77,14 +97,18 @@ describe('OrderTrackingPage polling lifecycle', () => {
       },
     });
 
-    render(<OrderTrackingPage />);
+    await act(async () => {
+      render(<OrderTrackingPage />);
+    });
 
     await waitFor(() => {
       expect(screen.getByText('Order ORD-1002')).toBeTruthy();
     });
     expect(getTrackingSpy).toHaveBeenCalledTimes(1);
 
-    await vi.advanceTimersByTimeAsync(15000);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15000);
+    });
     expect(getTrackingSpy).toHaveBeenCalledTimes(1);
   });
 });

@@ -23,10 +23,14 @@ export default function OrganizationDashboardPage() {
   const [org, setOrg] = useState<OrganizationDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const authStatus = auth?.status;
+  const authToken = auth?.accessToken;
+  const hasAuthProvider = Boolean(auth);
+
   useEffect(() => {
     if (!params.organizationId) return;
-    if (auth && auth.status === 'loading') return;
-    if (auth && !auth.accessToken) {
+    if (hasAuthProvider && authStatus === 'loading') return;
+    if (hasAuthProvider && !authToken) {
       setOrg(null);
       setError(null);
       return;
@@ -35,7 +39,7 @@ export default function OrganizationDashboardPage() {
     let cancelled = false;
     setOrg(null);
     setError(null);
-    getOrganization(params.organizationId, auth?.accessToken ?? undefined)
+    getOrganization(params.organizationId, authToken ?? undefined)
       .then((res) => {
         if (!cancelled) setOrg(res.data);
       })
@@ -46,7 +50,7 @@ export default function OrganizationDashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [params.organizationId, auth?.status, auth?.accessToken]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [params.organizationId, hasAuthProvider, authStatus, authToken]);
 
   return (
     <Container size="lg" style={{ padding: '40px 24px' }}>

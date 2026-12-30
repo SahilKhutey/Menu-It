@@ -58,24 +58,27 @@ export default function MenuAppearanceSettingsPage() {
 
   const { reqCtx, isPending } = resolveOptionalWorkspaceContext(auth, orgCtx);
 
+  const authStatus = auth?.status;
+  const authToken = auth?.accessToken;
+  const hasAuthProvider = Boolean(auth);
+  const activeOrgId = orgCtx?.activeOrganization?.id;
+  const hasOrgProvider = Boolean(orgCtx);
+
   useEffect(() => {
     if (!params.restaurantId) return;
-    if (auth && auth.status === 'loading') return;
-    if (auth && !auth.accessToken) return;
-    if (orgCtx && !orgCtx.activeOrganization) return;
+    if (hasAuthProvider && authStatus === 'loading') return;
+    if (hasAuthProvider && !authToken) return;
+    if (hasOrgProvider && !activeOrgId) return;
 
+    const ctx = { token: authToken ?? undefined, organizationId: activeOrgId };
     setError(null);
     let appearanceFailed = false;
     Promise.all([
-      restaurantConfigApi.getMenuAppearance(params.restaurantId, reqCtx).catch(() => {
+      restaurantConfigApi.getMenuAppearance(params.restaurantId, ctx).catch(() => {
         appearanceFailed = true;
         return null;
       }),
-      loadStudioPreviewData(
-        params.restaurantId,
-        auth?.accessToken ?? undefined,
-        orgCtx?.activeOrganization?.id,
-      ),
+      loadStudioPreviewData(params.restaurantId, authToken ?? undefined, activeOrgId),
     ])
       .then(([appRes, studio]) => {
         if (appRes?.data) setConfig(appRes.data);
@@ -103,7 +106,7 @@ export default function MenuAppearanceSettingsPage() {
       .catch(() => {
         // Keep safe defaults
       });
-  }, [params.restaurantId, auth?.status, auth?.accessToken, orgCtx?.activeOrganization?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [params.restaurantId, hasAuthProvider, authStatus, authToken, hasOrgProvider, activeOrgId]);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
