@@ -3,9 +3,11 @@ import '@menu-it/design-tokens/index.css';
 import './globals.css';
 import { ThemeProvider } from '@menu-it/theme-engine';
 import { THEME_INIT_SCRIPT, themeConfig } from '@/config/theme.config';
+import { AppCapabilitiesProvider } from '@/providers/AppCapabilitiesProvider';
 import { AuthProvider } from '@/providers/AuthProvider';
 import { OrganizationContextProvider } from '@/providers/OrganizationContextProvider';
 import { ToastProvider } from '@/providers/ToastProvider';
+import { NetworkStatusBanner } from '@/components/framework';
 
 export const metadata: Metadata = {
   title: {
@@ -40,11 +42,16 @@ export default function RootLayout({
       </head>
       <body>
         <ThemeProvider defaultMode={themeConfig.defaultMode}>
-          <AuthProvider>
-            <OrganizationContextProvider>
-              <ToastProvider>{children}</ToastProvider>
-            </OrganizationContextProvider>
-          </AuthProvider>
+          <AppCapabilitiesProvider>
+            <AuthProvider>
+              <OrganizationContextProvider>
+                <ToastProvider>
+                  <NetworkStatusBanner />
+                  {children}
+                </ToastProvider>
+              </OrganizationContextProvider>
+            </AuthProvider>
+          </AppCapabilitiesProvider>
         </ThemeProvider>
       </body>
     </html>

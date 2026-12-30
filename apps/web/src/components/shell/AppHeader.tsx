@@ -10,6 +10,7 @@ export interface AppHeaderProps {
   mobileMenuButtonRef?: React.RefObject<HTMLButtonElement>;
   onToggleSidebar?: () => void;
   sidebarCollapsed?: boolean;
+  onOpenCommandPalette?: () => void;
   contextSelector?: ReactNode;
   notificationsSlot?: ReactNode;
   userMenuSlot?: ReactNode;
@@ -22,6 +23,7 @@ export function AppHeader({
   mobileMenuButtonRef,
   onToggleSidebar,
   sidebarCollapsed = false,
+  onOpenCommandPalette,
   contextSelector,
   notificationsSlot,
   userMenuSlot,
@@ -67,6 +69,17 @@ export function AppHeader({
       </div>
 
       <div className="app-shell__header-right">
+        {onOpenCommandPalette && (
+          <button
+            type="button"
+            className="app-header__theme-button"
+            onClick={onOpenCommandPalette}
+            aria-label="Open quick navigation (Ctrl+K)"
+            title="Quick navigation (Ctrl+K)"
+          >
+            <span aria-hidden="true">⌕</span> <span>Jump</span>
+          </button>
+        )}
         {notificationsSlot}
         <button
           type="button"

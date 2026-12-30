@@ -11,5 +11,5 @@ export const appConfig: AppConfig = {
   shortName: 'MENU-IT',
   tagline: 'Hospitality Operations & Digital Menu Platform',
   defaultHomeHref: '/',
-  dashboardHomeHref: '/dashboard/organizations',
+  dashboardHomeHref: '/dashboard',
 };

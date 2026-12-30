@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { CommandPalette, ErrorBoundary } from '@/components/framework';
 import { AppFooter } from './AppFooter';
 import { AppHeader } from './AppHeader';
 import { AppSidebar } from './AppSidebar';
@@ -33,7 +34,19 @@ export function AppShell({
 }: AppShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   return (
     <div className="app-shell-frame">
@@ -63,15 +76,27 @@ export function AppShell({
           mobileMenuButtonRef={mobileMenuButtonRef}
           onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
           sidebarCollapsed={sidebarCollapsed}
+          onOpenCommandPalette={() => setPaletteOpen(true)}
           contextSelector={contextSelector}
           notificationsSlot={notificationsSlot}
           userMenuSlot={userMenuSlot}
         />
 
-        <MainContent>{children}</MainContent>
+        <MainContent>
+          <ErrorBoundary>{children}</ErrorBoundary>
+        </MainContent>
 
         {showFooter && <AppFooter />}
       </div>
+
+      {paletteOpen && (
+        <CommandPalette
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          items={navigationItems}
+          grantedPermissions={grantedPermissions}
+        />
+      )}
 
       {overlaySlot}
     </div>

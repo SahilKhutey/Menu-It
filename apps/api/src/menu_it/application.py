@@ -75,21 +75,27 @@ def create_application() -> FastAPI:
     application.add_middleware(SecurityHeadersMiddleware)
 
     if settings.cors_origins:
+        allowed_headers = [
+            "Authorization",
+            "Content-Type",
+            "Accept",
+            "X-Request-ID",
+            "X-Organization-ID",
+            "X-Organization-Id",
+            "X-Guest-Token",
+            "X-Tracking-Token",
+            "Idempotency-Key",
+            "If-Match",
+        ]
+        if settings.app_env == "test":
+            allowed_headers.append("X-User-ID")
+
         application.add_middleware(
             CORSMiddleware,
             allow_origins=settings.cors_origins,
             allow_credentials=True,
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-            allow_headers=[
-                "Authorization",
-                "Content-Type",
-                "X-Request-ID",
-                "X-Organization-ID",
-                "X-User-ID",
-                "Idempotency-Key",
-                "If-Match",
-                "*",
-            ],
+            allow_headers=allowed_headers,
             expose_headers=[
                 "X-Request-ID",
                 "X-Response-Time-MS",

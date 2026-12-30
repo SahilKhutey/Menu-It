@@ -5,15 +5,24 @@ export function getAdminApiBaseUrl(): string {
   if (configured) {
     return configured;
   }
-  if (typeof window !== 'undefined' && window.location?.hostname === '127.0.0.1') {
-    return 'http://127.0.0.1:8000/api/v1';
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
+    return `${protocol}//${window.location.hostname}:8000/api/v1`;
   }
   return 'http://localhost:8000/api/v1';
+}
+
+export function createAdminRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `adm-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
 }
 
 export interface APIRequestOptions extends RequestInit {
   idempotencyKey?: string;
   token?: string;
+  timeoutMs?: number;
 }
 
 export class APIClientError extends Error {
@@ -49,12 +58,22 @@ async function performApiRequest<T>(
   options: APIRequestOptions | undefined,
   allowRefresh: boolean,
 ): Promise<APIResponse<T>> {
-  const { idempotencyKey, token, headers: customHeaders, ...restInit } = options ?? {};
+  const {
+    idempotencyKey,
+    token,
+    timeoutMs = 15_000,
+    headers: customHeaders,
+    ...restInit
+  } = options ?? {};
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
     ...(customHeaders as Record<string, string>),
   };
+
+  if (!headers['X-Request-ID'] && !headers['X-Request-Id']) {
+    headers['X-Request-ID'] = createAdminRequestId();
+  }
 
   if (idempotencyKey) {
     headers['Idempotency-Key'] = idempotencyKey;
@@ -69,13 +88,32 @@ async function performApiRequest<T>(
   }
 
   const url = path.startsWith('http') ? path : `${getAdminApiBaseUrl()}${path}`;
+  const controller = new AbortController();
+  const timeoutId = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
-  const response = await fetch(url, {
-    ...restInit,
-    headers,
-    credentials: 'include',
-    cache: 'no-store',
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...restInit,
+      headers,
+      credentials: 'include',
+      cache: 'no-store',
+      signal: restInit.signal ?? controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new APIClientError('Request timed out.', 408, 'REQUEST_TIMEOUT');
+    }
+    throw new APIClientError(
+      err instanceof Error ? err.message : 'Network request failed.',
+      0,
+      'NETWORK_ERROR',
+    );
+  } finally {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+    }
+  }
 
   const responseRequestId = response.headers.get('X-Request-ID');
 

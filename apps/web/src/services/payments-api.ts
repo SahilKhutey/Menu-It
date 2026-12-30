@@ -1,4 +1,4 @@
-import { apiConfig } from '@/config/api.config';
+import { apiRequest } from '@/services/api-client';
 
 export interface FinanceSummaryDTO {
   total_collected_minor: number;
@@ -78,21 +78,16 @@ async function requestJson<T>(
   organizationId?: string,
   init?: RequestInit,
 ): Promise<{ data: T }> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-  if (organizationId) headers['X-Organization-Id'] = organizationId;
-
-  const res = await fetch(`${apiConfig.baseUrl}${path}`, {
+  const res = await apiRequest<T>(path, {
     ...init,
-    headers: { ...headers, ...(init?.headers ?? {}) },
+    token: accessToken,
+    skipAuth: !accessToken,
+    headers: {
+      ...(organizationId ? { 'X-Organization-ID': organizationId } : {}),
+      ...(init?.headers as Record<string, string> | undefined),
+    },
   });
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json?.detail || json?.error?.message || 'Finance request failed');
-  }
-  return json as { data: T };
+  return { data: res.data as T };
 }
 
 export const paymentsApi = {

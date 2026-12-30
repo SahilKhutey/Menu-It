@@ -25,6 +25,13 @@ export function clearApiAuthContext(): void {
   authContextResolver = {};
 }
 
+export function createRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `req-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
 function shouldAttachOrganizationHeader(path: string): boolean {
   const clean = path.startsWith('http') ? new URL(path).pathname : path;
   return (
@@ -42,6 +49,7 @@ function shouldAttachOrganizationHeader(path: string): boolean {
     clean.startsWith('/kitchen') ||
     clean.startsWith('/orders') ||
     clean.startsWith('/tables') ||
+    clean.startsWith('/table-operations/') ||
     clean.startsWith('/floors') ||
     clean.startsWith('/reservations') ||
     clean.startsWith('/payments') ||
@@ -90,6 +98,10 @@ export async function apiRawRequest(path: string, options?: APIRequestOptions): 
     Accept: 'application/json',
     ...(customHeaders as Record<string, string>),
   };
+
+  if (!headers['X-Request-ID'] && !headers['X-Request-Id']) {
+    headers['X-Request-ID'] = createRequestId();
+  }
 
   if (idempotencyKey) {
     headers['Idempotency-Key'] = idempotencyKey;
