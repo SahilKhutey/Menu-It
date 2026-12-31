@@ -3,66 +3,96 @@
   "product": "Menu-It",
   "release": {
     "version": "0.1.0",
-    "name": "Foundational Platform Baseline",
-    "type": "foundational-baseline",
-    "milestone": "FCD-13",
-    "status": "verified-baseline",
-    "released_at": "2026-11-26T04:45:00Z"
+    "name": "Actual Launch MVP & Application Package",
+    "type": "launch-mvp",
+    "milestone": "Launch MVP + Application Framework + UI/UX + Application Package",
+    "status": "verified-package",
+    "released_at": "2026-12-31T08:28:00+05:30"
   },
   "source": {
     "repository": "SahilKhutey/Menu-It",
-    "branch": "develop",
+    "branch": "actual_launch_mvp",
     "commit_ref": "v0.1.0"
   },
   "architecture": {
     "pattern": "Multi-tenant Modular Monolith",
-    "backend": "FastAPI + SQLAlchemy 2.x Async + PostgreSQL 16",
-    "frontend": "Next.js 14 App Router + React 18 + Tailwind CSS",
-    "database_schema_head": "0008_create_security_audit_events"
+    "backend": "FastAPI 0.141 + SQLAlchemy 2.x Async + PostgreSQL 17 + Redis 7",
+    "frontend": "Next.js 15.5.29 App Router + React 18 + Tailwind CSS",
+    "database_schema_head": "0024_ci_org_rest_status_ck",
+    "migration_count": 24,
+    "active_modules": 14,
+    "openapi_routes": 291
   },
+  "workspace_packages": [
+    "@menu-it/api-client",
+    "@menu-it/design-tokens",
+    "@menu-it/shared-types",
+    "@menu-it/theme-engine",
+    "@menu-it/ui"
+  ],
   "artifacts": {
     "api": {
       "image": "ghcr.io/sahilkhutey/menu-it/api:0.1.0",
-      "dockerfile": "apps/api/Dockerfile"
+      "dockerfile": "apps/api/Dockerfile",
+      "wheel": "menu_it_api-0.1.0-py3-none-any.whl",
+      "notification_templates": 13
     },
     "web": {
       "image": "ghcr.io/sahilkhutey/menu-it/web:0.1.0",
-      "dockerfile": "apps/web/Dockerfile"
+      "dockerfile": "apps/web/Dockerfile",
+      "routes": 44
     },
     "admin": {
       "image": "ghcr.io/sahilkhutey/menu-it/admin:0.1.0",
-      "dockerfile": "apps/admin/Dockerfile"
+      "dockerfile": "apps/admin/Dockerfile",
+      "routes": 10
+    },
+    "application_package": {
+      "builder": "scripts/build_app_package.py",
+      "default_output_dir": "dist/application-package",
+      "openapi_routes": 291,
+      "checksum_verified": true
     }
   },
   "validation": {
     "backend_tests": {
       "framework": "pytest",
-      "total_tests": 385,
-      "passed": 385,
+      "total_tests": 370,
+      "passed": 369,
+      "skipped": 1,
       "failed": 0,
+      "notes": "tests/security/test_postgres_rls_live.py skipped without DATABASE_RLS_TEST_URL",
       "status": "PASSED"
     },
     "frontend_tests": {
       "framework": "vitest",
-      "total_suites": 3,
-      "passed": 3,
+      "total_files": 32,
+      "passed_files": 32,
+      "total_tests": 91,
+      "passed": 91,
       "failed": 0,
+      "suites": {
+        "@menu-it/api-client": 3,
+        "@menu-it/ui": 9,
+        "@menu-it/admin": 8,
+        "@menu-it/web": 71
+      },
       "status": "PASSED"
     },
-    "post_deployment_smoke": {
-      "probes": 4,
-      "passed": 4,
-      "status": "PASSED"
+    "static_analysis": {
+      "ruff": "PASSED",
+      "eslint": "PASSED",
+      "typescript": "PASSED (7 workspace projects)"
     },
-    "security_scans": {
-      "pip_audit": "PASSED",
-      "bandit": "PASSED",
-      "status": "PASSED"
+    "packaging": {
+      "api_wheel_templates": 13,
+      "database_single_head": "0024_ci_org_rest_status_ck",
+      "openapi_routes": 291,
+      "checksums": "PASSED"
     },
-    "architecture_boundaries": {
-      "ast_domain_check": "PASSED",
-      "circular_dependency_check": "PASSED",
-      "status": "PASSED"
-    }
+    "local_limitations": [
+      "Docker CLI is not installed in the local verification environment; container images and Compose startup were not executed locally.",
+      "Live PostgreSQL RLS test (test_postgres_rls_live.py) is skipped unless DATABASE_RLS_TEST_URL is configured."
+    ]
   }
 }

@@ -1,4 +1,4 @@
-.PHONY: install lint format test backend-test frontend-test typecheck seed e2e validate clean
+.PHONY: install lint format test backend-test frontend-test typecheck seed e2e validate package package-verify clean
 
 install:
 	pnpm install
@@ -25,6 +25,12 @@ typecheck:
 
 build:
 	pnpm build
+
+package:
+	python scripts/build_app_package.py
+
+package-verify:
+	python scripts/build_app_package.py --verify-only
 
 run-api:
 	pnpm dev:api
