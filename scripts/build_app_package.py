@@ -63,6 +63,7 @@ RELEASE_FILES: tuple[str, ...] = (
     "release/RELEASE_NOTES.md",
     "release/RELEASE_MANIFEST.json",
     "release/DEPLOYMENT_REFERENCE.md",
+    "release/LAUNCH_CHECKLIST.md",
 )
 
 

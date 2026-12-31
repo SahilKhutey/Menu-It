@@ -57,26 +57,37 @@
   "validation": {
     "backend_tests": {
       "framework": "pytest",
-      "total_tests": 370,
-      "passed": 369,
+      "total_tests": 495,
+      "passed": 494,
       "skipped": 1,
       "failed": 0,
-      "notes": "tests/security/test_postgres_rls_live.py skipped without DATABASE_RLS_TEST_URL",
+      "notes": "Includes all 6 suites (unit, security, api, contract, uat, integration); tests/security/test_postgres_rls_live.py skipped without DATABASE_RLS_TEST_URL",
       "status": "PASSED"
     },
     "frontend_tests": {
       "framework": "vitest",
-      "total_files": 32,
-      "passed_files": 32,
-      "total_tests": 91,
-      "passed": 91,
+      "total_files": 35,
+      "passed_files": 35,
+      "total_tests": 101,
+      "passed": 101,
       "failed": 0,
       "suites": {
         "@menu-it/api-client": 3,
+        "@menu-it/theme-engine": 6,
         "@menu-it/ui": 9,
         "@menu-it/admin": 8,
-        "@menu-it/web": 71
+        "@menu-it/web": 75
       },
+      "status": "PASSED"
+    },
+    "e2e_chromium": {
+      "framework": "playwright",
+      "total_tests": 93,
+      "passed": 93,
+      "failed": 0,
+      "wcag_22_aa_scans": "40/40 PASSED",
+      "mobile_360px_overflow_checks": "38/38 PASSED",
+      "shell_and_journeys": "15/15 PASSED",
       "status": "PASSED"
     },
     "static_analysis": {

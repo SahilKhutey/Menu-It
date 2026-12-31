@@ -51,7 +51,8 @@ for (const route of publicRoutes) {
 }
 
 test('skip link and keyboard tab navigation work on public home page', async ({ page }) => {
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.goto('/', { waitUntil: 'load' });
+  await page.locator('body').focus();
 
   await page.keyboard.press('Tab');
   const firstFocused = page.locator(':focus');

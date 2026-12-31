@@ -58,31 +58,31 @@ test.describe('Phase 08 — Complete MVP Owner-to-Customer E2E Journey', () => {
     await page.getByLabel('Email').fill(email);
     await page.getByLabel('Password', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page).toHaveURL(/\/dashboard\/organizations$/);
+    await expect(page).toHaveURL(/\/dashboard$/);
 
     // 3. Create organization via onboarding flow
-    await page.getByRole('main').locator('a[href="/onboarding/organization"]').first().click();
+    await page.goto('/onboarding/organization');
     await expect(page).toHaveURL(/\/onboarding\/organization$/);
     await page.getByLabel('Organization Name').fill(orgName);
     await page.getByRole('button', { name: 'Create Organization' }).click();
-    await expect(page).toHaveURL(/\/dashboard\/organizations\/[^/]+$/);
-    await expect(page.getByRole('heading', { name: orgName })).toBeVisible();
+    await expect(page).toHaveURL(
+      /\/dashboard\/organizations\/[^/]+\/restaurants\/new\?onboarding=1$/,
+    );
 
-    // 4. Create restaurant under organization
-    await page.getByRole('link', { name: /Manage Restaurants/i }).click();
-    await expect(page).toHaveURL(/\/dashboard\/organizations\/[^/]+\/restaurants$/);
-    const orgUrlMatch = page.url().match(/\/dashboard\/organizations\/([^/]+)\/restaurants$/);
+    // 4. Create restaurant as Step 2 of onboarding
+    const orgUrlMatch = page
+      .url()
+      .match(/\/dashboard\/organizations\/([^/]+)\/restaurants\/new/);
     const organizationId = orgUrlMatch?.[1];
     expect(organizationId).toBeTruthy();
-    await page.locator('a[href$="/restaurants/new"]').first().click();
-    await expect(page).toHaveURL(/\/restaurants\/new$/);
     await page.getByLabel('Restaurant Name').fill(restName);
     await page.getByLabel('Slug').fill(restSlug);
     await page.getByRole('button', { name: 'Create Restaurant' }).click();
-    await expect(page).toHaveURL(/\/dashboard\/organizations\/[^/]+\/restaurants$/);
-    await expect(page.getByText(restName)).toBeVisible();
+    await expect(page).toHaveURL(/\/dashboard$/);
 
-    // Enter restaurant settings (avoid sidebar /settings collision)
+    // Enter restaurant settings from organization restaurants list
+    await page.goto(`/dashboard/organizations/${organizationId}/restaurants`);
+    await expect(page.getByText(restName)).toBeVisible();
     await page.locator('a[href*="/dashboard/restaurants/"][href$="/settings"]').first().click();
     await expect(page).toHaveURL(/\/dashboard\/restaurants\/[^/]+\/settings$/);
     const settingsUrlMatch = page.url().match(/\/dashboard\/restaurants\/([^/]+)\/settings/);
@@ -91,6 +91,7 @@ test.describe('Phase 08 — Complete MVP Owner-to-Customer E2E Journey', () => {
 
     // 5. Configure profile & operating hours
     await page
+      .getByRole('navigation', { name: 'Restaurant settings navigation' })
       .locator(`a[href="/dashboard/restaurants/${restaurantId}/settings/profile"]`)
       .click();
     await expect(page).toHaveURL(/\/settings\/profile$/);
@@ -140,7 +141,7 @@ test.describe('Phase 08 — Complete MVP Owner-to-Customer E2E Journey', () => {
     await page.getByLabel('DAIRY').check();
 
     // Upload real 1x1 PNG image through ImageUploader and assert upload preview appears
-    const fileInput = page.locator('input[type="file"]');
+    const fileInput = page.locator('input[type="file"][accept*="image/png"]');
     await fileInput.setInputFiles({
       name: 'truffle-paneer.png',
       mimeType: 'image/png',
