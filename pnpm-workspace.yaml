@@ -1,5 +1,6 @@
 packages:
   - 'apps/*'
+  - 'packages/api-client'
   - 'packages/shared-types'
   - 'packages/design-tokens'
   - 'packages/theme-engine'

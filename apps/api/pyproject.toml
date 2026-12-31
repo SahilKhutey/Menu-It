@@ -95,3 +95,11 @@ typeCheckingMode = "basic"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+menu_it = [
+    "platform/notifications/templates/**/*.html",
+    "platform/notifications/templates/**/*.txt",
+    "platform/notifications/templates/**/**/*.html",
+    "platform/notifications/templates/**/**/*.txt",
+]

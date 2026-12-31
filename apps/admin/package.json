@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@menu-it/api-client": "workspace:*",
     "@menu-it/design-tokens": "workspace:*",
     "@menu-it/shared-types": "workspace:*",
     "@menu-it/theme-engine": "workspace:*",

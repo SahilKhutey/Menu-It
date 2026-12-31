@@ -13,6 +13,7 @@ const nextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   transpilePackages: [
+    '@menu-it/api-client',
     '@menu-it/shared-types',
     '@menu-it/design-tokens',
     '@menu-it/theme-engine',
