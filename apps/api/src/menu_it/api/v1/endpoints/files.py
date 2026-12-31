@@ -254,14 +254,22 @@ async def get_file_content(
     except FileAccessDeniedError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
 
-    raw_bytes = stream.read()
+    try:
+        raw_bytes = stream.read()
+    finally:
+        if hasattr(stream, "close"):
+            stream.close()
     body_bytes, media_type = raw_bytes, metadata.mime_type
     if variant in _IMAGE_VARIANT_SIZES and metadata.mime_type.startswith("image/"):
         variant_key = f".variants/{metadata.id}_{variant}_{metadata.checksum_sha256[:12]}"
         try:
             if await service.storage.exists(key=variant_key):
                 cached_stream = await service.storage.open(key=variant_key)
-                body_bytes = cached_stream.read()
+                try:
+                    body_bytes = cached_stream.read()
+                finally:
+                    if hasattr(cached_stream, "close"):
+                        cached_stream.close()
                 if body_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
                     media_type = "image/png"
                 elif body_bytes.startswith(b"\xff\xd8\xff"):
@@ -282,23 +290,23 @@ async def get_file_content(
             body_bytes, media_type = await asyncio.to_thread(
                 _render_image_variant, raw_bytes, metadata.mime_type, variant
             )
-    cache_control = (
-        "public, max-age=86400"
-        if metadata.visibility == FileVisibility.PUBLIC
-        else "private, no-store"
-    )
+    is_public = metadata.visibility == FileVisibility.PUBLIC
+    cache_control = "public, max-age=86400" if is_public else "private, no-store"
     safe_filename = (
         re.sub(r"[^A-Za-z0-9._-]+", "_", metadata.original_filename).strip("_") or "file"
     )
+    response_headers = {
+        "Content-Disposition": f'inline; filename="{safe_filename}"',
+        "Content-Length": str(len(body_bytes)),
+        "Cache-Control": cache_control,
+        "X-Content-Type-Options": "nosniff",
+    }
+    if is_public:
+        response_headers["Cross-Origin-Resource-Policy"] = "cross-origin"
     return Response(
         content=body_bytes,
         media_type=media_type,
-        headers={
-            "Content-Disposition": f'inline; filename="{safe_filename}"',
-            "Content-Length": str(len(body_bytes)),
-            "Cache-Control": cache_control,
-            "X-Content-Type-Options": "nosniff",
-        },
+        headers=response_headers,
     )
 
 

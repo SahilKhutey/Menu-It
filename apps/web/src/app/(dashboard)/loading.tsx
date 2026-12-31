@@ -5,9 +5,13 @@ export default function DashboardModuleLoading() {
     <div style={{ maxWidth: 1600, margin: '0 auto', padding: '8px 0' }}>
       <Stack gap="lg">
         <div>
-          <Skeleton height={34} width={280} />
+          <div style={{ maxWidth: 280, width: '100%' }}>
+            <Skeleton height={34} width="100%" />
+          </div>
           <div style={{ height: 8 }} />
-          <Skeleton height={18} width={420} />
+          <div style={{ maxWidth: 420, width: '100%' }}>
+            <Skeleton height={18} width="100%" />
+          </div>
         </div>
         <div
           style={{

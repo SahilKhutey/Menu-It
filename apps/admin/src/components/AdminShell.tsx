@@ -77,7 +77,7 @@ export function AdminShell({
               type="button"
               className="admin-theme-btn"
               onClick={cycleTheme}
-              aria-label={`Switch theme (active: ${theme.resolvedMode})`}
+              aria-label={`${theme.mode} — Switch theme (active: ${theme.resolvedMode})`}
             >
               <span aria-hidden="true">{theme.resolvedMode === 'dark' ? '☾' : '☀'}</span>{' '}
               <span>{theme.mode}</span>

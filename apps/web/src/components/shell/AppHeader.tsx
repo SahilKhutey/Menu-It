@@ -74,7 +74,7 @@ export function AppHeader({
             type="button"
             className="app-header__theme-button"
             onClick={onOpenCommandPalette}
-            aria-label="Open quick navigation (Ctrl+K)"
+            aria-label="Jump — quick navigation (Ctrl+K)"
             title="Quick navigation (Ctrl+K)"
           >
             <span aria-hidden="true">⌕</span> <span>Jump</span>
