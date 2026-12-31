@@ -33,7 +33,7 @@ async def test_razorpay_live_adapter_creates_payment_link_with_https_callback() 
     adapter = RazorpayLiveAdapter(
         key_id="rzp_live_key",
         key_secret="rzp_live_secret",
-        webhook_secret="whsec_test_1234567890",
+        webhook_secret="test-webhook-key",
     )
     mock_resp = MagicMock()
     mock_resp.raise_for_status.return_value = None
@@ -78,7 +78,7 @@ async def test_razorpay_live_adapter_omits_http_callback_and_fetches_payment_lin
     adapter = RazorpayLiveAdapter(
         key_id="rzp_live_key",
         key_secret="rzp_live_secret",
-        webhook_secret="whsec_test_1234567890",
+        webhook_secret="test-webhook-key",
     )
     create_resp = MagicMock()
     create_resp.raise_for_status.return_value = None
