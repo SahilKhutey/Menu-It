@@ -6,6 +6,7 @@ import { AppFooter } from './AppFooter';
 import { AppHeader } from './AppHeader';
 import { AppSidebar } from './AppSidebar';
 import { MainContent } from './MainContent';
+import { MobileBottomNav } from './MobileBottomNav';
 import { MobileNavDrawer } from './MobileNavDrawer';
 import type { NavigationItem } from '@/config/navigation.config';
 
@@ -88,6 +89,8 @@ export function AppShell({
 
         {showFooter && <AppFooter />}
       </div>
+
+      <MobileBottomNav onOpenMore={() => setMobileMenuOpen(true)} />
 
       {paletteOpen && (
         <CommandPalette

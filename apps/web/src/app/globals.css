@@ -861,3 +861,197 @@ svg {
     page-break-inside: avoid;
   }
 }
+
+/* ==========================================================================
+   Application Framework UI/UX Upgrades (Sidebar Icons, Mobile Bottom Nav,
+   Public Mobile Menu, Auth Shell Footer, Restaurant Settings Subnav)
+   ========================================================================== */
+
+.app-sidebar__brand-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.app-sidebar--collapsed .app-sidebar__brand {
+  padding-inline: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.app-sidebar--collapsed .nav-item {
+  justify-content: center;
+  padding-inline: 0;
+  width: 44px;
+  min-height: 44px;
+}
+
+.nav-item {
+  gap: 10px;
+}
+
+.nav-item__icon {
+  flex-shrink: 0;
+}
+
+.mobile-drawer__footer {
+  margin-top: auto;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.public-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.public-header-signin {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.public-header-signin:hover {
+  color: var(--primary);
+}
+
+.public-mobile-menu-trigger {
+  display: none;
+}
+
+.public-mobile-nav {
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 5%;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+
+.public-mobile-nav a {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.public-mobile-nav a:hover {
+  background: var(--surface-muted);
+}
+
+.auth-layout__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.auth-layout__footer {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  padding: var(--space-4) var(--space-6);
+  font-size: var(--text-sm);
+  color: var(--muted-foreground);
+}
+
+.auth-layout__footer a:hover {
+  color: var(--foreground);
+}
+
+.settings-subnav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: sticky;
+  top: 84px;
+  padding: var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.mobile-bottom-nav {
+  display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  padding: 6px 4px max(6px, env(safe-area-inset-bottom));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.mobile-bottom-nav__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.mobile-bottom-nav__item--active {
+  color: var(--accent-foreground);
+  background: var(--accent);
+  font-weight: 600;
+}
+
+@media (max-width: 1023px) {
+  .mobile-bottom-nav {
+    display: grid;
+  }
+
+  .app-shell__content {
+    padding-bottom: 84px;
+  }
+
+  .app-shell__footer {
+    padding-bottom: 80px;
+  }
+
+  .settings-subnav {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 640px) {
+  .public-header-signin {
+    display: none;
+  }
+
+  .public-mobile-menu-trigger {
+    display: inline-flex;
+  }
+
+  .public-mobile-nav {
+    display: flex;
+  }
+}
+
+@media (max-width: 480px) {
+  .app-header__title {
+    display: none;
+  }
+
+  .app-header__theme-button {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+}

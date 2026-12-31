@@ -10,6 +10,7 @@ import {
   navigationItems,
   type NavigationItem,
 } from '@/config/navigation.config';
+import { BrandMark, NavIcon } from './NavIcon';
 
 export interface MobileNavDrawerProps {
   open: boolean;
@@ -76,8 +77,10 @@ export function MobileNavDrawer({
             href={appConfig.dashboardHomeHref}
             className="mobile-drawer__brand"
             onClick={onClose}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}
           >
-            {appConfig.shortName}
+            <BrandMark size={26} />
+            <span>{appConfig.shortName}</span>
           </Link>
           <button
             ref={closeButtonRef}
@@ -107,7 +110,8 @@ export function MobileNavDrawer({
                         aria-current={active ? 'page' : undefined}
                         className={active ? 'nav-item nav-item--active' : 'nav-item'}
                       >
-                        {item.label}
+                        <NavIcon name={item.icon} />
+                        <span className="nav-item__label">{item.label}</span>
                       </Link>
                     );
                   })}
@@ -115,6 +119,13 @@ export function MobileNavDrawer({
             </section>
           ))}
         </nav>
+
+        <div className="mobile-drawer__footer">
+          <Link href="/restaurants" className="nav-item" onClick={onClose}>
+            <NavIcon name="globe" />
+            <span className="nav-item__label">Public Directory</span>
+          </Link>
+        </div>
       </div>
     </div>
   );
