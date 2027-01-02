@@ -102,22 +102,29 @@ export default function RestaurantBrandingSettingsPage() {
 
   const { reqCtx, isPending } = resolveOptionalWorkspaceContext(auth, orgCtx);
 
+  const authStatus = auth?.status;
+  const authToken = auth?.accessToken;
+  const hasAuthProvider = Boolean(auth);
+  const activeOrgId = orgCtx?.activeOrganization?.id;
+  const hasOrgProvider = Boolean(orgCtx);
+
   const hydrateBranding = useCallback(async () => {
     if (!params.restaurantId) return;
-    if (auth && auth.status === 'loading') return;
-    if (auth && !auth.accessToken) return;
-    if (orgCtx && !orgCtx.activeOrganization) return;
+    if (hasAuthProvider && authStatus === 'loading') return;
+    if (hasAuthProvider && !authToken) return;
+    if (hasOrgProvider && !activeOrgId) return;
 
+    const ctx = { token: authToken ?? undefined, organizationId: activeOrgId };
     setError(null);
     try {
       let appearanceWarning = false;
       const [brandingRes, appearanceRes, profileRes] = await Promise.all([
-        restaurantConfigApi.getBranding(params.restaurantId, reqCtx),
-        restaurantConfigApi.getMenuAppearance(params.restaurantId, reqCtx).catch(() => {
+        restaurantConfigApi.getBranding(params.restaurantId, ctx),
+        restaurantConfigApi.getMenuAppearance(params.restaurantId, ctx).catch(() => {
           appearanceWarning = true;
           return null;
         }),
-        restaurantConfigApi.getProfile(params.restaurantId, reqCtx).catch(() => null),
+        restaurantConfigApi.getProfile(params.restaurantId, ctx).catch(() => null),
       ]);
       const d = brandingRes.data;
       if (d) {
@@ -143,10 +150,10 @@ export default function RestaurantBrandingSettingsPage() {
       }
       if (profileRes?.data?.display_name) setRestaurantName(profileRes.data.display_name);
 
-      if (auth?.accessToken && orgCtx?.activeOrganization?.id) {
+      if (authToken && activeOrgId) {
         const cats = await loadRestaurantPreviewCategories(
-          auth.accessToken,
-          orgCtx.activeOrganization.id,
+          authToken,
+          activeOrgId,
           params.restaurantId,
         );
         setPreviewCategories(cats);
@@ -154,7 +161,7 @@ export default function RestaurantBrandingSettingsPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load branding settings.');
     }
-  }, [params.restaurantId, auth?.status, auth?.accessToken, orgCtx?.activeOrganization?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [params.restaurantId, hasAuthProvider, authStatus, authToken, hasOrgProvider, activeOrgId]);
 
   useEffect(() => {
     void hydrateBranding();

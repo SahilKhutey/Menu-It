@@ -44,6 +44,9 @@ importers:
 
   apps/admin:
     dependencies:
+      '@menu-it/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
       '@menu-it/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
@@ -87,6 +90,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@menu-it/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
       '@menu-it/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
@@ -127,6 +133,19 @@ importers:
       typescript:
         specifier: ^5.4.3
         version: 5.9.3
+
+  packages/api-client:
+    dependencies:
+      '@menu-it/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
+    devDependencies:
+      typescript:
+        specifier: ^5.8.2
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.1
+        version: 5.1.1(jsdom@31.0.1)(vite@8.3.8)
 
   packages/design-tokens:
     devDependencies:

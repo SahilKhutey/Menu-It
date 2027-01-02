@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { Suspense, useState, type FormEvent } from 'react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   Alert,
+  Badge,
   Button,
   Card,
   CardContent,
@@ -25,9 +26,11 @@ function toSlug(value: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-export default function NewRestaurantPage() {
+function NewRestaurantForm() {
   const params = useParams<{ organizationId: string }>();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const isOnboarding = searchParams.get('onboarding') === '1';
   const auth = useOptionalAuth();
   const orgCtx = useOptionalActiveOrganization();
 
@@ -57,7 +60,11 @@ export default function NewRestaurantPage() {
       if (res.data?.id) {
         orgCtx?.setSelectedRestaurantId(res.data.id);
       }
-      router.push(`/dashboard/organizations/${params.organizationId}/restaurants`);
+      router.push(
+        isOnboarding
+          ? '/dashboard'
+          : `/dashboard/organizations/${params.organizationId}/restaurants`,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create restaurant.');
     } finally {
@@ -72,7 +79,12 @@ export default function NewRestaurantPage() {
       </Link>
       <Card style={{ marginTop: '16px' }}>
         <CardHeader>
-          <CardTitle>Create Restaurant</CardTitle>
+          {isOnboarding && (
+            <Badge variant="primary" style={{ width: 'fit-content', marginBottom: '6px' }}>
+              Step 2 of 2 · Launch Setup
+            </Badge>
+          )}
+          <CardTitle>{isOnboarding ? 'Add Your First Restaurant' : 'Create Restaurant'}</CardTitle>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} style={{ display: 'grid', gap: '16px' }}>
@@ -128,5 +140,19 @@ export default function NewRestaurantPage() {
         </CardContent>
       </Card>
     </Container>
+  );
+}
+
+export default function NewRestaurantPage() {
+  return (
+    <Suspense
+      fallback={
+        <Container size="sm" style={{ padding: '40px 24px' }}>
+          Loading...
+        </Container>
+      }
+    >
+      <NewRestaurantForm />
+    </Suspense>
   );
 }

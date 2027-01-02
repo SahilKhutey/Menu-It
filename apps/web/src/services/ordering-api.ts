@@ -1,4 +1,4 @@
-import { apiConfig } from '@/config/api.config';
+import { apiRequest, type APIRequestOptions } from '@/services/api-client';
 
 export interface CartItemViewDTO {
   id: string;
@@ -109,19 +109,9 @@ export interface OrderTrackingDTO {
   }>;
 }
 
-async function fetchJson<T>(path: string, init?: RequestInit): Promise<{ data: T }> {
-  const res = await fetch(`${apiConfig.baseUrl}${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
-  });
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json?.detail || json?.error?.message || 'Ordering request failed');
-  }
-  return json as { data: T };
+async function fetchJson<T>(path: string, init?: APIRequestOptions): Promise<{ data: T }> {
+  const res = await apiRequest<T>(path, init);
+  return { data: res.data as T };
 }
 
 export const orderingApi = {
@@ -133,6 +123,7 @@ export const orderingApi = {
       guest_token: string | null;
     }>('/carts', {
       method: 'POST',
+      skipAuth: true,
       body: JSON.stringify({ branch_id: branchId }),
     });
   },
@@ -150,6 +141,7 @@ export const orderingApi = {
   ) {
     return fetchJson<{ added_item_id: string; cart: CartSummaryDTO }>(`/carts/${cartId}/items`, {
       method: 'POST',
+      skipAuth: true,
       headers: guestToken ? { 'X-Guest-Token': guestToken } : {},
       body: JSON.stringify(payload),
     });
@@ -158,6 +150,7 @@ export const orderingApi = {
   updateCartItem(cartId: string, itemId: string, guestToken: string | null, quantity: number) {
     return fetchJson<CartSummaryDTO>(`/carts/${cartId}/items/${itemId}`, {
       method: 'PATCH',
+      skipAuth: true,
       headers: guestToken ? { 'X-Guest-Token': guestToken } : {},
       body: JSON.stringify({ quantity }),
     });
@@ -166,6 +159,7 @@ export const orderingApi = {
   removeCartItem(cartId: string, itemId: string, guestToken: string | null) {
     return fetchJson<CartSummaryDTO>(`/carts/${cartId}/items/${itemId}`, {
       method: 'DELETE',
+      skipAuth: true,
       headers: guestToken ? { 'X-Guest-Token': guestToken } : {},
     });
   },
@@ -201,6 +195,7 @@ export const orderingApi = {
       currency_code: string;
     }>('/checkout/submit', {
       method: 'POST',
+      skipAuth: true,
       headers: {
         'Idempotency-Key': idempotencyKey,
         ...(guestToken ? { 'X-Guest-Token': guestToken } : {}),
@@ -212,23 +207,24 @@ export const orderingApi = {
   getTracking(orderId: string, token: string) {
     return fetchJson<OrderTrackingDTO>(
       `/orders/${orderId}/tracking?token=${encodeURIComponent(token)}`,
+      { skipAuth: true },
     );
   },
 
   listRestaurantOrders(accessToken: string, organizationId: string, branchId: string) {
     return fetchJson<OrderDTO[]>(`/restaurant/orders?branch_id=${encodeURIComponent(branchId)}`, {
+      token: accessToken,
       headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'X-Organization-Id': organizationId,
+        'X-Organization-ID': organizationId,
       },
     });
   },
 
   getRestaurantOrderDetail(accessToken: string, organizationId: string, orderId: string) {
     return fetchJson<OrderDetailDTO>(`/restaurant/orders/${orderId}`, {
+      token: accessToken,
       headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'X-Organization-Id': organizationId,
+        'X-Organization-ID': organizationId,
       },
     });
   },
@@ -244,9 +240,9 @@ export const orderingApi = {
   ) {
     return fetchJson<OrderDTO>(`/restaurant/orders/${orderId}/${action}`, {
       method: 'POST',
+      token: accessToken,
       headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'X-Organization-Id': organizationId,
+        'X-Organization-ID': organizationId,
       },
       body: JSON.stringify({ expected_version: expectedVersion, reason: reason ?? null }),
     });

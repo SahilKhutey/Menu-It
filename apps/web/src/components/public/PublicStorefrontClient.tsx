@@ -166,6 +166,12 @@ export interface PublicStorefrontData {
     string,
     Array<{ opens_at: string; closes_at: string; closes_next_day?: boolean }>
   >;
+  payment_options?: {
+    cash_enabled?: boolean;
+    online_payments_enabled?: boolean;
+    payment_gateway_mode?: 'disabled' | 'sandbox' | 'live' | string;
+    online_provider?: string | null;
+  };
   menus?: PublicMenuSnapshot[];
 }
 
@@ -248,7 +254,14 @@ export function PublicStorefrontClient({
   const [itemNotes, setItemNotes] = useState('');
   const [cart, setCart] = useState<CartSummaryDTO | null>(null);
   const [guestToken, setGuestToken] = useState<string | null>(null);
+  const onlinePaymentsEnabled = Boolean(storefront.payment_options?.online_payments_enabled);
+  const paymentGatewayMode = storefront.payment_options?.payment_gateway_mode ?? 'disabled';
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'razorpay'>('cash');
+  useEffect(() => {
+    if (!onlinePaymentsEnabled && paymentMethod !== 'cash') {
+      setPaymentMethod('cash');
+    }
+  }, [onlinePaymentsEnabled, paymentMethod]);
   const [cartOpen, setCartOpen] = useState(false);
   const [publicReviews, setPublicReviews] = useState<{
     review_count: number;
@@ -2346,21 +2359,41 @@ export function PublicStorefrontClient({
                     >
                       Payment method
                     </label>
-                    <select
-                      id="checkout-payment-method"
-                      value={paymentMethod}
-                      onChange={(e) => setPaymentMethod(e.target.value as 'cash' | 'razorpay')}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 8,
-                        border: '1px solid var(--border)',
-                        background: 'var(--background)',
-                        color: 'var(--foreground)',
-                      }}
-                    >
-                      <option value="cash">Pay at restaurant (Cash / Counter)</option>
-                      <option value="razorpay">Pay online (Razorpay)</option>
-                    </select>
+                    {onlinePaymentsEnabled ? (
+                      <select
+                        id="checkout-payment-method"
+                        value={paymentMethod}
+                        onChange={(e) => setPaymentMethod(e.target.value as 'cash' | 'razorpay')}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 8,
+                          border: '1px solid var(--border)',
+                          background: 'var(--background)',
+                          color: 'var(--foreground)',
+                        }}
+                      >
+                        <option value="cash">Pay at restaurant (Cash / Counter)</option>
+                        <option value="razorpay">
+                          {paymentGatewayMode === 'sandbox'
+                            ? 'Pay online (Razorpay — Test Mode)'
+                            : 'Pay online (Razorpay)'}
+                        </option>
+                      </select>
+                    ) : (
+                      <p
+                        id="checkout-payment-method"
+                        style={{
+                          margin: 0,
+                          padding: '10px 12px',
+                          borderRadius: 8,
+                          border: '1px solid var(--border)',
+                          fontSize: 13,
+                          color: 'var(--muted-foreground)',
+                        }}
+                      >
+                        Pay at restaurant (Cash / UPI accepted by staff at the counter or table).
+                      </p>
+                    )}
                     {cartMessage && <Alert variant="destructive">{cartMessage}</Alert>}
                     <button
                       type="button"
@@ -2419,7 +2452,7 @@ export function PublicStorefrontClient({
                           });
                           let externalCheckoutUrl: string | null = null;
                           let paymentInitFailed = false;
-                          if (paymentMethod === 'razorpay') {
+                          if (paymentMethod === 'razorpay' && onlinePaymentsEnabled) {
                             try {
                               const payRes = await fetch(
                                 `${apiConfig.baseUrl}/orders/${res.data.order_id}/payments`,

@@ -1,4 +1,4 @@
-import { apiConfig } from '@/config/api.config';
+import { apiRequest } from '@/services/api-client';
 
 export type TableOperationalStatus =
   'AVAILABLE' | 'OCCUPIED' | 'RESERVED' | 'HELD' | 'CLEANING' | 'OUT_OF_SERVICE';
@@ -84,20 +84,15 @@ async function requestJson<T>(
   organizationId: string,
   init?: RequestInit,
 ): Promise<{ data: T }> {
-  const res = await fetch(`${apiConfig.baseUrl}${path}`, {
+  const res = await apiRequest<T>(path, {
     ...init,
+    token: accessToken,
     headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${accessToken}`,
-      'X-Organization-Id': organizationId,
-      ...(init?.headers ?? {}),
+      'X-Organization-ID': organizationId,
+      ...(init?.headers as Record<string, string> | undefined),
     },
   });
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json?.detail || json?.error?.message || 'Table operations request failed');
-  }
-  return json as { data: T };
+  return { data: res.data as T };
 }
 
 export const tableOpsApi = {

@@ -10,7 +10,8 @@
     "./types": "./src/types/theme.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@menu-it/design-tokens": "workspace:*"

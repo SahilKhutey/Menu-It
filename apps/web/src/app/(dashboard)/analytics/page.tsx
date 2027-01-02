@@ -47,7 +47,11 @@ const rowStyle = {
 
 export default function AnalyticsModulePage() {
   const auth = useOptionalAuth();
+  const authStatus = auth?.status;
+  const authToken = auth?.accessToken;
+  const hasAuthProvider = Boolean(auth);
   const orgCtx = useOptionalActiveOrganization();
+  const hasOrgProvider = Boolean(orgCtx);
   const organizationId = orgCtx?.activeOrganization?.id ?? '';
   const restaurantId = orgCtx?.selectedRestaurantId || orgCtx?.availableRestaurants?.[0]?.id || '';
 
@@ -69,10 +73,10 @@ export default function AnalyticsModulePage() {
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   const loadAnalytics = useCallback(() => {
-    if (auth && (auth.status === 'loading' || !auth.accessToken)) return;
-    if (orgCtx && !orgCtx.activeOrganization?.id) return;
+    if (hasAuthProvider && (authStatus === 'loading' || !authToken)) return;
+    if (hasOrgProvider && !organizationId) return;
 
-    const token = auth?.accessToken ?? '';
+    const token = authToken ?? '';
     const parsedDays = Number(daysWindow) || 30;
     setLoading(true);
     setActionError(null);
@@ -113,7 +117,15 @@ export default function AnalyticsModulePage() {
       .finally(() => {
         setLoading(false);
       });
-  }, [auth?.status, auth?.accessToken, organizationId, restaurantId, daysWindow]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [
+    hasAuthProvider,
+    hasOrgProvider,
+    authStatus,
+    authToken,
+    organizationId,
+    restaurantId,
+    daysWindow,
+  ]);
 
   useEffect(() => {
     setOverview(null);

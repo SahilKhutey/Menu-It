@@ -15,7 +15,7 @@ function resolveSafeNextPath(rawNext: string | null): string {
     rawNext.startsWith('/\\') ||
     /[\r\n\t\\]/.test(rawNext)
   ) {
-    return '/dashboard/organizations';
+    return '/dashboard';
   }
   return rawNext;
 }

@@ -9,7 +9,7 @@ description = "Menu-It FastAPI Backend API Application"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.110.0,<1.0.0",
+    "fastapi>=0.117.0,<1.0.0",
     "python-multipart>=0.0.9",
     "uvicorn[standard]>=0.28.0,<1.0.0",
     "pydantic[email]>=2.6.0,<3.0.0",
@@ -46,6 +46,7 @@ dev = [
     "pytest-cov>=4.1.0",
     "httpx>=0.27.0",
     "ruff>=0.16.4,<0.17.0",
+    "setuptools>=68.0",
     "aiosqlite>=0.20.0",
 ]
 
@@ -95,3 +96,11 @@ typeCheckingMode = "basic"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+menu_it = [
+    "platform/notifications/templates/**/*.html",
+    "platform/notifications/templates/**/*.txt",
+    "platform/notifications/templates/**/**/*.html",
+    "platform/notifications/templates/**/**/*.txt",
+]

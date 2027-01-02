@@ -123,7 +123,7 @@ export default function ReservationsPage() {
           }}
         >
           {availableBranches.length > 0 && (
-            <div style={{ minWidth: 260 }}>
+            <div style={{ minWidth: 'min(100%, 260px)', width: '100%', maxWidth: 320 }}>
               <Select
                 label="Branch"
                 value={branchId}
@@ -149,7 +149,15 @@ export default function ReservationsPage() {
             <CardTitle>New Reservation</CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleCreate} style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <form
+              onSubmit={handleCreate}
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
+                gap: 12,
+                alignItems: 'end',
+              }}
+            >
               <Input
                 label="Guest Name"
                 placeholder="Aarav Mehta"

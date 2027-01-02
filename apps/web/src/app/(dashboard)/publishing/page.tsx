@@ -260,22 +260,47 @@ export default function PublishingControlCenterPage() {
               </CardHeader>
               <CardContent>
                 <Stack gap="xs">
-                  {overview.readiness_checks.map((chk) => (
-                    <div
-                      key={chk.key}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        padding: '6px 0',
-                      }}
-                    >
-                      <span>{chk.label}</span>
-                      <Badge variant={chk.passed ? 'success' : 'outline'}>
-                        {chk.passed ? 'Ready' : 'Pending'}
-                      </Badge>
-                    </div>
-                  ))}
+                  {overview.readiness_checks.map((chk) => {
+                    const fixHref =
+                      chk.passed || !restaurantId
+                        ? null
+                        : chk.key === 'display_name'
+                          ? `/dashboard/restaurants/${restaurantId}/settings/profile`
+                          : chk.key === 'enabled_services'
+                            ? `/dashboard/restaurants/${restaurantId}/settings/services`
+                            : chk.key === 'menus_published'
+                              ? '/menus'
+                              : chk.key === 'restaurant_active'
+                                ? `/dashboard/restaurants/${restaurantId}/settings`
+                                : null;
+                    return (
+                      <div
+                        key={chk.key}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 12,
+                          flexWrap: 'wrap',
+                          padding: '6px 0',
+                        }}
+                      >
+                        <span>{chk.label}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          {fixHref && (
+                            <Link href={fixHref}>
+                              <Button size="sm" variant="outline">
+                                Fix
+                              </Button>
+                            </Link>
+                          )}
+                          <Badge variant={chk.passed ? 'success' : 'outline'}>
+                            {chk.passed ? 'Ready' : 'Pending'}
+                          </Badge>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </Stack>
               </CardContent>
             </Card>

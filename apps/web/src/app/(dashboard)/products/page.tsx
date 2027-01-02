@@ -111,6 +111,8 @@ export default function ProductsModulePage() {
   }, [restaurantId, organizationId, accessToken, authStatus, hasAuthProvider, orgCtx]);
 
   useEffect(() => {
+    setMenus([]);
+    setRows([]);
     void loadCatalog();
   }, [loadCatalog]);
 
@@ -207,7 +209,7 @@ export default function ProductsModulePage() {
             title="Sign in to view your restaurant catalog"
             description="Sign in with a restaurant owner or manager account to browse dishes and update availability across menus."
             action={
-              <Link href="/login">
+              <Link href="/login?next=/products">
                 <Button>Sign In</Button>
               </Link>
             }
@@ -345,6 +347,9 @@ export default function ProductsModulePage() {
                               <img
                                 src={thumbUrl}
                                 alt={product.alt_text || product.name}
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none';
+                                }}
                                 style={{
                                   width: 52,
                                   height: 52,

@@ -21,17 +21,21 @@ import { useOptionalAuth } from '@/hooks/useAuth';
 
 export default function PlatformAdminPage() {
   const auth = useOptionalAuth();
+  const authStatus = auth?.status;
+  const authToken = auth?.accessToken;
   const [overview, setOverview] = useState<Record<string, number> | null>(null);
   const [subscriptions, setSubscriptions] = useState<Record<string, unknown> | null>(null);
   const [tenants, setTenants] = useState<Array<Record<string, unknown>>>([]);
   const [incidents, setIncidents] = useState<Array<Record<string, unknown>>>([]);
   const [auditEvents, setAuditEvents] = useState<Array<Record<string, unknown>>>([]);
   const [authError, setAuthError] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [busyTenantId, setBusyTenantId] = useState<string | null>(null);
 
   const loadPlatformData = useCallback(async () => {
+    setLoadError(null);
     const [ov, tn, inc, aud, subs] = await Promise.allSettled([
       analyticsAdminApi.getPlatformOverview(),
       analyticsAdminApi.listPlatformTenants(),
@@ -43,7 +47,14 @@ export default function PlatformAdminPage() {
       setOverview(ov.value);
       setAuthError(false);
     } else {
-      setAuthError(true);
+      const msg = ov.reason instanceof Error ? ov.reason.message : '';
+      const isForbidden = /401|403|unauthorized|forbidden|platform admin|access denied/i.test(msg);
+      if (isForbidden) {
+        setAuthError(true);
+      } else {
+        setAuthError(false);
+        setLoadError(msg || 'Unable to load platform overview.');
+      }
     }
     if (tn.status === 'fulfilled') setTenants(tn.value);
     if (inc.status === 'fulfilled') setIncidents(inc.value);
@@ -52,15 +63,15 @@ export default function PlatformAdminPage() {
   }, []);
 
   useEffect(() => {
-    if (auth) {
-      if (auth.status === 'loading') return;
-      if (!auth.accessToken) {
+    if (authStatus !== undefined) {
+      if (authStatus === 'loading') return;
+      if (!authToken) {
         setAuthError(true);
         return;
       }
     }
     void loadPlatformData();
-  }, [auth?.status, auth?.accessToken, loadPlatformData]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [authStatus, authToken, loadPlatformData]);
 
   async function handleTenantAction(
     tenantId: string,
@@ -100,7 +111,7 @@ export default function PlatformAdminPage() {
               title="Platform Admin Access Required"
               description="Sign in with an active PlatformMembership role to access the Menu-It Control Center."
               action={
-                <Link href="/login" className="primary-button">
+                <Link href="/login?next=/platform-admin" className="primary-button">
                   Sign in
                 </Link>
               }
@@ -117,16 +128,34 @@ export default function PlatformAdminPage() {
       <main id="main-content" tabIndex={-1}>
         <Container size="lg" style={{ padding: '24px' }}>
           <Stack gap="lg">
-            <div>
-              <h1 style={{ margin: '0 0 6px' }}>Menu-It Platform Control Center</h1>
-              <p
-                style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--muted-foreground)' }}
-              >
-                Centralized tenant lifecycle, subscription oversight, platform incidents, and
-                security audit.
-              </p>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <h1 style={{ margin: '0 0 6px' }}>Menu-It Platform Control Center</h1>
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: 'var(--text-sm)',
+                    color: 'var(--muted-foreground)',
+                  }}
+                >
+                  Centralized tenant lifecycle, subscription oversight, platform incidents, and
+                  security audit.
+                </p>
+              </div>
+              <Button variant="outline" onClick={() => void loadPlatformData()}>
+                Refresh
+              </Button>
             </div>
 
+            {loadError && <Alert variant="destructive">{loadError}</Alert>}
             {actionError && <Alert variant="destructive">{actionError}</Alert>}
             {statusMessage && <Alert variant="success">{statusMessage}</Alert>}
 
@@ -159,13 +188,17 @@ export default function PlatformAdminPage() {
                   <div style={{ fontSize: '1.5rem', fontWeight: 700 }}>
                     {overview?.active_subscriptions ?? 0}
                   </div>
-                  {subscriptions && typeof subscriptions.mrr_minor_by_currency === 'object' && (
-                    <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 4 }}>
-                      {Object.entries(subscriptions.mrr_minor_by_currency as Record<string, number>)
-                        .map(([cur, amt]) => `${cur} ${(amt / 100).toFixed(2)} MRR`)
-                        .join(' · ') || 'No recurring revenue'}
-                    </div>
-                  )}
+                  {subscriptions &&
+                    subscriptions.mrr_minor_by_currency !== null &&
+                    typeof subscriptions.mrr_minor_by_currency === 'object' && (
+                      <div style={{ fontSize: 12, color: 'var(--muted-foreground)', marginTop: 4 }}>
+                        {Object.entries(
+                          subscriptions.mrr_minor_by_currency as Record<string, number>,
+                        )
+                          .map(([cur, amt]) => `${cur} ${(amt / 100).toFixed(2)} MRR`)
+                          .join(' · ') || 'No recurring revenue'}
+                      </div>
+                    )}
                 </CardContent>
               </Card>
               <Card>

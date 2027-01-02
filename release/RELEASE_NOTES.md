@@ -1,69 +1,68 @@
-# Menu-It v0.1.0 — Foundational Platform Baseline Release Notes
+# Menu-It v0.1.0 — Actual Launch MVP & Application Package Release Notes
 
 ## Release Summary
 
-Menu-It `v0.1.0` marks the successful completion of the Foundation & Core Development milestone (FCD-01 through FCD-13). It establishes the unified, multi-tenant modular monolith baseline platform upon which all subsequent restaurant SaaS business capabilities (menus, ordering, payments, reservations, kitchen display, and analytics) will be developed.
-
-The foundational release unifies the backend REST API (`apps/api`), customer-facing web application (`apps/web`), platform administrative dashboard (`apps/admin`), design tokens, and shared TypeScript contracts under a verified Clean Architecture and security boundary.
+Menu-It `v0.1.0` delivers the complete working multi-tenant restaurant SaaS Launch MVP, Application Framework, Shell UI/UX, and reproducible Application Package pipeline. It unifies the FastAPI backend (`apps/api`), customer/merchant web app (`apps/web`), platform admin console (`apps/admin`), and five shared workspace packages (`@menu-it/api-client`, `@menu-it/design-tokens`, `@menu-it/shared-types`, `@menu-it/theme-engine`, `@menu-it/ui`).
 
 ---
 
-## Included Foundations (FCD-01 to FCD-12)
+## Included Capabilities
 
-1. **FCD-01 — Repository & Monorepo Setup:** pnpm workspace, Python 3.12, TypeScript 5.4, strict linting and formatting.
-2. **FCD-02 — Application Foundation:** FastAPI application factory, `/api/v1` versioning, request IDs, universal response envelopes.
-3. **FCD-03 — Database Foundation:** PostgreSQL 16, async SQLAlchemy 2.x, Alembic single-head migrations (0001–0008), repository pattern.
-4. **FCD-04 — Multi-Tenant Core:** Immutable `TenantContext`, PostgreSQL Row-Level Security (RLS), connection-pool tenant isolation.
-5. **FCD-05 — Identity & Authorization:** JWT authentication, argon2 password hashing, organization membership resolution, RBAC.
-6. **FCD-06 — Domain Foundation:** Value objects (`Money`, `Address`, `Contact`, `TimeZone`, `OperatingHours`), domain events, aggregate roots.
-7. **FCD-07 — API Infrastructure:** Idempotency keys, rate limiting, error envelope handling, CORS, OpenAPI 3.x generation.
-8. **FCD-08 — Frontend Foundation:** Next.js 14 App Router, Tailwind CSS design tokens, shared UI components (`@menu-it/ui`, `@menu-it/theme-engine`).
-9. **FCD-09 — Core Platform Services:** `LocalFileStorage`, `NotificationService` (Jinja2 templates), logging, clock abstraction.
-10. **FCD-10 — Caching, Background Jobs & Events:** Redis caching, ARQ worker registry, Transactional Outbox pattern (`event_outbox`).
-11. **FCD-11 — Security, Reliability & Observability:** Prometheus metrics (`/api/v1/metrics`), structured JSON logging, security audit events, circuit breaker.
-12. **FCD-12 — Automated Testing & CI/CD:** GitHub Actions workflows (CI orchestrator, tests, security, Docker builds, deployments), Vitest, Playwright E2E, deployment smoke tests.
-
----
-
-## Verification & Quality Gate Metrics
-
-- **Backend Quality:** 385 automated tests passing (100% green: unit, contract, security, database, and integration).
-- **Frontend Quality:** 3 test suites passing across `@menu-it/web`, `@menu-it/admin`, and packages.
-- **Architecture Boundaries:** AST-based automated import checker verifies pure domain layer with zero infrastructure coupling.
-- **Tenant Isolation:** Verified PostgreSQL RLS enforcement, cross-tenant access denial, and background worker tenant context propagation.
-- **Deployment Smoke Probes:** 4/4 passing in-process and against staging environments (`health`, `database`, `system/info`, `metrics`).
-- **Static Analysis & Typecheck:** 100% compliant across Ruff, Prettier, TypeScript `tsc --noEmit`, and ESLint.
-
----
-
-## Known Limitations & Deferred Capabilities
-
-- Business domains (Menu builder, live order processing, payment gateways, KDS, inventory tracking) are deferred to subsequent business phases (starting with FCD-14: Organization & Restaurant Management).
-- External cloud storage (AWS S3) and cloud email (SendGrid/SES) adapters are implemented as pluggable ports; local disk storage and console email adapters are default in v0.1.0.
+1. **Launch MVP Hardening (`129c4e8`):**
+   - Razorpay Payment Links (`POST /v1/payment_links`), native webhook parsing and quarantine handling (`payment.captured`, `payment_link.paid`, `order.paid`, `payment.failed`, `payment_link.expired`, `payment_link.cancelled`), idempotent replay safety, and captured-transaction refund references.
+   - Dynamic public storefront `payment_options` overlay (including test mode labeling and retry payment flow on `/orders/[orderId]`).
+   - Bulk table QR generator (`POST /api/v1/restaurants/{restaurant_id}/qr-codes/bulk`) with idempotent `floor_tables` import and 2-column A4 printable QR sheet CSS.
+   - Onboarding chain (`/onboarding/organization` → `/restaurants/new?onboarding=1` → `/dashboard`), clickable readiness checks, starter menu templates, CSV import (template download + 1 MB upload), and storefront loading skeleton.
+2. **Stability & Warning Cleanup (`db841b0`):**
+   - Relative Alembic config paths (`%(here)s/alembic` and `%(here)s/src`).
+   - Migrated all 28 deprecated `HTTP_422_UNPROCESSABLE_ENTITY` constants to `HTTP_422_UNPROCESSABLE_CONTENT` (`fastapi>=0.117.0`).
+   - Real app icons (`icon.svg`, `apple-icon.png`, `icon-192.png`, `icon-512.png`), platform-admin/products null guards, clean ESLint hook dependencies, and warning-free React test suites.
+3. **Application Framework (`c3c022c`):**
+   - Runtime capabilities endpoint (`GET /api/v1/system/capabilities`) reporting 14 active modules and non-secret runtime defaults.
+   - Tightened credentialed CORS (`allow_headers` without `*`, `X-User-ID` restricted to `test` env).
+   - Unified API clients with `X-Request-ID` propagation, timeouts, and security headers (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`, `poweredByHeader: false`).
+   - Shell primitives: `AppCapabilitiesProvider`, `ErrorBoundary`, `NetworkStatusBanner`, `AccessGuard`, and `CommandPalette` (`Ctrl+K` / `⌘K`).
+4. **Application Framework UI/UX (`25e2e16`):**
+   - WCAG-checked orange brand design tokens (`packages/design-tokens/src/semantic/theme.css`).
+   - Complete `NavIcon`/`BrandMark` set, icon-only collapsed desktop sidebar, mobile navigation drawer & 5-item bottom bar, sticky 10-link restaurant settings rail, dashboard loading & `not-found` views, and unified public/auth/admin shells.
+5. **Application Package Pipeline (current release wave):**
+   - Fixed `apps/api/pyproject.toml` `[tool.setuptools.package-data]` so `menu_it_api-0.1.0-py3-none-any.whl` bundles all 13 Jinja2 notification templates (previously 0).
+   - Extracted shared `@menu-it/api-client` workspace package and wired `apps/web` and `apps/admin` onto it (`transpilePackages`, updated `pnpm-lock.yaml`).
+   - Added cross-platform reproducible packager `scripts/build_app_package.py` plus `pnpm package`, `pnpm package:verify`, `pnpm openapi:export`, and `Makefile` targets (`package`, `package-verify`).
+   - Added `apps/api/tests/unit/test_package_integrity.py` covering wheel template bundling, OpenAPI export routes, and checksum tamper rejection.
 
 ---
 
-## Deployment & Migration Reference
+## Verification Metrics
 
-- Database migration sequence: `alembic upgrade head` applies revisions 0001 through 0008 sequentially before starting API containers.
-- Container images: Non-root execution (`appuser:appuser` / `nextjs:nodejs`), immutable SHA256 digests.
-- See [DEPLOYMENT_REFERENCE.md](file:///c:/Users/ASUS/Documents/Menu-it/release/DEPLOYMENT_REFERENCE.md) for full configuration directives.
+- **Backend Quality (`pytest`):** 369 passed, 1 skipped (`tests/security/test_postgres_rls_live.py` requires `DATABASE_RLS_TEST_URL`).
+- **Backend Static Analysis:** `ruff format --check` and `ruff check` passed cleanly across `apps/api/src`, `apps/api/tests`, and `scripts/build_app_package.py`.
+- **Frontend Quality (`vitest`):** 32 test files, 91 tests passed (`@menu-it/api-client`: 3, `@menu-it/ui`: 9, `@menu-it/admin`: 8, `@menu-it/web`: 71).
+- **Frontend Static Analysis & Build:** `pnpm lint` (0 ESLint warnings/errors), `pnpm typecheck` (7 workspace projects green), `pnpm build` (`@menu-it/admin`: 10 routes, `@menu-it/web`: 44 routes).
+- **Application Package:** `menu_it_api-0.1.0-py3-none-any.whl` (465,722 bytes, 362 files, 13 notification templates), `openapi.json` (291 routes), single Alembic head `0024_ci_org_rest_status_ck` (24 revisions), 17 checksummed package files verified via `pnpm package:verify`.
 
 ---
 
-## Rollback Procedure
+## Known Limitations
 
-If post-deployment smoke tests or health probes fail:
+- Docker CLI is not installed in the local verification environment; container image builds and Compose runtime smoke tests must be executed in CI or on a Docker-enabled host.
+- `tests/security/test_postgres_rls_live.py` is skipped locally when `DATABASE_RLS_TEST_URL` is unset.
+- Next.js 15 prints a deprecation warning during `next lint` recommending migration to the ESLint CLI before Next.js 16.
 
-1. Re-route traffic to previous healthy container deployment via reverse proxy / load balancer.
-2. In the event of schema rollback requirements, execute `alembic downgrade -1` or restore from verified PostgreSQL dump.
-3. See [docs/development/FCD-13/19-rollback-and-recovery-report.md](file:///c:/Users/ASUS/Documents/Menu-it/docs/development/FCD-13/19-rollback-and-recovery-report.md) for step-by-step runbook.
+---
+
+## Deployment & Packaging Reference
+
+- **Build & verify package:** `pnpm package && pnpm package:verify` (or `make package && make package-verify`).
+- **Export OpenAPI & capabilities only:** `pnpm openapi:export`.
+- **Database migrations:** `alembic -c apps/api/alembic.ini upgrade head` applies revisions `0001` through `0024_ci_org_rest_status_ck`.
+- **Release checksums:** Regenerate via `python scripts/build_app_package.py --update-release`.
+- See [DEPLOYMENT_REFERENCE.md](./DEPLOYMENT_REFERENCE.md) for authoritative environment variables, ports, probes, and container execution settings.
 
 ---
 
 ## Release Identity
 
 - **Version:** `v0.1.0`
-- **Release Name:** Menu-It Foundational Platform Baseline
-- **Milestone:** FCD-13 (P0 Foundation Completion)
-- **Target Branch:** `develop` / `main`
+- **Release Name:** Menu-It Actual Launch MVP & Application Package
+- **Branch:** `actual_launch_mvp`

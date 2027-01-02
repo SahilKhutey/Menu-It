@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
@@ -100,19 +100,16 @@ describe('P01-08 & P01-09 State Management and Feedback', () => {
     render(<AsyncHarness fn={okFn} />);
 
     expect(screen.getByTestId('status').textContent).toBe('idle');
-    await act(async () => {
-      await user.click(screen.getByRole('button', { name: 'Execute' }));
-    });
+    await user.click(screen.getByRole('button', { name: 'Execute' }));
+    expect(await screen.findByTestId('data')).toBeTruthy();
     expect(screen.getByTestId('status').textContent).toBe('success');
     expect(screen.getByTestId('data').textContent).toBe('Loaded');
 
     cleanup();
     const failFn = vi.fn().mockRejectedValue(new Error('Network down'));
     render(<AsyncHarness fn={failFn} />);
-    await act(async () => {
-      await user.click(screen.getByRole('button', { name: 'Execute' }));
-    });
-    expect(screen.getByRole('alert').textContent).toBe('Network down');
+    await user.click(screen.getByRole('button', { name: 'Execute' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Network down');
   });
 
   it('LoadingState and ErrorState render accessible roles', async () => {

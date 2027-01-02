@@ -1,33 +1,26 @@
-import type { APIErrorDetail, APIResponse, ErrorCode } from '@menu-it/shared-types';
+import {
+  APIClientError,
+  buildJsonHeaders,
+  createEmptySuccessEnvelope,
+  createRequestId,
+  executeFetchWithTimeout,
+  parseSuccessEnvelope,
+  resolveApiBaseUrl,
+  type BaseAPIRequestOptions,
+} from '@menu-it/api-client';
+import type { APIResponse } from '@menu-it/shared-types';
+
+export { APIClientError };
 
 export function getAdminApiBaseUrl(): string {
-  const configured = process.env.API_BASE_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL;
-  if (configured) {
-    return configured;
-  }
-  if (typeof window !== 'undefined' && window.location?.hostname === '127.0.0.1') {
-    return 'http://127.0.0.1:8000/api/v1';
-  }
-  return 'http://localhost:8000/api/v1';
+  return resolveApiBaseUrl(8000, '/api/v1');
 }
 
-export interface APIRequestOptions extends RequestInit {
-  idempotencyKey?: string;
-  token?: string;
+export function createAdminRequestId(): string {
+  return createRequestId('adm');
 }
 
-export class APIClientError extends Error {
-  constructor(
-    message: string,
-    public readonly status: number,
-    public readonly code: ErrorCode | string,
-    public readonly requestId?: string | null,
-    public readonly details?: APIErrorDetail[],
-  ) {
-    super(message);
-    this.name = 'APIClientError';
-  }
-}
+export type APIRequestOptions = BaseAPIRequestOptions;
 
 let unauthorizedRefreshHandler: (() => Promise<string | null>) | null = null;
 
@@ -49,46 +42,39 @@ async function performApiRequest<T>(
   options: APIRequestOptions | undefined,
   allowRefresh: boolean,
 ): Promise<APIResponse<T>> {
-  const { idempotencyKey, token, headers: customHeaders, ...restInit } = options ?? {};
+  const {
+    idempotencyKey,
+    token,
+    timeoutMs = 15_000,
+    headers: customHeaders,
+    ...restInit
+  } = options ?? {};
 
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    ...(customHeaders as Record<string, string>),
-  };
-
-  if (idempotencyKey) {
-    headers['Idempotency-Key'] = idempotencyKey;
-  }
-
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
-  if (restInit.body && typeof restInit.body === 'string' && !headers['Content-Type']) {
-    headers['Content-Type'] = 'application/json';
-  }
+  const headers = buildJsonHeaders(
+    {
+      headers: customHeaders,
+      idempotencyKey,
+      token,
+      body: restInit.body,
+    },
+    'adm',
+  );
 
   const url = path.startsWith('http') ? path : `${getAdminApiBaseUrl()}${path}`;
-
-  const response = await fetch(url, {
-    ...restInit,
-    headers,
-    credentials: 'include',
-    cache: 'no-store',
-  });
+  const response = await executeFetchWithTimeout(
+    url,
+    {
+      ...restInit,
+      headers,
+      credentials: 'include',
+    },
+    timeoutMs,
+  );
 
   const responseRequestId = response.headers.get('X-Request-ID');
 
   if (response.status === 204) {
-    return {
-      success: true,
-      data: null,
-      error: null,
-      meta: {
-        request_id: responseRequestId ?? '00000000-0000-0000-0000-000000000000',
-        timestamp: new Date().toISOString(),
-      },
-    };
+    return createEmptySuccessEnvelope<T>(responseRequestId);
   }
 
   if (
@@ -104,24 +90,5 @@ async function performApiRequest<T>(
     }
   }
 
-  const payload = await response.json().catch(() => null);
-
-  if (!response.ok) {
-    const message = payload?.error?.message ?? `API request failed with status ${response.status}.`;
-    const code = payload?.error?.code ?? 'API_REQUEST_FAILED';
-    const details = payload?.error?.details ?? [];
-    const requestId = payload?.meta?.request_id ?? responseRequestId;
-    throw new APIClientError(message, response.status, code, requestId, details);
-  }
-
-  if (!payload || typeof payload.success !== 'boolean' || payload.success !== true) {
-    throw new APIClientError(
-      'The API returned an unexpected or malformed response envelope.',
-      response.status,
-      'INVALID_API_RESPONSE',
-      responseRequestId,
-    );
-  }
-
-  return payload as APIResponse<T>;
+  return parseSuccessEnvelope<T>(response);
 }

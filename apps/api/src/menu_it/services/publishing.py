@@ -27,6 +27,7 @@ from menu_it.database.models.restaurant_configuration import (
     BranchWeeklyHour,
     RestaurantPublication,
 )
+from menu_it.database.models.table_operations import DiningTable
 from menu_it.domain.base.errors import BusinessRuleViolationError, EntityNotFoundError
 from menu_it.domain.publishing.rules import (
     AnalyticsEventType,
@@ -47,6 +48,24 @@ from menu_it.platform.cache.service import CacheService
 from menu_it.platform.files.urls import public_file_content_url
 from menu_it.services.menu_management import MenuManagementService, MenuNotFoundError
 from menu_it.services.restaurant_configuration import RestaurantConfigurationService
+
+
+def _build_public_payment_options() -> dict[str, Any]:
+    """Return non-secret payment capability flags for public storefront checkout."""
+    online_enabled = (
+        bool(settings.payments_enabled)
+        and settings.payment_gateway_mode != "disabled"
+        and (
+            settings.payment_gateway_mode == "sandbox"
+            or bool(settings.razorpay_key_id and settings.razorpay_key_secret)
+        )
+    )
+    return {
+        "cash_enabled": True,
+        "online_payments_enabled": online_enabled,
+        "payment_gateway_mode": settings.payment_gateway_mode,
+        "online_provider": "razorpay" if online_enabled else None,
+    }
 
 
 async def invalidate_public_storefront_cache(
@@ -142,7 +161,7 @@ class PublishingService:
         if self.cache is not None:
             cached = await self.cache.get_json(cache_key)
             if isinstance(cached, dict):
-                return cached
+                return {**cached, "payment_options": _build_public_payment_options()}
 
         pub_res = await self.session.execute(
             select(RestaurantPublication).where(
@@ -344,7 +363,7 @@ class PublishingService:
 
         if self.cache is not None:
             await self.cache.set_json(cache_key, payload, ttl_seconds=300)
-        return payload
+        return {**payload, "payment_options": _build_public_payment_options()}
 
     async def list_published_slugs(self) -> list[dict[str, Any]]:
         """Return all currently published restaurant slugs and directory metadata."""
@@ -569,6 +588,129 @@ class PublishingService:
         self.session.add(qr)
         await self.session.flush()
         return qr
+
+    async def bulk_create_qr_codes(
+        self,
+        *,
+        organization_id: UUID,
+        restaurant_id: UUID,
+        actor_user_id: UUID,
+        mode: str = "range",
+        branch_id: UUID | None = None,
+        prefix: str = "T-",
+        start_number: int = 1,
+        end_number: int = 10,
+        pad_width: int = 2,
+    ) -> dict[str, Any]:
+        """Idempotently bulk-generate table QR codes from a numeric range or active floor tables."""
+        await self._require_restaurant(organization_id, restaurant_id)
+        if mode not in {"range", "floor_tables"}:
+            raise BusinessRuleViolationError(f"Unsupported bulk QR mode '{mode}'.")
+
+        public_slug = await self._get_effective_public_slug(organization_id, restaurant_id)
+        branches_res = await self.session.execute(
+            select(Branch).where(
+                Branch.organization_id == organization_id,
+                Branch.restaurant_id == restaurant_id,
+            )
+        )
+        branch_map: dict[UUID, Branch] = {b.id: b for b in branches_res.scalars().all()}
+        if branch_id is not None and branch_id not in branch_map:
+            raise EntityNotFoundError("Branch not found for this restaurant.")
+
+        existing_res = await self.session.execute(
+            select(RestaurantQRCode).where(
+                RestaurantQRCode.organization_id == organization_id,
+                RestaurantQRCode.restaurant_id == restaurant_id,
+                RestaurantQRCode.target_type == QRTargetType.TABLE.value,
+                RestaurantQRCode.is_active.is_(True),
+            )
+        )
+        existing_keys: set[tuple[UUID | None, str]] = {
+            (row.branch_id, row.table_number.strip().upper())
+            for row in existing_res.scalars().all()
+            if row.table_number
+        }
+
+        candidates: list[tuple[UUID | None, str, str]] = []
+        if mode == "range":
+            if start_number < 1 or end_number < start_number or end_number > 999:
+                raise BusinessRuleViolationError(
+                    "Table number range must satisfy 1 <= start_number <= end_number <= 999."
+                )
+            if (end_number - start_number + 1) > 50:
+                raise BusinessRuleViolationError("Bulk range is limited to 50 QR codes at a time.")
+            clean_prefix = (prefix or "T-").strip()[:12]
+            width = max(1, min(int(pad_width), 4))
+            for num in range(start_number, end_number + 1):
+                raw_table = f"{clean_prefix}{str(num).zfill(width)}"
+                candidates.append((branch_id, raw_table, f"Table {raw_table}"))
+        else:
+            stmt = (
+                select(DiningTable)
+                .where(
+                    DiningTable.organization_id == organization_id,
+                    DiningTable.restaurant_id == restaurant_id,
+                    DiningTable.is_active.is_(True),
+                )
+                .order_by(DiningTable.branch_id.asc(), DiningTable.table_code.asc())
+            )
+            if branch_id is not None:
+                stmt = stmt.where(DiningTable.branch_id == branch_id)
+            tables = list((await self.session.execute(stmt)).scalars().all())[:100]
+            for tbl in tables:
+                display = (tbl.display_name or "").strip()
+                if display and display.lower() != tbl.table_code.strip().lower():
+                    label = f"{display} ({tbl.table_code.strip()})"[:120]
+                else:
+                    label = f"Table {tbl.table_code.strip()}"[:120]
+                candidates.append((tbl.branch_id, tbl.table_code.strip(), label))
+
+        created: list[RestaurantQRCode] = []
+        skipped: list[str] = []
+        for target_branch_id, raw_table, label in candidates:
+            try:
+                clean_table = validate_table_number(raw_table)
+            except PublishingDomainError as exc:
+                raise BusinessRuleViolationError(str(exc)) from exc
+            if not clean_table:
+                continue
+            dedupe_key = (target_branch_id, clean_table.upper())
+            if dedupe_key in existing_keys:
+                skipped.append(clean_table)
+                continue
+            existing_keys.add(dedupe_key)
+            branch_slug = (
+                branch_map[target_branch_id].slug
+                if target_branch_id is not None and target_branch_id in branch_map
+                else None
+            )
+            code = generate_qr_code_token()
+            target_url = build_canonical_public_url(
+                settings.public_web_base_url,
+                public_slug,
+                branch_slug=branch_slug,
+                table_number=clean_table,
+                qr_code=code,
+            )
+            qr = RestaurantQRCode(
+                organization_id=organization_id,
+                restaurant_id=restaurant_id,
+                branch_id=target_branch_id,
+                code=code,
+                label=label,
+                target_type=QRTargetType.TABLE.value,
+                table_number=clean_table,
+                target_url=target_url,
+                is_active=True,
+                created_by=actor_user_id,
+            )
+            self.session.add(qr)
+            created.append(qr)
+
+        if created:
+            await self.session.flush()
+        return {"created": created, "skipped": skipped}
 
     async def _get_qr_record(
         self,
@@ -812,7 +954,7 @@ class PublishingService:
         if self.cache is not None:
             cached = await self.cache.get_json(cache_key)
             if isinstance(cached, dict):
-                return cached
+                return {**cached, "payment_options": _build_public_payment_options()}
 
         res = await self.session.execute(
             select(RestaurantCustomDomain).where(

@@ -1011,7 +1011,7 @@ async def update_platform_incident(
     if new_status:
         if new_status not in {"OPEN", "INVESTIGATING", "MITIGATED", "RESOLVED"}:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Invalid incident status: {new_status}",
             )
         inc.status = new_status
